@@ -19,14 +19,14 @@ export class Rivals {
   }
   reset(level = 0) {
     this.level = level;
-    this.list.forEach((r, i) => Object.assign(r, { s: 14 + i * 19, lat: [-1.6, 1.8, 7, 3.4, 8.8, 5.2, 1.6, 8.2, 3.6][i], v: 8, vl: 0, health: 100, mode: 'ride', t: 0, y: 0, vy: 0, base: 18.4 + level * 1.4 + (i / 8) * 4.2, tAct: 3 + Math.random() * 4, tHit: 2, lean: 0, car: null, want: 5, flip: 0, cd: 0, wob: Math.random() * 9 }));
+    this.list.forEach((r, i) => Object.assign(r, { s: 14 + i * 19, lat: [-1.6, 1.8, 7, 3.4, 8.8, 5.2, 1.6, 8.2, 3.6][i], v: 8, vl: 0, health: 100, mode: 'ride', t: 0, y: 0, vy: 0, base: 18.4 + level * 1.4 + (i / 8) * 4.2, tAct: 3 + Math.random() * 4, tHit: 2, lean: 0, car: null, want: 5, flip: 0, cd: 0, hop: null, tHop: 3 + Math.random() * 9, roll: 0, spin: 0, wob: Math.random() * 9 }));
   }
   rankOf(s) { return 1 + this.list.filter((r) => r.s > s).length; }
   nearest(p) { let b = null, d = 34; for (const r of this.list) { const k = Math.abs(r.s - p.s); if (k < d) { d = k; b = r; } } return b; }
 
   hit(r, dmg, side) { // golpe recibido del jugador
     r.health -= dmg; r.vl += side * 5; r.rider.st.shake = 1;
-    if (r.health <= 0) { r.mode = 'crash'; r.t = 0; r.vy = 3; if (r.car) r.car = null; return true; }
+    if (r.health <= 0) { r.mode = 'crash'; r.hop = null; r.roll = r.spin = 0; r.t = 0; r.vy = 3; if (r.car) r.car = null; return true; }
     return false;
   }
 
@@ -56,15 +56,18 @@ export class Rivals {
           if (Math.abs(rel) < 1.4 && Math.abs(p.lat - r.lat) < 0.85 && p.y < 1) r.vl += Math.sign(r.lat - p.lat || 1) * dt * 26;
           const k = this.path.curvature(r.s); r.vl = damp(r.vl, clamp((r.want + Math.sin(r.t * 0.8 + r.wob) * 0.35 - r.lat) * 1.5, -6.5, 6.5), 4.5, dt); r.lat = clamp(r.lat + r.vl * dt, -10, 13.6); r.s += r.v * dt; r.lean = damp(r.lean, clamp(r.vl * 0.06 + r.v * r.v * k * 0.03, -0.55, 0.55), 7, dt);
         }
+        // De vez en cuando se lucen con una pirueta.
+        r.tHop -= dt; if (r.tHop < 0 && !r.car && !r.hop && Math.abs(rel) > 3 && Math.abs(rel) < 70) { r.hop = { t: 0, k: Math.floor(Math.random() * 4), d: Math.random() < 0.5 ? -1 : 1 }; r.tHop = 6 + Math.random() * 12; }
+        if (r.hop) { const h = r.hop; h.t += dt / 0.95; const u = Math.min(1, h.t), e = clamp((u - 0.12) / 0.74), a = e * e * (3 - 2 * e) * 6.2832; r.y = 6 * u * (1 - u); r.flip = h.k === 0 ? a : h.k === 1 ? -a : 0; r.spin = h.k === 2 ? a * h.d : 0; r.roll = h.k === 3 ? a * h.d : 0; if (u >= 1) { r.hop = null; r.y = r.flip = r.spin = r.roll = 0; } }
         // Pelea: si te tiene al lado, te busca.
-        if (Math.abs(rel) < 1.9 && Math.abs(p.lat - r.lat) < 1.7 && p.mode !== 'crash' && p.y < 0.9 && r.cd <= 0) { r.cd = 2.8 + Math.random() * 3 - this.level * 0.4; st.hit = 1; st.hitSide = Math.sign(p.lat - r.lat) || 1; r.strike = 0.22; }
+        if (Math.abs(rel) < 1.9 && Math.abs(p.lat - r.lat) < 1.7 && p.mode !== 'crash' && p.y < 0.9 && !r.hop && r.cd <= 0) { r.cd = 2.8 + Math.random() * 3 - this.level * 0.4; st.hit = 1; st.hitSide = Math.sign(p.lat - r.lat) || 1; r.strike = 0.22; }
         if (r.strike > 0) { r.strike -= dt; if (r.strike <= 0 && Math.abs(r.s - p.s) < 2.1 && Math.abs(p.lat - r.lat) < 1.9 && p.safe <= 0 && p.mode !== 'crash') { p._damage(6 + this.level * 2); p.vl += st.hitSide * 4; p.shake = 0.8; p.on.punched?.(); } }
       } else { r.v = 0; }
 
       const near = Math.abs(r.s - p.s) < 330; r.rider.root.visible = near; if (!near) continue;
       this.path.toWorld(r.s, r.lat, r.y + (Math.abs(r.lat) > ROAD_HALF ? 0.14 : 0), r.rider.root.position);
       r.rider.root.rotation.y = -this.path.heading(r.s) - Math.atan2(r.vl, Math.max(r.v, 6)) * 0.8;
-      Object.assign(st, { v: r.v, steer: clamp(r.vl / 6, -1, 1), lean: r.lean, mode: r.mode === 'crash' ? 'crash' : r.car ? 'skitch' : 'ride', push: running && r.v < r.base * 1.05, flip: r.flip, handY: r.car ? (r.car.veh.spec.H ? 0.68 : r.car.veh.spec.yb + 0.36) : 0.6, shake: r.car ? 0.7 : 0 });
+      Object.assign(st, { v: r.v, steer: clamp(r.vl / 6, -1, 1), lean: r.lean, mode: r.mode === 'crash' ? 'crash' : r.car ? 'skitch' : r.hop ? 'air' : 'ride', air: r.hop ? ['ball', 'layout', 'tight', 'layout'][r.hop.k] : 'tuck', spin: r.spin, roll: r.roll, push: running && r.v < r.base * 1.05, flip: r.flip, handY: r.car ? (r.car.veh.spec.H ? 0.68 : r.car.veh.spec.yb + 0.36) : 0.6, shake: r.car ? 0.7 : 0 });
       r.rider.update(dt);
       if (Math.abs(r.s - p.s) < 45 && r.v > 5 && r.y < 0.1) weather.footSpray(r.rider.root.position, this.path.heading(r.s), r.v, waterAt(r.lat, r.s, settings.level('puddles')) * 0.8 + 0.12, dt, r.rider.kind === 'moto' ? 0.7 : 0.2);
     }

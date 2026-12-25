@@ -23,7 +23,7 @@ Requiere Node 20.19 o superior y un navegador con WebGL2 y aceleración por hard
 | `Shift` + dirección | derrape, carga un mini-turbo |
 | `F` · `1` `2` | golpe · elegir bate o cadena |
 | `Q` | turbo |
-| En el aire | `A/D` giro, `W/S` mortal (hay que volver a pulsar), `E` estrella, `F` agarre |
+| En el aire | Flechas o `WASD` eligen la pirueta, `Espacio`/`E` hace una distinta cada vez, `F` mantiene un agarre |
 | `H` `V` `M` `P` | ajustes, cámara, sonido, pausa |
 
 También funciona con gamepad.
@@ -34,7 +34,26 @@ El impulso es automático; se juega con dos pulgares, en vertical o apaisado.
 
 - **Izquierda, palanca:** arrastra para girar. Hacia abajo frena; hacia abajo y al costado, derrapa.
 - **Derecha, botón grande:** cambia solo entre `SALTAR`, `ENGANCHAR` (mantén apretado), `SOLTAR` y `TRUCO`.
+- **En el aire:** desliza la palanca para elegir la pirueta, o toca `TRUCO`. `AGARRE` se mantiene apretado.
 - `GOLPE` y `TURBO` aparecen únicamente cuando sirven.
+
+## Piruetas y flujo
+
+| Dirección en el aire | Pirueta |
+| --- | --- |
+| Arriba / abajo | Mortal / mortal atrás |
+| Izquierda / derecha | 360 (en la moto, tonel) |
+| Arriba + costado | Tonel |
+| Abajo + costado | Sacacorchos |
+
+- **Botón de truco:** elige solo, según el tiempo de vuelo y el vehículo. Suma 720, doble mortal, águila, zancada, bala y superman; tailwhip en el monopatín; kickflip, heelflip y 360 flip en el skate; sin manos en la moto.
+- **Agarre:** safety, mute, indy, método o superman según la dirección. Se combina con cualquier giro y paga por tiempo.
+- **Barandas:** se suben solas al ir de frente o al caer cerca (la moto no). Rampa, baranda y rampa forman una línea: la cadena de trucos sigue viva hasta que tocas el suelo. El techo de un auto también la mantiene.
+- **Catapulta:** saltar justo después de soltarte de un auto da un salto más alto.
+- **Aterrizaje:** terminar el truco justo antes de tocar el suelo es `¡PERFECTO!` (×1,5). Empezarlo muy tarde paga la mitad, o te tira.
+- **Flujo:** trucos, enganches y pasadas al ras llenan la barra azul y dan velocidad. Llena, desata la furia: 7 segundos con puntos dobles y más velocidad máxima.
+
+Los trucos se definen en `src/entities/Tricks.js` y sus poses en `AIR`, en `src/entities/Rider.js`. La cámara lenta de las rampas se apaga en los ajustes (`H`).
 
 ## Hora y clima
 
@@ -58,7 +77,7 @@ src/
   world/
     RoadPath.js               eje curvo infinito de la carretera
     RoadSystem.js             tramos reciclados y material del asfalto mojado
-    Roadside.js               farolas, árboles, edificios, carteles, rampas, objetos
+    Roadside.js               farolas, árboles, edificios, carteles, rampas, barandas, objetos
     Environment.js            cielo, PMREM, montañas, skyline, rayos, sol y sombras
     Atmosphere.js             hora x clima: una receta que leen todos los sistemas
     WeatherSystem.js          lluvia, salpicaduras y spray

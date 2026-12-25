@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { STAGES } from './config.js';
-import { clamp } from './utils/math.js';
+import { clamp, damp } from './utils/math.js';
 import { Settings } from './core/Settings.js';
 import { Input } from './core/Input.js';
 import { GameAudio } from './core/Audio.js';
@@ -128,10 +128,15 @@ class Game {
 
   _events() {
     const a = this.audio; return {
-      toast: (t, p, c) => this.hud.toast(t, p, c), hitch: () => { a.hitch(); this.hud.toast('¡ENGANCHADO!', 0, 1); }, release: (s) => s && a.whoosh(), boost: () => a.whoosh(), drift: () => {}, jump: () => a.jump(),
-      land: (v, w) => { a.land(v, w); this.weather.burst(this.player.pos, 10 + Math.round(w * 34 + v * 2), 0.7 + v * 0.05); }, crash: (why) => { a.crash(); this.hud.toast(why, 0, 1); this.weather.burst(this.player.pos, 60, 1.3); }, damage: (n) => { this.hurt = Math.min(1, this.hurt + n / 28); }, scrape: () => a.scrape(), punched: () => a.punch(true),
+      toast: (t, p, c) => this.hud.toast(t, p, c), hitch: () => { a.hitch(); this.hud.toast('¡ENGANCHADO!', 0, 1); }, release: (s) => s && a.whoosh(), boost: () => a.whoosh(), drift: () => {}, jump: (ramp, v) => { a.jump(); if (ramp && v > 12) this.slow(0.5, 0.42); }, trick: (t, n) => a.trick(n), perfect: () => { a.perfect(); this.hud.toast('¡PERFECTO!', 0, 1); }, grind: () => {},
+      fury: () => { a.fury(); this.hud.toast('¡FURIA! PUNTOS ×2', 0, 1); },
+      land: (v, w) => { a.land(v, w); this.rig.kick(v * 0.34); this.weather.burst(this.player.pos, 10 + Math.round(w * 34 + v * 2), 0.7 + v * 0.05); }, crash: (why) => { a.crash(); this.slow(0.25, 0.16); this.hud.toast(why, 0, 1); this.weather.burst(this.player.pos, 60, 1.3); }, damage: (n) => { this.hurt = Math.min(1, this.hurt + n / 28); }, scrape: () => a.scrape(), punched: () => a.punch(true),
     };
   }
+
+  /** Cámara lenta: factor y segundos reales. Sólo afecta al bucle en vivo, no a step(). */
+  slow(f, secs) { if (this.settings.get('slowmo')) { this.slowF = f; this.slowT = secs; } }
+  _tempo(dt) { this.slowT = (this.slowT ?? 0) - dt; const to = this.slowT > 0 ? this.slowF : 1; this.tempo = damp(this.tempo ?? 1, to, to < 1 ? 22 : 7, dt); return dt * this.tempo; }
 
   // --------------------------------------------------------------- simulación
   _combat() {
@@ -169,6 +174,7 @@ class Game {
     this.rivals.update(dt, p, this.traffic, this.weather, this.settings, racing);
 
     if (racing && p.y < 0.05 + (Math.abs(p.lat) > 10.5 ? 0.14 : 0) && p.v > 3 && p.mode !== 'roof') { const dr = p.mode === 'drift'; this.weather.footSpray(p.pos, this.path.heading(p.s), p.v, p.water * 1.3 + 0.1 + (dr ? 1.1 : 0), dt, 0.24, dr ? -p.driftDir : 0); }
+    if (p.mode === 'grind') this.weather.sparks(p.pos, this.path.heading(p.s), p.v, dt * 260); else if (p.fury > 0 && p.mode === 'ride') this.weather.sparks(p.pos, this.path.heading(p.s), p.v, dt * 70);
     this.hurt = Math.max(0, this.hurt - dt * 1.3);
 
     // Sombras de contacto de los 6 corredores más cercanos
@@ -192,7 +198,7 @@ class Game {
 
   loop(t) {
     const raw = (t - this.last) / 1000; this.last = t; const dt = clamp(raw, 0.001, 0.05);
-    this.step(dt); this.render(dt); this._adapt(raw);
+    this.step(this._tempo(dt)); this.render(dt); this._adapt(raw);
   }
 
   /** Resolución dinámica: baja rápido si no llega a 60, sube despacio y recuerda el techo que falló. */

@@ -29,8 +29,17 @@ const SKITCH = pose({ hipY: 0.66, hipZ: 0.42, hipP: 0.92, chP: 1.0, hdP: 0.18, l
 const AIR = {
   tuck: pose({ hipY: 1.05, hipZ: 0.1, hipP: 0.6, chP: 0.6, hdP: 0.1, lfX: -0.16, lfY: 0.42, lfZ: 0.0, rfX: 0.16, rfY: 0.42, rfZ: 0.1, lhX: -0.45, lhY: 1.35, lhZ: -0.2, rhX: 0.45, rhY: 1.35, rhZ: -0.2, knee: 0.3 }),
   star: pose({ hipY: 1.1, chP: -0.12, hipP: -0.1, lfX: -0.62, lfY: 0.38, lfR: -0.4, rfX: 0.62, rfY: 0.38, rfR: 0.4, lhX: -0.62, lhY: 1.85, rhX: 0.62, rhY: 1.85, elbow: 0.6 }),
+  ball: pose({ hipY: 0.98, hipZ: 0.18, hipP: 1.0, chP: 1.25, hdP: 0.7, lfX: -0.12, lfY: 0.58, lfZ: -0.12, rfX: 0.12, rfY: 0.58, rfZ: -0.1, lhX: -0.2, lhY: 0.78, lhZ: -0.32, rhX: 0.2, rhY: 0.78, rhZ: -0.32, knee: 0.1 }),
+  layout: pose({ hipY: 1.0, hipZ: -0.06, hipP: -0.28, chP: -0.38, hdP: -0.3, lfX: -0.1, lfY: 0.16, lfZ: 0.14, rfX: 0.1, rfY: 0.16, rfZ: 0.14, lhX: -0.72, lhY: 1.52, lhZ: 0.1, rhX: 0.72, rhY: 1.52, rhZ: 0.1, elbow: 0.5 }),
+  tight: pose({ hipY: 1.02, hipP: 0.12, chP: 0.18, hdYaw: 0.4, lfX: -0.05, lfY: 0.24, lfZ: 0.05, rfX: 0.06, rfY: 0.3, rfZ: -0.03, lhX: 0.1, lhY: 1.32, lhZ: -0.24, rhX: -0.1, rhY: 1.26, rhZ: -0.26, knee: -0.1 }),
+  split: pose({ hipY: 1.05, hipP: 0.15, chP: 0.1, hdP: -0.05, lfX: -0.1, lfY: 0.62, lfZ: -0.72, lfP: -0.5, rfX: 0.1, rfY: 0.66, rfZ: 0.72, rfP: 0.9, lhX: -0.7, lhY: 1.6, lhZ: 0.15, rhX: 0.7, rhY: 1.6, rhZ: -0.15, elbow: 0.5 }),
+  superman: pose({ hipY: 1.12, hipZ: 0.12, hipP: 1.42, chP: 1.38, hdP: 0.55, lfX: -0.16, lfY: 1.08, lfZ: 0.92, lfP: 1.2, rfX: 0.16, rfY: 1.2, rfZ: 0.92, rfP: 1.2, lhX: -0.22, lhY: 1.2, lhZ: -1.05, rhX: 0.22, rhY: 1.2, rhZ: -1.05 }),
+  method: pose({ hipY: 1.05, hipZ: -0.08, hipP: -0.3, chP: -0.45, chYaw: -0.3, hdP: -0.25, lfX: -0.12, lfY: 0.72, lfZ: 0.5, lfP: 1.1, rfX: 0.12, rfY: 0.72, rfZ: 0.52, rfP: 1.1, rhX: 0.2, rhY: 0.86, rhZ: 0.42, lhX: -0.55, lhY: 1.85, lhZ: -0.15, elbow: 0.3 }),
+  grabL: pose({ hipY: 1.05, hipZ: 0.12, hipP: 0.9, chP: 0.95, chR: -0.25, hdP: 0.2, rfX: 0.1, rfY: 0.5, rfZ: -0.1, lfX: -0.14, lfY: 0.52, lfZ: 0.05, lhX: -0.26, lhY: 0.62, lhZ: 0.0, rhX: 0.6, rhY: 1.5, rhZ: 0.15, knee: 0.3 }),
   grab: pose({ hipY: 1.05, hipZ: 0.12, hipP: 0.9, chP: 0.95, chR: 0.25, hdP: 0.2, lfX: -0.1, lfY: 0.5, lfZ: -0.1, rfX: 0.14, rfY: 0.52, rfZ: 0.05, rhX: 0.26, rhY: 0.62, rhZ: 0.0, lhX: -0.6, lhY: 1.5, lhZ: 0.15, knee: 0.3 }),
 };
+// Deslizando de costado sobre una baranda: un pie cruzado, el otro a lo largo, brazos de equilibrista.
+const GRIND = pose({ hipY: 0.66, hipP: 0.3, chP: 0.42, hdP: 0.05, lhX: -0.68, lhY: 1.18, rhX: 0.68, rhY: 1.06, elbow: 0.4, knee: 0.2 });
 const CRASH = pose({ hipY: 0.5, hipP: 1.2, chP: 1.0, hdP: 0.7, lfX: -0.4, lfY: 0.35, lfZ: 0.6, rfX: 0.35, rfY: 0.15, rfZ: 0.75, lhX: -0.6, lhY: 0.75, lhZ: -0.45, rhX: 0.6, rhY: 0.95, rhZ: -0.25, elbow: 0.5, knee: 0.4 });
 const HIT = { hipR: 0, chP: 0.45 };
 
@@ -110,11 +119,15 @@ export class Rider {
       if (inline || this.kind === 'eskate') { Object.assign(T, SKITCH); if (!inline) { T.lfX = 0.02; T.lfY = 0.07; T.lfZ = 0.62; T.rfX = 0; T.rfY = 0.07; T.rfZ = 0.12; T.lfYaw = T.rfYaw = 0.6; T.hipZ = 0.5; } T.lhY = T.rhY = s.handY; } else { T.rhX = 0.1; T.rhY = s.handY + 0.12; T.rhZ = -0.78; T.chP += 0.25; T.hipZ -= 0.05; }
       const n = (f, a) => Math.sin(s.t * f + this.seed) * a * s.shake; T.hipY += n(31, 0.022) + n(47, 0.012); T.hipX += n(23, 0.02); T.chP += n(37, 0.03); T.hdR += n(19, 0.05) + s.steer * 0.12; T.hipX += s.steer * 0.16; T.hipR = -s.steer * 0.16; T.lfX += s.steer * 0.1; T.rfX += s.steer * 0.1; k = 14;
     } else if (s.mode === 'air') {
-      if (inline) Object.assign(T, AIR[s.air]); else { T.hipY += 0.12; T.chP += 0.1; if (s.air !== 'tuck' && !bars) { T.lhY = 1.6; T.rhY = 0.5; } else if (s.air !== 'tuck') { T.lhX = -0.75; T.lhY = 1.6; T.lhZ = 0; } }
-      k = 9;
+      if (inline) Object.assign(T, AIR[s.air] ?? AIR.tuck); else this._airRide(T, s.air, bars);
+      k = s.air === 'tuck' ? 9 : 15;
+    } else if (s.mode === 'grind') {
+      const d = s.grindDir ?? 1, w = Math.sin(s.t * 7) * 0.08;
+      if (inline || !bars) { Object.assign(T, GRIND); T.hipYaw = T.chYaw = d * 1.0; T.hdYaw = -d * 0.15; T.lfYaw = T.rfYaw = d * 1.35; T.lfZ = d * 0.24; T.rfZ = -d * 0.24; T.lfX = T.rfX = 0; T.lhZ = d * 0.35; T.rhZ = -d * 0.35; T.lhX *= 0.8; T.rhX *= 0.8; T.lhY += w; T.rhY -= w; if (!inline) T.lfY = T.rfY = 0.07; } else { T.hipY -= 0.14; T.hipX = w * 0.5; T.chR = w; }
+      k = 13;
     } else if (s.mode === 'crash') { Object.assign(T, CRASH); T.lhY += Math.sin(s.t * 13) * 0.14; T.rfY += Math.sin(s.t * 11) * 0.14; k = 9; }
 
-    if (s.hit > 0 && s.mode !== 'crash') { // golpe: anticipación y latigazo hacia el lado del rival
+    if (s.hit > 0 && s.mode !== 'crash' && s.mode !== 'air') { // golpe: anticipación y latigazo hacia el lado del rival
       const a = 1 - s.hit, w = a < 0.3 ? a / 0.3 : 1 - (a - 0.3) / 0.7, d = s.hitSide, h = d > 0 ? 'rh' : 'lh';
       T[h + 'X'] = d * lerp(0.2, 0.86, w); T[h + 'Y'] = lerp(1.5, 1.22, w); T[h + 'Z'] = lerp(0.22, -0.3, w); T.chYaw = -d * lerp(-0.4, 0.55, w); T.chR = -d * 0.16 * w; T.chP = HIT.chP; k = 26;
     }
@@ -122,8 +135,24 @@ export class Rider {
 
     const air = s.mode === 'air' || s.mode === 'crash', py = air ? 0.95 : 0;
     this.pivot.position.y = damp(this.pivot.position.y, py, 18, dt); this.inner.position.y = -this.pivot.position.y;
-    this.pivot.rotation.set(-s.flip - s.tumble, s.spin, 0, 'YXZ');
+    this.pivot.rotation.set(-s.flip - s.tumble, s.spin, s.roll ?? 0, 'YXZ');
+    const g = this.rideGroup; if (g) { // el vehículo gira por su cuenta: tailwhip alrededor de la dirección, kickflip sobre su eje
+      const a = s.mode === 'air' ? s.whip ?? 0 : s.mode === 'grind' && !bars ? (s.grindDir ?? 1) * 1.4 : 0, b = s.mode === 'air' ? s.board ?? 0 : 0, z = bars ? -0.45 : 0, y = b ? 0.12 : 0;
+      if (a || b || this._spun) { g.rotation.set(0, a, b); g.position.set(-z * Math.sin(a) + y * Math.sin(b), y - y * Math.cos(b), z - z * Math.cos(a)); this._spun = !!(a || b); }
+    }
     this.inner.rotation.z = -s.lean * (air ? 0.2 : 1);
     for (const w of this.wheels) w.rotation.x -= (s.v * dt) / this.ride.r;
+  }
+
+  /** Poses de aire sobre un vehículo: las manos siguen en el manillar salvo que el truco las suelte. */
+  _airRide(T, a, bars) {
+    T.hipY += 0.12; T.chP += 0.1;
+    const wide = () => { T.lhX = -0.74; T.rhX = 0.74; T.lhY = 1.72; T.rhY = 1.72; T.lhZ = T.rhZ = 0.05; T.chP -= 0.35; T.elbow = 0.5; };
+    if (a === 'star' || a === 'split') wide();
+    else if (a === 'superman') { if (bars) { T.hipP = 1.35; T.chP = 1.2; T.hipY = 1.3; T.hipZ = 0.42; T.hdP = 0.3; T.lfX = -0.14; T.rfX = 0.14; T.lfY = 1.32; T.rfY = 1.42; T.lfZ = T.rfZ = 1.3; T.lfP = T.rfP = 1.2; T.lfYaw = T.rfYaw = 0; } else wide(); }
+    else if (a === 'method' || a === 'layout') { T.chP -= 0.45; T.hipP -= 0.3; T.hipZ += 0.1; if (!bars) { T.lhY = 1.75; T.lhX = -0.5; T.rhX = 0.1; T.rhY = 0.5; T.rhZ = 0.35; } }
+    else if (a === 'ball' || a === 'tight') { T.hipY -= 0.16; T.chP += 0.3; }
+    else if (a === 'grab' || a === 'grabL') { const r = a === 'grab'; T.hipY -= 0.2; T.chP += 0.35; T[r ? 'rhX' : 'lhX'] = r ? 0.16 : -0.16; T[r ? 'rhY' : 'lhY'] = 0.3; T[r ? 'rhZ' : 'lhZ'] = 0.1; if (!bars) { T[r ? 'lhY' : 'rhY'] = 1.6; T[r ? 'lhX' : 'rhX'] = r ? -0.6 : 0.6; } }
+    else if (a === 'lift') { T.lfY += 0.34; T.rfY += 0.34; T.hipY += 0.08; if (!bars) { T.lhY += 0.35; T.rhY += 0.3; } }
   }
 }

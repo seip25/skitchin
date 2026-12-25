@@ -5,6 +5,7 @@ import { box, cyl, merge, part, rbox, rod, tube, vertexPBR } from '../utils/geom
 import { billboardTextures, canvasTexture, coniferTexture, highwaySign, leafyTexture, makeCanvas, palmTexture, tuftTexture } from './ProceduralTextures.js';
 import { facadeMaterial } from './shaders/facade.glsl.js';
 
+const LINE_GAP = 98, LINE_VIEW = 440, RAIL_L = 17, RAIL_H = 0.68; // rampas y barandas
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _e = new THREE.Euler();
 
 /** Pool deslizante: el objeto i vive en s = i*spacing; al quedar atrás su slot se reutiliza más adelante. */
@@ -235,15 +236,26 @@ export class Roadside {
       return { geo: merge(parts), w, L, H, hAt };
     };
     const kinds = [make(1.5), make(2.7)], mat = vertexPBR();
-    const pool = Array.from({ length: 5 }, () => { const m = new THREE.Mesh(kinds[0].geo, mat); m.castShadow = m.receiveShadow = true; this.group.add(m); return { mesh: m, s: -1e6, lat: 0 }; });
-    this.ramps = pool;
-    // Sólo donde no circulan autos: sobre la doble línea amarilla o en la acera derecha.
-    this._field(165, (i, slot, s) => {
-      const r = pool[slot % 5], k = kinds[hash(i, 51) < 0.5 ? 0 : 1], walk = k === kinds[1];
-      Object.assign(r, k, { s: s + hash(i, 52) * 60, lat: walk ? 12.35 : 0, base: walk ? CURB_H : 0 });
-      r.mesh.geometry = k.geo; r.mesh.visible = s > 60; if (s <= 60) r.s = -1e6; else this._place(r.mesh, r.s, r.lat, r.base);
-    }, { offset: 40 });
+    const N = Math.ceil(LINE_VIEW / LINE_GAP) + 1, mesh = (geo) => { const m = new THREE.Mesh(geo, mat); m.castShadow = m.receiveShadow = true; m.visible = false; this.group.add(m); return m; };
+    const pool = this.ramps = Array.from({ length: N * 2 }, () => ({ mesh: mesh(kinds[0].geo), s: -1e6, lat: 0, w: 0, L: 1 }));
+    // Baranda de tubo para grindear.
+    const steel = { color: 0xc9a227, rough: 0.38, metal: 0.55 }, dark = { color: 0x3a4046, rough: 0.45, metal: 0.8 };
+    const railGeo = merge([tube([[0, 0.3, RAIL_L / 2 + 0.35], [0, 0.6, RAIL_L / 2], [0, RAIL_H, RAIL_L / 2 - 0.5], [0, RAIL_H, 0], [0, RAIL_H, 0.5 - RAIL_L / 2], [0, 0.6, -RAIL_L / 2], [0, 0.3, -RAIL_L / 2 - 0.35]], 0.045, steel, 40, 12),
+      ...Array.from({ length: 7 }, (_, i) => (i / 6 - 0.5) * (RAIL_L - 0.8)).flatMap((z) => [cyl(0.03, 0.03, RAIL_H, 10, { ...dark, pos: [0, RAIL_H / 2, z] }), cyl(0.09, 0.09, 0.02, 14, { ...dark, pos: [0, 0.01, z] })]),
+      ...[-1, 1].map((e) => box(0.05, 0.05, 0.05, { color: 0xff7a10, glow: 7, pos: [0, 0.34, e * (RAIL_L / 2 + 0.36)] }))]);
+    this.rails = Array.from({ length: N }, () => ({ mesh: mesh(railGeo), s0: -1e6, s1: -1e6, lat: 0, y: 0 }));
+    // Sólo donde no circulan autos: la doble línea amarilla o la acera derecha. Tres figuras: rampa suelta, baranda suelta
+    // y línea completa (rampa -> baranda -> rampa) para encadenar trucos sin tocar el piso.
+    this._field(LINE_GAP, (i, slot, s) => {
+      const h = hash(i, 51), walk = hash(i, 53) < 0.55, lat = walk ? 12.35 : 0, base = walk ? CURB_H : 0, k = kinds[walk ? 1 : 0], on = s > 60, line = h > 0.55, S = s + hash(i, 52) * 28;
+      const ramp = (r, at, show) => { r.mesh.visible = show; r.s = -1e6; if (!show) return; Object.assign(r, k, { s: at, lat, base }); r.mesh.geometry = k.geo; this._place(r.mesh, at, lat, base); };
+      ramp(pool[slot * 2], S, on && (line || h < 0.33)); ramp(pool[slot * 2 + 1], S + 47, on && line);
+      const r = this.rails[slot], c = S + (line ? 25 : 0), show = on && h >= 0.33; r.mesh.visible = show; r.s0 = r.s1 = -1e6;
+      if (show) { Object.assign(r, { s0: c - RAIL_L / 2, s1: c + RAIL_L / 2, lat, y: base + RAIL_H }); this._place(r.mesh, c, lat, base); }
+    }, { offset: 40, ahead: LINE_VIEW - VIEW_BEHIND });
   }
+  /** Baranda a menos de `reach` metros de costado, o null. */
+  railAt(s, lat, reach) { for (const r of this.rails) if (s >= r.s0 && s <= r.s1 && Math.abs(lat - r.lat) < reach) return r; return null; }
   /** Altura de rampa bajo un punto, o null. */
   rampAt(s, lat) {
     for (const r of this.ramps) {

@@ -22,6 +22,7 @@ export class Settings {
       scale: 1, // píxel ratio máximo
       adaptive: true, // resolución dinámica para sostener 60 FPS
       smaa: true,
+      slowmo: true, // cámara lenta breve al despegar de una rampa
       volume: 0.7,
     };
     this.listeners = new Map();

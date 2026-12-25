@@ -9,7 +9,7 @@ const ROWS = [
   ['ao', 'Oclusión (N8AO)', [[0, 'No'], [1, 'Baja'], [2, 'Media'], [3, 'Alta']]],
   ['reflections', 'Reflejos', [[0, 'IBL'], [0.35, 'Bajos'], [0.6, 'Medios'], [1, 'Altos']]],
   ['rain', 'Fuerza de la lluvia', [0, 1, 0.01]], ['puddles', 'Charcos', [0, 1, 0.01]], ['bloom', 'Bloom', [0, 2, 0.05]], ['lens', 'Gotas en el lente', [0, 1, 0.05]], ['scale', 'Resolución máx.', [0.5, 2, 0.05]], ['volume', 'Volumen', [0, 1, 0.05]],
-  ['adaptive', 'Resolución dinámica (60 FPS)', 'bool'], ['smaa', 'Antialiasing SMAA', 'bool'],
+  ['adaptive', 'Resolución dinámica (60 FPS)', 'bool'], ['smaa', 'Antialiasing SMAA', 'bool'], ['slowmo', 'Cámara lenta en rampas', 'bool'],
 ];
 
 /** Barra de configuración en vivo (tecla H). */
