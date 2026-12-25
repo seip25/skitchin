@@ -175,9 +175,9 @@ export class RoadSystem {
   groundHeight(s, lat) { return Math.abs(lat) > ROAD_HALF ? CURB_H : 0; }
 
   setStage(stage) {
-    this.hills = 1 - stage.urban;
-    this.uniforms.uUrban.value = smoothstep(0.4, 0.8, stage.urban);
-    for (const s of this.segments) s.rail.visible = stage.urban < 0.5;
+    this.hills = stage.hills ?? 1 - stage.urban;
+    this.uniforms.uUrban.value = stage.grass !== undefined ? 1 - stage.grass : smoothstep(0.4, 0.8, stage.urban);
+    for (const s of this.segments) s.rail.visible = stage.rail ?? stage.urban < 0.5;
     this.reset();
   }
   setPuddles(level) { this.uniforms.uPuddleTh.value = puddleThreshold(level); }

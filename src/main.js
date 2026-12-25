@@ -15,7 +15,8 @@ import { setAnisotropy } from './world/ProceduralTextures.js';
 import { Player } from './entities/Player.js';
 import { Rivals } from './entities/Rivals.js';
 import { RIDES } from './entities/Rider.js';
-import { Crossings } from './world/Crossings.js';
+import { Crossings, setRoute } from './world/Crossings.js';
+import { RealCity, realStage } from './world/Uruguay.js';
 import { TrafficSystem } from './entities/TrafficSystem.js';
 import { PlanarReflection } from './rendering/PlanarReflection.js';
 import { PostProcessing } from './rendering/PostProcessing.js';
@@ -51,7 +52,7 @@ class Game {
     // ------------------------------------------------------------- mundo
     const scene = this.scene = new THREE.Scene(); this.path = new RoadPath(7);
     await say('ASFALTO…'); this.road = new RoadSystem(scene, this.path);
-    await say('CIUDAD…'); this.env = new Environment(scene, renderer); this.roadside = new Roadside(scene, this.path, this.env, this.road.uniforms); this.weather = new WeatherSystem(scene, scene.fog);
+    await say('CIUDAD…'); this.env = new Environment(scene, renderer); this.roadside = new Roadside(scene, this.path, this.env, this.road.uniforms); this.weather = new WeatherSystem(scene, scene.fog); this.uruguay = new RealCity(scene, this.path, this.env);
     await say('TRÁFICO…'); this.traffic = new TrafficSystem(scene, this.path, this.road.uniforms); this.crossings = this.traffic.crossings = new Crossings(scene, this.path, this.road.uniforms);
     await say('CORREDORES…'); this.player = new Player(scene, this.path, this._events()); await nextFrame(); this.rivals = new Rivals(scene, this.path);
     this.rig = new CameraRig(this.path); this.camera = this.rig.camera; this.camera.layers.enableAll(); scene.add(this.camera);
@@ -82,8 +83,8 @@ class Game {
 
   // --------------------------------------------------------------- flujo
   load(i) {
-    this.stageIndex = i; this.stage = STAGES[i]; this.path.reset(11 + i * 37 + this.level * 5);
-    this.road.setStage(this.stage); this.env.setStage(this.stage); this.roadside.setStage(this.stage); this._look();
+    this.stageIndex = i; this.stage = STAGES[i]; const real = this.stage.real ? realStage(this.stage.id) : null; this.path.reset(11 + i * 37 + this.level * 5, real?.heads); setRoute(real?.crossings ?? null);
+    this.road.setStage(this.stage); this.env.setStage(this.stage); this.roadside.setStage(this.stage); this.uruguay.setStage(this.stage); this._look();
     this.player.reset(); this.rivals.reset(this.level); this.traffic.reset(0); this.crossings.reset(); this.raceTime = 0; this.hurt = 0; this._syncMenu();
   }
   /** Hora y clima. En AUTO la hora sale del reloj del dispositivo y el clima se sortea antes de cada carrera. */
@@ -116,13 +117,13 @@ class Game {
   _menu() {
     const group = (el, items, get, pick) => { for (const [k, label] of items) { const b = document.createElement('button'); b.type = 'button'; b.role = 'radio'; b.textContent = label; b.dataset.k = k; b.onclick = () => { pick(k); this._syncMenu(); }; el.append(b); } el.sync = () => [...el.children].forEach((b) => b.setAttribute('aria-checked', b.dataset.k === String(get()))); };
     group($('rides'), ['inline', 'scooter', 'eskate', 'moto'].map((k) => [k, RIDES[k].short]), () => this.player.rider.kind, (k) => this.player.setRide(k));
-    group($('cities'), STAGES.map((s, i) => [i, s.name]), () => this.stageIndex, (i) => { if (+i !== this.stageIndex || this.state === 'menu') { if (this.state === 'paused') { $('result').hidden = true; $('play').textContent = 'CORRER'; $('hud').hidden = true; this.state = 'menu'; } this.load(+i); } });
+    for (const [el, real] of [['cities', false], ['uruguay', true]]) group($(el), STAGES.map((s, i) => [i, s.name, !!s.real]).filter((x) => x[2] === real), () => this.stageIndex, (i) => { if (+i !== this.stageIndex || this.state === 'menu') { if (this.state === 'paused') { $('result').hidden = true; $('play').textContent = 'CORRER'; $('hud').hidden = true; this.state = 'menu'; } this.load(+i); } });
     const names = (l) => [['auto', 'AUTO'], ...Object.entries(l).map(([k, t]) => [k, t.toUpperCase()])], s = this.settings;
     group($('hours'), names(HOUR_LABEL), () => s.get('hour'), (k) => s.set('hour', k)); group($('skies'), names(SKY_LABEL), () => s.get('sky'), (k) => { if (k === 'auto') this.skyRoll = rollSky(); s.set('sky', k); this._look(); });
     $('play').onclick = () => this.start(); $('gear').onclick = () => this.panel.toggle();
   }
   _syncMenu() {
-    for (const id of ['rides', 'cities', 'hours', 'skies']) $(id).sync?.(); if (!$('hours').sync) return;
+    for (const id of ['rides', 'cities', 'uruguay', 'hours', 'skies']) $(id).sync?.(); if (!$('hours').sync) return;
     if (this.look) { $('hours').firstChild.textContent = `AUTO · ${HOUR_LABEL[hourNow()].toUpperCase()}`; $('skies').firstChild.textContent = `AUTO · ${SKY_LABEL[this.skyRoll].toUpperCase()}`; }
     $('ridedesc').textContent = this.player.ride.desc;
   }
@@ -184,9 +185,10 @@ class Game {
     this.road.update(p.s, this.time); this.roadside.update(p.s, this.time);
     this.rig.update(dt, p, this.state === 'menu' || (this.state === 'paused' && this.raceTime === 0) ? 'menu' : 'chase', innerWidth / innerHeight);
     this.env.update(dt, this.time, this.focus.copy(p.pos).addScaledVector(this.camera.getWorldDirection(this.dir), 14), this.camera.position, clamp(p.s / this.stage.length));
+    this.uruguay.update(this.camera.position, this.time);
     this.weather.update(dt, this.time, this.camera, this.roadside.spots, this.env.flash, this.stage);
     this.audio.update(p, this.traffic, this.settings.level('rain'), racing);
-    if (this.state !== 'menu') this.hud.update(p, this.rivals.nearest(p), this.state === 'over' ? this.finalRank : this.rivals.rankOf(p.s), this.raceTime, this.stage);
+    if (this.state !== 'menu') this.hud.update(p, this.rivals.nearest(p), this.state === 'over' ? this.finalRank : this.rivals.rankOf(p.s), this.raceTime, this.stage, this.stage.real ? this.uruguay.corner(this.stage.id, p.s) : '');
     if (this.coarse && this.state !== 'menu') this.touch.update(p, this.rivals.nearest(p));
     const boost = clamp((p.v - 15) / 24); this.post.update(dt, this.time, { speed: racing ? boost : 0, hitched: p.mode === 'skitch', hurt: this.hurt, rain: this.settings.level('rain'), wetBase: this.settings.get('lens') });
     i.endFrame();

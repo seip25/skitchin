@@ -4,6 +4,7 @@ import { hash, lerp, smoothstep } from '../utils/math.js';
 import { box, cyl, merge, part, rbox, rod, tube, vertexPBR } from '../utils/geometry.js';
 import { billboardTextures, canvasTexture, coniferTexture, highwaySign, leafyTexture, makeCanvas, palmTexture, tuftTexture } from './ProceduralTextures.js';
 import { nearCrossing } from './Crossings.js';
+import { realStage } from './Uruguay.js';
 import { facadeMaterial } from './shaders/facade.glsl.js';
 
 const LINE_GAP = 98, LINE_VIEW = 440, RAIL_L = 17, RAIL_H = 0.68; // rampas y barandas
@@ -110,7 +111,7 @@ export class Roadside {
   _posts() {
     const g = box(0.12, 0.95, 0.16, { color: 0x6d757b, rough: 0.5, metal: 0.8, pos: [0, 0.42, 0] });
     const step = 4, off = () => _m.makeScale(0, 0, 0), n = (Math.ceil((VIEW_AHEAD * 0.6 + VIEW_BEHIND) / step) + 1) * 2, m = this._instanced(g, vertexPBR(), n);
-    this._field(step, (i, slot, s) => { const u = this.stage.urban > 0.5; m.setMatrixAt(slot * 2, u ? off() : this._matrix(s, 15.27, 0)); m.setMatrixAt(slot * 2 + 1, u ? off() : this._matrix(s, -15.27, 0)); }, { meshes: [m], ahead: VIEW_AHEAD * 0.6 });
+    this._field(step, (i, slot, s) => { const u = this.stage.real || this.stage.urban > 0.5; m.setMatrixAt(slot * 2, u ? off() : this._matrix(s, 15.27, 0)); m.setMatrixAt(slot * 2 + 1, u ? off() : this._matrix(s, -15.27, 0)); }, { meshes: [m], ahead: VIEW_AHEAD * 0.6 });
   }
 
   // ------------------------------------------------------------------ vegetación
@@ -135,8 +136,13 @@ export class Roadside {
     bark.customProgramCacheKey = () => 'bark';
     this.trees = {};
     for (const k of Object.keys(types)) this.trees[k] = [this._instanced(types[k].leaves, leafMat(tex[k]), N), this._instanced(types[k].trunk, bark, N)];
+    this.trees.leafy[0].material.roughness = 0.9; // hoja mate: con sol alto la copa no se quema
     this.treeField = this._field(650 / (N - 1), (i, slot, s) => {
       const set = this.trees[this.stage.tree], h = hash(i, 1), side = hash(i, 2) < 0.5 ? 1 : -1, u = this.stage.urban;
+      if (this.real) { // árboles del barrio: uno por casilla, ya ubicados sin pisar casas ni calles
+        const k = this.real.trees[i - this.real.treeFirst] / 20, q = 0.5 + h * 0.3; const m = k ? this._matrix(s, k, 0, hash(i, 4) * 6.28, q * (Math.abs(k) < 16 ? 0.95 : 1.3), q * (Math.abs(k) < 16 ? 1.1 : 1.35)) : _m.makeScale(0, 0, 0);
+        set[0].setMatrixAt(slot, m); set[1].setMatrixAt(slot, m); set[0].instanceMatrix.needsUpdate = set[1].instanceMatrix.needsUpdate = true; return;
+      }
       const lat = side * (u > 0.5 ? 17 + h * 1.5 : 18.5 + Math.pow(hash(i, 3), 1.6) * 30), sc = u > 0.5 ? 0.62 + h * 0.2 : 0.75 + h * 0.65;
       const m = this._matrix(s + hash(i, 5) * 4, lat, -0.1, hash(i, 4) * 6.28, sc * (0.9 + hash(i, 6) * 0.25), sc);
       if (u > 0.5 && i % 3) m.makeScale(0, 0, 0);
@@ -146,14 +152,14 @@ export class Roadside {
     const bushes = this._instanced(leafyTree(true).leaves, leafMat(tex.leafy), 74);
     this._field(9, (i, slot, s) => {
       const side = hash(i, 11) < 0.5 ? 1 : -1, w = 0.3 + hash(i, 12) * 0.34, m = this._matrix(s, side * (16.6 + hash(i, 13) * 5), -0.25, hash(i, 14) * 6, w * 1.25, w * 0.95);
-      if (this.stage.urban > 0.5 || hash(i, 15) < 0.25) m.makeScale(0, 0, 0);
+      if (this.stage.real || this.stage.urban > 0.5 || hash(i, 15) < 0.25) m.makeScale(0, 0, 0);
       bushes.setMatrixAt(slot, m);
     }, { meshes: [bushes] });
 
     const blade = crossCards(1.1, 0.62), tufts = this._instanced(blade, leafMat(tuftTexture()), 760);
     this._field(0.22, (i, slot, s) => {
       const side = hash(i, 21) < 0.5 ? 1 : -1, h = 0.55 + hash(i, 22) * 0.8, m = this._matrix(s, side * (15.4 + Math.pow(hash(i, 23), 2) * 9), 0, hash(i, 24) * 6, h);
-      if (this.stage.urban > 0.5) m.makeScale(0, 0, 0);
+      if (this.stage.urban > 0.5 && !this.stage.wild) m.makeScale(0, 0, 0);
       tufts.setMatrixAt(slot, m);
     }, { meshes: [tufts], ahead: 152, behind: 14 });
   }
@@ -191,7 +197,7 @@ export class Roadside {
       g.add(f, sign, back); g.sign = sign; this.group.add(g); return g;
     });
     this.signField = this._field(440, (i, slot, s) => {
-      const g = this.gantries[slot % 2]; g.visible = s > 40;
+      const g = this.gantries[slot % 2]; g.visible = s > 40 && !this.real;
       this._place(g, s, 0, 0);
       const t = this.signTex[((i % this.signTex.length) + this.signTex.length) % this.signTex.length];
       g.sign.material.map = g.sign.material.emissiveMap = t; g.sign.material.needsUpdate = true;
@@ -205,7 +211,7 @@ export class Roadside {
       ...[-3, 0, 3].map((x) => box(0.7, 0.08, 0.16, { color: 0xfff0d8, glow: 6, pos: [x, 4.32, 0.75] }))]), mat = vertexPBR();
     const boards = Array.from({ length: 5 }, () => { const g = new THREE.Group(), f = new THREE.Mesh(frame, mat), p = new THREE.Mesh(new THREE.PlaneGeometry(9, 4.5), this._sign(new THREE.MeshStandardMaterial({ roughness: 0.25, emissive: 0xffffff, emissiveIntensity: 0.95 }), 0.95, 0.1)); p.position.set(0, 6.8, 0); g.add(f, p); g.panel = p; this.group.add(g); return g; });
     this._field(165, (i, slot, s) => {
-      const g = boards[slot % 5], side = hash(i, 41) < 0.65 ? 1 : -1;
+      const g = boards[slot % 5]; g.visible = !this.real; const side = hash(i, 41) < 0.65 ? 1 : -1;
       this._place(g, s, side * (21.5 + hash(i, 42) * 3), 0, -side * 0.22);
       const t = tex[Math.floor(hash(i, 43) * tex.length)]; g.panel.material.map = g.panel.material.emissiveMap = t; g.panel.material.needsUpdate = true;
     }, { offset: 70 });
@@ -219,7 +225,7 @@ export class Roadside {
     for (const x of [-7, 0, 7]) parts.push(box(2.4, 0.08, 0.3, { color: 0xffd9a0, glow: 7, pos: [x, 7.2, 0] }));
     this.overpass = new THREE.Mesh(merge(parts), vertexPBR()); this.overpass.castShadow = this.overpass.receiveShadow = true; this.group.add(this.overpass);
     // Un solo puente: el campo abarca 2 índices y el último en colocarse es siempre el próximo por delante.
-    this._field(1320, (i, slot, s) => { this._place(this.overpass, s, 0, 0); this.overpass.visible = s > 100; }, { offset: 660, ahead: 620, behind: 100 });
+    this._field(1320, (i, slot, s) => { this._place(this.overpass, s, 0, 0); this.overpass.visible = s > 100 && !this.real; }, { offset: 660, ahead: 620, behind: 100 });
   }
 
   // ------------------------------------------------------------------ rampas
@@ -304,7 +310,7 @@ export class Roadside {
 
   // ------------------------------------------------------------------
   setStage(stage) {
-    this.stage = stage;
+    this.stage = stage; this.real = stage.real ? realStage(stage.id) : null;
     for (const [k, set] of Object.entries(this.trees)) for (const m of set) m.visible = k === stage.tree;
     this.signTex?.forEach((t) => t.dispose());
     this.signTex = stage.exits.map((e) => highwaySign(stage.name, e));

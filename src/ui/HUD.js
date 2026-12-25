@@ -44,10 +44,10 @@ export class HUD {
   }
 
   _set(id, v, prop = 'textContent') { const k = id + prop; if (this.cache[k] === v) return; this.cache[k] = v; const e = $(id); if (prop === 'textContent') e.textContent = v; else if (prop === 'html') e.innerHTML = v; else e.style.setProperty(prop, v); }
-  update(p, rival, rank, time, stage) {
+  update(p, rival, rank, time, stage, corner = '') {
     const left = Math.max(0, stage.length - p.s), km = stage.unit === 'KM', dist = left / (km ? 1000 : 1609.34);
     this._set('pos', String(rank)); this._set('time', `${String(Math.floor(time / 60)).padStart(2, '0')}:${String(Math.floor(time % 60)).padStart(2, '0')}`);
-    this._set('dist', `${dist.toFixed(1)} ${stage.unit}`); this._set('city', stage.name); this._set('speed', String(Math.round(p.v * (km ? 3.6 : 2.23694)))); this._set('unit', km ? 'km/h' : 'mph');
+    this._set('dist', `${dist.toFixed(1)} ${stage.unit}`); this._set('city', corner ? `esq. ${corner}` : stage.name); this._set('speed', String(Math.round(p.v * (km ? 3.6 : 2.23694)))); this._set('unit', km ? 'km/h' : 'mph');
     this._set('hp', `${Math.round(p.health)}%`, '--v'); this._set('st', `${Math.round(p.stamina)}%`, '--v'); this._set('score', String(p.score).padStart(6, '0')); this._set('hpwrap', p.health < 30 ? '1' : '0', '--low'); this._set('stwrap', p.stamina < 25 && p.mode === 'skitch' ? '1' : '0', '--low');
     this._set('rname', rival ? rival.name : '— — —'); this._set('rhp', rival ? `${Math.max(0, Math.round(rival.health))}%` : '0%', '--v'); this._set('rhp', rival ? 1 : 0.2, 'opacity');
     ['bate', 'cadena', 'turbo'].forEach((k, i) => { const n = p.items[k]; this._set(`slot${i}`, n ? `${ICON[k]}<b>${n}</b>` : '', 'html'); const a = p.weapon === k ? '1' : '0'; if (this.cache['a' + i] !== a) { this.cache['a' + i] = a; $(`slot${i}`).classList.toggle('on', a === '1'); } });

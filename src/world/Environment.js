@@ -200,7 +200,7 @@ export class Environment {
   setStage(stage) {
     this.mountains.visible = !!stage.mountains;
     if (stage.mountains) { this.mtnUniforms.uH.value = stage.mountains.h; this.mtnUniforms.uSnow.value = stage.mountains.snow; this.mtnUniforms.uRock.value.set(stage.mountains.rock); }
-    this._placeSkyline(stage);
+    this.city.visible = stage.towers > 0; if (stage.towers) this._placeSkyline(stage);
   }
 
   /** Aplica la receta de Atmosphere.js: se puede llamar en plena carrera. */

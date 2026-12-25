@@ -9,15 +9,20 @@ const GAP = 190; // unas dos cuadras entre cruces
 export const CROSS_SLOTS = 5; // cruces activos a la vez; el shader del asfalto pinta sus cebras
 const PEDS = 12, GREEN = 10, AMBER = 1.8, RED = 10, STOP_LINE = 4.2;
 
+let route = null;
+/** Esquinas reales [s, semáforo, nombre] de un barrio, o null para los cruces procedurales. */
+export function setRoute(list) { route = list; }
+
 /** Cruce i de la ciudad: posición y tipo salen sólo del índice. Esquiva pórticos, el puente y los postes de luz. */
 export function crossingAt(i) {
+  if (route) return route[i] ? { s: route[i][0], light: !!route[i][1], name: route[i][2] } : { s: -1e6, light: false, name: '', none: true }; // se acabaron las esquinas del barrio
   let s = (Math.floor((150 + i * GAP + hash(i, 71) * 46) / LAMP_SPACING) + 0.5) * LAMP_SPACING;
   const near = (step, off, r) => Math.abs(((((s - off) % step) + step * 1.5) % step) - step / 2) < r;
   for (let n = 0; n < 4 && (near(440, 0, 20) || near(1320, 660, 26)); n++) s += LAMP_SPACING;
-  return { s, light: hash(i, 72) < 0.6 };
+  return { s, light: hash(i, 72) < 0.6, name: '' };
 }
 /** ¿Hay un cruce a menos de r metros? Lo usan rampas y barandas para no taparlo. */
-export function nearCrossing(s, r) { const i = Math.round((s - 170) / GAP); for (let k = i - 1; k <= i + 1; k++) if (k >= 0 && Math.abs(crossingAt(k).s - s) < r) return true; return false; }
+export function nearCrossing(s, r) { if (route) return route.some((c) => Math.abs(c[0] - s) < r); const i = Math.round((s - 170) / GAP); for (let k = i - 1; k <= i + 1; k++) if (k >= 0 && Math.abs(crossingAt(k).s - s) < r) return true; return false; }
 
 // ------------------------------------------------------------------ peatones
 const LOOKS = [
@@ -35,6 +40,7 @@ export class Crossings {
     this.path = path; this.group = new THREE.Group(); scene.add(this.group); this.uCross = roadUniforms.uCross;
     this.slots = Array.from({ length: CROSS_SLOTS }, () => ({ i: -1, s: -1e6, light: false, phase: 'g', t: 0 }));
     this._signals(); this._posts(); this._people();
+    this.plates = this.slots.map(() => { const [cv, x] = makeCanvas(512, 112), t = canvasTexture(cv, { srgb: true, repeat: false }), m = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.92), new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 0.3, roughness: 0.4 })); m.visible = false; m.ctx = x; this.group.add(m); return m; });
   }
   _inst(geo, mat, n, cast) { const m = new THREE.InstancedMesh(geo, mat, n); m.frustumCulled = false; m.castShadow = !!cast; this.group.add(m); return m; }
 
@@ -55,7 +61,7 @@ export class Crossings {
     this.posts = this._inst(merge([0, Math.PI].flatMap((r) => [cyl(0.05, 0.055, 3.3, 10, { ...metal, pos: [X, 1.75, Z] }), box(0.04, 0.3, 0.04, { ...metal, pos: [X, 3.45, Z] })].map((g) => g.rotateY(r)))), vertexPBR(), CROSS_SLOTS, true);
     const sign = new THREE.PlaneGeometry(0.86, 0.86).rotateZ(Math.PI / 4).translate(X, 2.75, Z + 0.07), tex = canvasTexture(c, { srgb: true, repeat: false });
     this.signs = this._inst(both(sign), new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 0.4, side: THREE.DoubleSide }), CROSS_SLOTS);
-    this.beacon = this._inst(both(new THREE.SphereGeometry(0.15, 16, 12).translate(X, 3.7, Z)), new THREE.MeshBasicMaterial(), CROSS_SLOTS);
+    this.beacon = this._inst(both(new THREE.SphereGeometry(0.15, 16, 12).translate(X, 3.7, Z)), new THREE.MeshBasicMaterial(), CROSS_SLOTS); for (let i = 0; i < CROSS_SLOTS; i++) this.beacon.setColorAt(i, _c.set(0));
   }
   _people() {
     const geo = buildCharacterGeometry({ cell: 0.037, footwear: 'shoe', pack: false }), steel = vertexPBR();
@@ -71,22 +77,29 @@ export class Crossings {
 
   reset() { for (const c of this.slots) { c.i = -1; c.s = -1e6; } for (const p of this.peds) this._free(p); this.active = []; }
   _free(p) { p.cr = null; p.walk = false; p.s = -1e6; p.rig.root.visible = false; }
-  setLook(look) { this.night = look.lamps; this.signs.material.emissiveIntensity = 0.08 + 0.4 * look.lamps; }
+  setLook(look) { this.night = look.lamps; this.signs.material.emissiveIntensity = 0.08 + 0.4 * look.lamps; for (const p of this.plates) p.material.emissiveIntensity = 0.1 + 0.5 * look.lamps; }
 
   _slot(k, i) {
-    const c = this.slots[k]; Object.assign(c, crossingAt(i), { i, seen: false, busy: hash(i, 73) < 0.85, phase: 'g', t: Math.random() * GREEN }); if (Math.random() < 0.5) { c.phase = 'r'; c.t = Math.random() * RED; }
-    this.path.toWorld(c.s, 0, 0, _p); _q.setFromEuler(_e.set(0, -this.path.heading(c.s), 0)); const M = _m.compose(_p, _q, _one), Z = Crossings._zero;
+    const c = this.slots[k]; Object.assign(c, crossingAt(i), { i, seen: false, none: !!(route && !route[i]), busy: hash(i, 73) < 0.85, phase: 'g', t: Math.random() * GREEN }); if (Math.random() < 0.5) { c.phase = 'r'; c.t = Math.random() * RED; }
+    this.path.toWorld(c.s, 0, 0, _p); _q.setFromEuler(_e.set(0, -this.path.heading(c.s), 0)); const M = _m.compose(_p, _q, _one), Z = Crossings._zero; if (c.none) M.copy(Z);
     this.masts.setMatrixAt(k, c.light ? M : Z); this.posts.setMatrixAt(k, c.light ? Z : M); this.signs.setMatrixAt(k, c.light ? Z : M); this.beacon.setMatrixAt(k, c.light ? Z : M);
     for (let j = 0; j < 3; j++) { this.lens.setMatrixAt(k * 3 + j, c.light ? M : Z); _m.elements[13] -= 0.42; }
     for (const m of [this.masts, this.posts, this.signs, this.beacon, this.lens]) m.instanceMatrix.needsUpdate = true;
-    this.uCross.value[k].set(c.s, 1); c.shown = '';
+    this.uCross.value[k].set(c.s, 1); c.shown = ''; this._name(c, k);
+  }
+
+  /** Nomenclátor con el nombre de la calle que cruza. */
+  _name(c, k) {
+    const m = this.plates[k], x = m.ctx; m.visible = !!c.name; if (!c.name) return; x.fillStyle = '#123f86'; x.fillRect(0, 0, 512, 112); x.strokeStyle = '#fff'; x.lineWidth = 5; x.strokeRect(7, 7, 498, 98); x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    let px = 62; do { x.font = `700 ${px}px "Helvetica Neue", Arial, sans-serif`; px -= 3; } while (x.measureText(c.name).width > 470 && px > 20); x.fillText(c.name, 256, 60); m.material.map.needsUpdate = true;
+    const z = c.light ? 1 : 0.62; m.scale.setScalar(z); this.path.toWorld(c.s + (c.light ? 5.4 : -3.6), c.light ? 6.2 : 11.25, c.light ? 7.4 : 1.75, m.position); m.rotation.y = -this.path.heading(c.s);
   }
 
   /** Metros libres hasta la línea donde este auto debe detenerse, o Infinity. */
   stopFor(c) {
     let best = Infinity;
     for (const x of this.slots) {
-      if (x.i < 0) continue; const d = (x.s - c.s) * c.dir - STOP_LINE - c.L / 2; if (d < -1.2 || d > 95 || d >= best) continue;
+      if (x.i < 0 || x.none) continue; const d = (x.s - c.s) * c.dir - STOP_LINE - c.L / 2; if (d < -1.2 || d > 95 || d >= best) continue;
       const need = (c.v * c.v) / (2 * Math.max(d, 0.3)), red = x.light && ((x.phase === 'r' && need < 8.5) || (x.phase === 'a' && need < 5));
       if (red || (need < 8.5 && this._blocked(x, c))) best = d;
     }
@@ -102,7 +115,7 @@ export class Crossings {
   }
 
   update(dt, player, traffic, time) {
-    const first = Math.max(0, Math.floor((player.s - 260) / GAP)); // el slot se renueva cuando el cruce queda bien atrás
+    let first = Math.max(0, Math.floor((player.s - 260) / GAP)); if (route) { first = route.findIndex((c) => c[0] > player.s - 70); if (first < 0) first = route.length; } // el slot se renueva cuando el cruce queda bien atrás
     for (let i = first; i < first + CROSS_SLOTS; i++) { const k = i % CROSS_SLOTS; if (this.slots[k].i !== i) { for (const p of this.peds) if (p.cr === this.slots[k]) this._free(p); this._slot(k, i); } }
     let lit = false;
     for (let k = 0; k < CROSS_SLOTS; k++) {

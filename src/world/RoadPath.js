@@ -9,10 +9,12 @@ const DS = 2; // metros entre muestras
 export class RoadPath {
   constructor(seed = 1) { this.reset(seed); }
 
-  reset(seed) {
+  /** heads: rumbos cada 8 m de una calle real, desde s = -200. Sin ellos el trazado es procedural. */
+  reset(seed, heads = null) {
+    this.heads = heads;
     this.rng = mulberry32(seed);
     this.s0 = -200;
-    this.x = [0]; this.z = [200]; this.h = [0]; this.k = [0];
+    this.x = [0]; this.z = [200]; this.h = [heads ? heads[0] : 0]; this.k = [0];
     this.left = 260; // el primer tramo es recto
     this.target = 0;
     this.ensure(1200);
@@ -22,6 +24,10 @@ export class RoadPath {
     const n = Math.ceil((s - this.s0) / DS) + 2;
     while (this.x.length < n) {
       const i = this.x.length - 1;
+      if (this.heads) {
+        const f = (i + 1) / 4, j = Math.min(Math.floor(f), this.heads.length - 1), a = this.heads[j], b = this.heads[Math.min(j + 1, this.heads.length - 1)], h = a + (b - a) * (f - j);
+        this.k.push((h - this.h[i]) / DS); this.h.push(h); this.x.push(this.x[i] + Math.sin(h) * DS); this.z.push(this.z[i] - Math.cos(h) * DS); continue;
+      }
       this.left -= DS;
       if (this.left <= 0) {
         this.left = 70 + this.rng() * 190;

@@ -47,6 +47,17 @@ El impulso es automático; se juega con dos pulgares, en vertical o apaisado.
 
 La frecuencia de cruces, los tiempos del semáforo y la cantidad de gente están al comienzo de `src/world/Crossings.js`.
 
+## Barrios de Uruguay
+
+Siete recorridos sobre calles reales: Centro (18 de Julio hasta el Obelisco), Tres Cruces (Bulevar Artigas), Paso Molino (Agraciada hasta el Palacio Legislativo), La Teja (Carlos María Ramírez), Cerro (Grecia hasta la costa), Ciudad del Plata (Ruta 1 y Ruta 1 Vieja) y Playa Pascual (Ruta 1, Río de la Plata y la rambla).
+
+- **Real:** el trazado, las esquinas y sus nombres, la ubicación y el tamaño de los edificios, su altura medida por satélite, el agua, los tanques de La Teja y los semáforos (se usa una parte, para no cortar el ritmo).
+- **Aproximado:** el ancho de la calle (el juego necesita seis carriles; lo que estorba se corre), las fachadas, los comercios, buena parte de los árboles y algunas cebras. El terreno es plano, y el Cerro se dibuja más alto (190 m en vez de 134) para que asome.
+
+Los datos ya están en `src/data`: el juego no pide nada a la red. Para rehacerlos o agregar un barrio hace falta Python con `pyarrow numpy shapely imagecodecs`: baja los recortes con `tools/descargar.py` (tipos `segment`, `building`, `infrastructure`, `land`, `land_use` y `water`), suma el recorrido a la tabla `S` de `tools/uruguay.py`, copia el resultado a `src/data` y anótalo en `src/world/Uruguay.js` y `src/config.js`.
+
+**Créditos (no los quites):** © colaboradores de OpenStreetMap, vía Overture Maps, con contornos de Microsoft y Google Open Buildings (ODbL). Alturas: Google Open Buildings 2.5D Temporal (CC BY 4.0). La base derivada en `src/data` queda bajo ODbL.
+
 ## Música
 
 Cinco canciones originales, escritas para este juego y tocadas en vivo por el navegador: no hay grabaciones, samples ni archivos de audio, así que no dependen de licencias de terceros.
@@ -102,6 +113,7 @@ src/
   world/
     RoadPath.js               eje curvo infinito de la carretera
     RoadSystem.js             tramos reciclados y material del asfalto mojado
+    Uruguay.js                barrios reales: edificios, bocacalles, agua e hitos
     Crossings.js              semáforos, cebras y peatones
     Roadside.js               farolas, árboles, edificios, carteles, rampas, barandas, objetos
     Environment.js            cielo, PMREM, montañas, skyline, rayos, sol y sombras
