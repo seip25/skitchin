@@ -20,14 +20,24 @@ import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 export const ASSETS = {
   hdr: null, //      'hdr/storm_2k.hdr'  -> reemplaza el IBL del cielo procedural
   skater: null, //   'models/skater.glb'
-  sedan: null, //    'models/sedan.glb'
-  suv: null,
-  van: null,
-  taxi: null,
-  sport: null,
-  pickup: null,
-  bus: null,
-  truck: null,
+  sedan: 'models/sedan.glb',
+  suv: 'models/suv.glb',
+  van: 'models/van.glb',
+  taxi: 'models/taxi.glb',
+  sport: 'models/sport.glb',
+  pickup: 'models/pickup.glb',
+  bus: 'models/bus.glb',
+  truck: 'models/truck.glb',
+  moto: 'models/moto.glb',
+  scooter: 'models/scooter.glb',
+  eskate: 'models/eskate.glb',
+  bmx: 'models/bmx.glb',
+  helmet: 'models/helmet.glb',
+  backpack: 'models/backpack.glb',
+  skate: 'models/skate.glb',
+  ramp: 'models/ramp.glb',
+  rail: 'models/rail.glb',
+  lamp: 'models/lamp.glb',
 };
 
 const base = import.meta.env?.BASE_URL ?? './';
@@ -39,7 +49,21 @@ export function loadModel(name) {
   if (!url) return Promise.resolve(null);
   if (!cache.has(name)) {
     cache.set(name, new GLTFLoader().loadAsync(base + url).then((gltf) => {
-      gltf.scene.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } });
+      gltf.scene.traverse((o) => {
+        if (!o.isMesh) return;
+        o.castShadow = o.receiveShadow = true;
+        const hasAO = !!o.geometry?.attributes?.color;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of mats) {
+          if (!m) continue;
+          if (hasAO) m.vertexColors = true;
+          const n = (m.name || '').toLowerCase();
+          if (m.envMapIntensity !== undefined) {
+            m.envMapIntensity = /glass|chrome|visor/.test(n) ? 1.65 : /paint|rim|gold|accent|metal/.test(n) ? 1.35 : 1.15;
+          }
+          m.needsUpdate = true;
+        }
+      });
       return gltf;
     }).catch((e) => { console.warn(`[assets] No se pudo cargar "${url}", sigue la malla procedural.`, e); return null; }));
   }

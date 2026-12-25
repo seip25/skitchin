@@ -149,7 +149,8 @@ if (uPlanarOn > 0.5) {
     float k = (float(i) + jitter) / 2.5, w = 1.0 - abs(k) * 0.6;
     acc += planarTap(puv + off + vec2(0.0, k * spread), lod) * w; wsum += w;
   }
-  clearcoatRadiance = acc / wsum * 1.2;
+  float fres = 1.0 + 0.32 * pow(1.0 - max(dot(-vd, clearcoatNormal), 0.0), 3.0);
+  clearcoatRadiance = acc / wsum * 1.2 * fres;
   radiance = mix(radiance, planarTap(puv + off * 0.5, 5.5), 0.55 * uWet);
 }
 `;
@@ -162,7 +163,7 @@ for (int i = 0; i < ${MAX_ROAD_CARS}; i++) {
   vec2 d = rp - c.xy; d.y *= fx.x;
   vec2 q = abs(d) - c.zw + 0.3;
   float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
-  occ *= 1.0 - 0.9 * (1.0 - smoothstep(-0.4, 0.65, sd));           // sombra de contacto bajo el auto
+  occ *= 1.0 - 0.93 * (1.0 - smoothstep(-0.4, 0.65, sd));           // sombra de contacto bajo el auto
   float back = -d.y - c.w, front = d.y - c.w;
   if (back > -0.3 && back < 16.0) {
     float s = d.x / (0.95 + back * 0.42);
@@ -173,7 +174,7 @@ for (int i = 0; i < ${MAX_ROAD_CARS}; i++) {
     E += vec3(1.0, 0.93, 0.8) * fx.z * exp(-s * s) * exp(-front * 0.06) * smoothstep(0.0, 5.0, front);
   }
 }
-for (int i = 0; i < 6; i++) { vec2 d = (rp - uRiders[i].xy) * vec2(2.6, 1.9); occ *= 1.0 - uRiders[i].z * 0.72 * exp(-dot(d, d)); }
+for (int i = 0; i < 6; i++) { vec2 d = (rp - uRiders[i].xy) * vec2(2.6, 1.9); occ *= 1.0 - uRiders[i].z * 0.78 * exp(-dot(d, d)); }
 reflectedLight.directDiffuse = reflectedLight.directDiffuse * occ + BRDF_Lambert(material.diffuseColor) * E;
 reflectedLight.indirectDiffuse *= occ;
 reflectedLight.indirectSpecular *= mix(occ, 1.0, 0.25);

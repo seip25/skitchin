@@ -15,7 +15,7 @@ export class Environment {
     this.flash = 0; this.nextBolt = 6; this.onThunder = null;
 
     // --- Cielo: las nubes se hornean al cambiar de hora o clima en un cubemap HDR (alfa = cielo abierto) y luego derivan girando.
-    this.skyTarget = new THREE.WebGLCubeRenderTarget(768, { type: THREE.HalfFloatType, generateMipmaps: false });
+    this.skyTarget = new THREE.WebGLCubeRenderTarget(1024, { type: THREE.HalfFloatType, generateMipmaps: false });
     this.bakeUniforms = { uZenith: { value: new THREE.Color() }, uMid: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() }, uCloud: { value: new THREE.Color() }, uSun: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Color() }, uCover: { value: 1 } };
     this.bakeScene = new THREE.Scene();
     this.bakeScene.add(new THREE.Mesh(new THREE.BoxGeometry(10, 10, 10), new THREE.ShaderMaterial({
@@ -94,9 +94,11 @@ export class Environment {
     this.sun = new THREE.DirectionalLight(0xffffff, 1);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
-    const c = this.sun.shadow.camera; c.left = c.bottom = -30; c.right = c.top = 30; c.near = 1; c.far = 130;
-    this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.035; this.sun.shadow.radius = 3.5;
+    const c = this.sun.shadow.camera; c.left = c.bottom = -28; c.right = c.top = 28; c.near = 1; c.far = 130;
+    this.sun.shadow.bias = -0.0003; this.sun.shadow.normalBias = 0.025; this.sun.shadow.radius = 2.8;
     scene.add(this.sun, this.sun.target);
+    this.hemi = new THREE.HemisphereLight(0x8aa8c8, 0x2a2e33, 0.55);
+    scene.add(this.hemi);
     this.sunDir = new THREE.Vector3(0, 1, 0);
     this._right = new THREE.Vector3(); this._up = new THREE.Vector3();
 
@@ -211,6 +213,7 @@ export class Environment {
     k.uDisc.value.copy(look.sun).multiplyScalar(look.disc); k.uMoon.value = look.moon; k.uStars.value = look.stars;
     this.fogBase = look.fog.clone(); this.scene.fog.color.copy(look.fog); this.scene.fog.density = look.fogDensity;
     this.sun.color.copy(look.sun); this.sunBase = look.power; this.hazeAmt.value = look.haze;
+    this.hemi.color.copy(look.mid); this.hemi.groundColor.copy(look.fog).multiplyScalar(0.35); this.hemi.intensity = lerp(0.32, 0.72, 1 - look.moon);
     const haze = look.fog.clone().lerp(look.horizon, 0.35); f.uHaze.value.copy(haze); m.uHaze.value.copy(haze);
     f.uLit.value = look.lit; f.uLitGain.value = lerp(0.3, 1, look.lamps); f.uShop.value = lerp(0.12, 1, look.lamps); f.uWall.value = look.wall;
     m.uSun.value.copy(this.sunDir); m.uSunCol.value.copy(look.sun).multiplyScalar(look.power * 0.5);
@@ -250,7 +253,7 @@ export class Environment {
     this.beacons.material.opacity = (0.25 + 0.75 * this.look.lamps) * (0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(time * 2.4), 3));
 
     // Ajustar el centro del frustum a la grilla de texels evita que las sombras "naden".
-    const texel = 60 / this.sun.shadow.mapSize.x, d = this.sunDir;
+    const texel = 56 / this.sun.shadow.mapSize.x, d = this.sunDir;
     this._right.set(d.z, 0, -d.x).normalize(); this._up.crossVectors(d, this._right);
     const a = Math.round(focus.dot(this._right) / texel) * texel, b = Math.round(focus.dot(this._up) / texel) * texel, c = focus.dot(d);
     this.sun.target.position.set(0, 0, 0).addScaledVector(this._right, a).addScaledVector(this._up, b).addScaledVector(d, c);

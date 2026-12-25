@@ -3,10 +3,16 @@ import { clamp, damp, lerp } from '../utils/math.js';
 import { merge, box, cyl, part, vertexPBR } from '../utils/geometry.js';
 import { CharacterRig, buildCharacterGeometry, pose } from './CharacterRig.js';
 import { buildRide } from './VehicleFactory.js';
+import { ASSETS, loadModel } from '../assets/AssetLoader.js';
 
 const geos = {}; // geometrías compartidas entre corredores
-const bodyGeo = (foot, hi) => (geos[foot + hi] ??= buildCharacterGeometry({ footwear: foot, cell: hi ? 0.0155 : 0.026 }));
+const bodyGeo = (foot, hi, opts = {}) => {
+  const key = `${foot}:${hi}:${opts.helmet ?? 1}:${opts.pack ?? 1}:${opts.skateParts ?? 1}`;
+  return (geos[key] ??= buildCharacterGeometry({ footwear: foot, cell: hi ? 0.0155 : 0.026, ...opts }));
+};
 let rideMat, weaponGeo;
+const gearCache = { helmet: null, backpack: null, skate: null };
+const gearPromise = Promise.all(['helmet', 'backpack', 'skate'].map((k) => ASSETS[k] ? loadModel(k).then((g) => (gearCache[k] = g)) : null));
 
 export const RIDES = {
   inline: { name: 'PATINES', short: 'PATINES', desc: 'El clásico. Mejor enganche, trucos y derrape.', max: 15.5, accel: 5.2, grip: 1, hitch: 1, jump: 1, foot: 'inline' },
@@ -63,17 +69,74 @@ export class Rider {
     this.kind = kind; this.spec = RIDES[kind];
     if (this.rideGroup) this.inner.remove(this.rideGroup);
     if (this.rig) { this.inner.remove(this.rig.root); this.rig.mesh.skeleton.dispose(); }
-    this.rig = new CharacterRig(bodyGeo(this.spec.foot, this.hi), this.palette); this.inner.add(this.rig.root);
+    const hasHelm = !!gearCache.helmet, hasPack = !!gearCache.backpack, hasSkate = kind === 'inline' && !!gearCache.skate;
+    this.rig = new CharacterRig(bodyGeo(this.spec.foot, this.hi, { helmet: !hasHelm, pack: !hasPack, skateParts: !hasSkate }), this.palette);
+    this.inner.add(this.rig.root);
+    this._attachGear();
+    if (!hasHelm || !hasPack || (kind === 'inline' && !hasSkate)) {
+      gearPromise.then(() => { if (this.kind === kind && !this.hasAllGear) this.setRide(kind); });
+    }
     this.ride = buildRide(kind, this.tint); this.wheels = [];
     if (this.ride) {
       const g = this.rideGroup = new THREE.Group(), add = (geo) => { const m = new THREE.Mesh(geo, rideMat); m.castShadow = m.receiveShadow = true; g.add(m); return m; };
       add(this.ride.geo); for (const w of this.ride.wheels) { const m = add(w.geo); m.position.fromArray(w.pos); this.wheels.push(m); }
       this.inner.add(g);
+      if (ASSETS[kind]) {
+        loadModel(kind).then((gltf) => {
+          if (!gltf || this.kind !== kind || this.rideGroup !== g) return;
+          const model = gltf.scene.clone(true), wheels = [];
+          model.traverse((o) => {
+            if (/^Wheel/i.test(o.name) && o.parent === model) wheels.push(o);
+            if (o.isMesh && o.material) {
+              o.castShadow = o.receiveShadow = true;
+              const clone = (m) => {
+                const c = m.clone(), n = (c.name || '').toLowerCase();
+                if (n === 'accent') c.color.set(this.tint);
+                else if (n === 'accent_led') { c.color.set(this.tint); if (c.emissive) c.emissive.set(this.tint); }
+                return c;
+              };
+              o.material = Array.isArray(o.material) ? o.material.map(clone) : clone(o.material);
+            }
+          });
+          while (g.children.length) g.remove(g.children[0]);
+          g.add(model); this.wheels = wheels;
+          if (this.layer !== undefined) this.setLayer(this.layer);
+        });
+      }
     } else this.rideGroup = null;
     this.rig.root.visible = !this.model; // con un .glb propio se oculta el cuerpo, pero se conserva el monopatín / la moto
     this.rig.b.haR.add(this.bat, this.chain);
     this.rig.blend(POSES[kind], 1); this.rig.solve();
     if (this.layer !== undefined) this.setLayer(this.layer);
+  }
+  _attachGear() {
+    const tint = (obj, map) => {
+      obj.traverse((o) => {
+        if (!o.isMesh || !o.material) return;
+        o.castShadow = o.receiveShadow = true;
+        const apply = (m) => {
+          const c = m.clone(), n = (c.name || '').toLowerCase();
+          if (map[n] !== undefined) {
+            c.color.set(map[n]);
+            if (n === 'light' && c.emissive) c.emissive.set(map[n]);
+          }
+          return c;
+        };
+        o.material = Array.isArray(o.material) ? o.material.map(apply) : apply(o.material);
+      });
+      return obj;
+    };
+    const p = this.palette ?? {};
+    let ok = true;
+    if (gearCache.helmet) this.rig.b.head.add(tint(gearCache.helmet.scene.clone(true), { helmet: p.helmet ?? 0x16181c, accent: this.tint })); else ok = false;
+    if (gearCache.backpack) this.rig.b.chest.add(tint(gearCache.backpack.scene.clone(true), { pack: p.pack ?? 0x23262b, light: p.light ?? 0xff2a18 })); else ok = false;
+    if (this.kind === 'inline') {
+      if (gearCache.skate) {
+        this.rig.b.ftL.add(tint(gearCache.skate.scene.clone(true), { boot: p.boot ?? 0x1c1e22, accent: this.tint }));
+        this.rig.b.ftR.add(tint(gearCache.skate.scene.clone(true), { boot: p.boot ?? 0x1c1e22, accent: this.tint }));
+      } else ok = false;
+    }
+    this.hasAllGear = ok;
   }
   setLayer(l) { this.layer = l; this.root.traverse((o) => o.layers.set(l)); }
 

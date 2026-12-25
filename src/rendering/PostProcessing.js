@@ -37,7 +37,7 @@ class LensEffect extends Effect {
   set(k, v) { this.uniforms.get(k).value = v; }
 }
 
-const AO = [null, { aoSamples: 8, denoiseSamples: 4, halfRes: true }, { aoSamples: 14, denoiseSamples: 6, halfRes: true }, { aoSamples: 20, denoiseSamples: 8, halfRes: false }];
+const AO = [null, { aoSamples: 8, denoiseSamples: 4, halfRes: true }, { aoSamples: 14, denoiseSamples: 6, halfRes: false }, { aoSamples: 20, denoiseSamples: 8, halfRes: false }];
 
 /** Orden: escena -> N8AO -> bloom -> lente/viñeta/tone mapping ACES -> SMAA. */
 export class PostProcessing {
@@ -46,22 +46,22 @@ export class PostProcessing {
     this.composer.addPass(new RenderPass(scene, camera));
 
     this.ao = new N8AOPostPass(scene, camera, 16, 16);
-    Object.assign(this.ao.configuration, { aoRadius: 1.5, distanceFalloff: 0.7, intensity: 3.4, denoiseRadius: 10, gammaCorrection: false });
-    this.ao.configuration.color = new THREE.Color(0x020304);
+    Object.assign(this.ao.configuration, { aoRadius: 1.8, distanceFalloff: 0.85, intensity: 2.8, denoiseRadius: 8, gammaCorrection: false });
+    this.ao.configuration.color = new THREE.Color(0x05070a);
     this.composer.addPass(this.ao);
 
     // Umbral > 1 en HDR lineal: sólo emisores (faros, frenos, farolas) y destellos especulares.
-    this.bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.25, luminanceSmoothing: 0.5, intensity: 0.85, radius: 0.72, levels: 7 });
+    this.bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.15, luminanceSmoothing: 0.45, intensity: 0.78, radius: 0.7, levels: 7 });
     this.composer.addPass(new EffectPass(camera, this.bloom));
 
     this.lens = new LensEffect();
-    this.vignette = new VignetteEffect({ offset: 0.28, darkness: 0.56 });
+    this.vignette = new VignetteEffect({ offset: 0.3, darkness: 0.48 });
     this.composer.addPass(new EffectPass(camera, this.lens, new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }), this.vignette));
     this.smaa = new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.HIGH }));
     this.composer.addPass(this.smaa);
 
     settings.watch('ao', (q) => { this.ao.enabled = q > 0; if (q > 0) Object.assign(this.ao.configuration, AO[q]); });
-    settings.watch('bloom', (v) => { this.bloom.intensity = 0.85 * v; });
+    settings.watch('bloom', (v) => { this.bloom.intensity = 0.78 * v; });
     settings.watch('lens', (v) => this.lens.set('uWet', v));
     settings.watch('smaa', (on) => { this.smaa.enabled = on; this.composer.passes.at(-2).renderToScreen = !on; this.smaa.renderToScreen = on; });
     this.chroma = 0; this.speed = 0;

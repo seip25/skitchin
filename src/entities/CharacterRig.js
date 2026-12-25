@@ -94,7 +94,7 @@ function rigid(geometry, region, bone) {
 const wrinkle = (p, f, a) => { const u = p[0] * 9 + p[2] * 11, w = p[1] * f * 0.16; return a * (1.3 - 2.6 * Math.abs(fbm(u * 0.55 + w * 0.5, w - u * 0.35, 3)) * 1.6); };
 
 /** footwear: 'inline' (patines), 'shoe' (zapatillas) */
-export function buildCharacterGeometry({ cell = 0.016, footwear = 'inline', pack = true } = {}) {
+export function buildCharacterGeometry({ cell = 0.016, footwear = 'inline', pack = true, helmet = true, skateParts = true } = {}) {
   const parts = [], R = REGION, armL = ['chest', 'uaL', 'faL', 'haL'], armR = ['chest', 'uaR', 'faR', 'haR'];
   // Campera con capucha
   const sleeve = (p, s) => { const m = s < 0 ? p : mirror(p); let d = cone(m, J.shL, J.elL, 0.082, 0.064); d = smin(d, cone(m, J.elL, J.wrL, 0.064, 0.046), 0.03); d = smin(d, cone(m, [-0.488, 1.008, 0.01], [-0.5, 0.992, 0.01], 0.052, 0.052), 0.012); return d; };
@@ -126,32 +126,36 @@ export function buildCharacterGeometry({ cell = 0.016, footwear = 'inline', pack
     parts.push(skinned(polygonize(glove, s < 0 ? [-0.61, 0.82, -0.09] : [0.43, 0.82, -0.09], s < 0 ? [-0.43, 1.04, 0.08] : [0.61, 1.04, 0.08], Math.min(cell * 0.7, 0.012)), R.glove, ['ha' + S]));
     // Calzado
     const cx = s * 0.14, inline = footwear === 'inline';
-    const boot = (p) => {
-      let d = cone(p, [cx, 0.115, 0.045], [cx, 0.1, -0.13], 0.052, 0.043); d = smin(d, cone(p, [cx, 0.13, 0.028], [cx, inline ? 0.31 : 0.2, 0.04], 0.057, 0.062), 0.03);
-      if (inline) { d = smin(d, rb3(p, [cx, 0.235, 0.03], [0.064, 0.02, 0.072], 0.012), 0.01); d = smin(d, rb3(p, [cx, 0.155, -0.02], [0.057, 0.013, 0.07], 0.008), 0.008); }
-      return Math.max(d, 0.072 - p[1]);
-    };
-    parts.push(skinned(polygonize(boot, [cx - 0.09, 0.05, -0.2], [cx + 0.09, 0.4, 0.13], cell * 0.8), R.boot, ['ft' + S, 'shin' + S]));
-    const push = (g, r) => parts.push(rigid(g.translate(cx, 0, 0), r, 'ft' + S));
-    if (inline) {
-      const frame = new THREE.ExtrudeGeometry(new THREE.Shape([[-0.15, 0.078], [0.11, 0.078], [0.125, 0.045], [-0.165, 0.045]].map((v) => new THREE.Vector2(...v))), { depth: 0.034, bevelEnabled: true, bevelSize: 0.003, bevelThickness: 0.003, bevelSegments: 2 });
-      push(frame.rotateY(-Math.PI / 2).translate(0.017, 0, 0), R.metal);
-      for (let w = 0; w < 4; w++) {
-        const z = -0.132 + w * 0.079;
-        push(new THREE.TorusGeometry(0.0265, 0.0125, 10, 24).rotateY(Math.PI / 2).translate(0, 0.039, z), R.accent);
-        push(new THREE.CylinderGeometry(0.019, 0.019, 0.022, 14).rotateZ(Math.PI / 2).translate(0, 0.039, z), R.metal);
-      }
-      push(new THREE.BoxGeometry(0.128, 0.018, 0.03).translate(0, 0.235, -0.045), R.accent);
-    } else push(rbox(0.098, 0.034, 0.29, 0.015).translate(0, 0.078, -0.045), R.rubber);
+    if (!inline || skateParts) {
+      const boot = (p) => {
+        let d = cone(p, [cx, 0.115, 0.045], [cx, 0.1, -0.13], 0.052, 0.043); d = smin(d, cone(p, [cx, 0.13, 0.028], [cx, inline ? 0.31 : 0.2, 0.04], 0.057, 0.062), 0.03);
+        if (inline) { d = smin(d, rb3(p, [cx, 0.235, 0.03], [0.064, 0.02, 0.072], 0.012), 0.01); d = smin(d, rb3(p, [cx, 0.155, -0.02], [0.057, 0.013, 0.07], 0.008), 0.008); }
+        return Math.max(d, 0.072 - p[1]);
+      };
+      parts.push(skinned(polygonize(boot, [cx - 0.09, 0.05, -0.2], [cx + 0.09, 0.4, 0.13], cell * 0.8), R.boot, ['ft' + S, 'shin' + S]));
+      const push = (g, r) => parts.push(rigid(g.translate(cx, 0, 0), r, 'ft' + S));
+      if (inline) {
+        const frame = new THREE.ExtrudeGeometry(new THREE.Shape([[-0.15, 0.078], [0.11, 0.078], [0.125, 0.045], [-0.165, 0.045]].map((v) => new THREE.Vector2(...v))), { depth: 0.034, bevelEnabled: true, bevelSize: 0.003, bevelThickness: 0.003, bevelSegments: 2 });
+        push(frame.rotateY(-Math.PI / 2).translate(0.017, 0, 0), R.metal);
+        for (let w = 0; w < 4; w++) {
+          const z = -0.132 + w * 0.079;
+          push(new THREE.TorusGeometry(0.0265, 0.0125, 10, 24).rotateY(Math.PI / 2).translate(0, 0.039, z), R.accent);
+          push(new THREE.CylinderGeometry(0.019, 0.019, 0.022, 14).rotateZ(Math.PI / 2).translate(0, 0.039, z), R.metal);
+        }
+        push(new THREE.BoxGeometry(0.128, 0.018, 0.03).translate(0, 0.235, -0.045), R.accent);
+      } else push(rbox(0.098, 0.034, 0.29, 0.015).translate(0, 0.078, -0.045), R.rubber);
+    }
   }
   // Cabeza, cuello, casco y antiparras
   const headF = (p) => { let d = ell(p, [0, 1.68, -0.005], [0.082, 0.108, 0.098]); d = smin(d, ell(p, [0, 1.625, -0.045], [0.058, 0.055, 0.058]), 0.045); d = smin(d, cone(p, [0, 1.46, 0.012], [0, 1.6, 0], 0.058, 0.054), 0.03); d = smin(d, cone(p, [0, 1.672, -0.098], [0, 1.647, -0.112], 0.011, 0.016), 0.016); return d; };
   parts.push(skinned(polygonize(headF, [-0.13, 1.43, -0.16], [0.13, 1.83, 0.13], cell * 0.75), R.skin, ['chest', 'head']));
-  const helm = (p) => { const o = ell(p, [0, 1.705, 0.004], [0.122, 0.118, 0.142]), cut = Math.max(1.688 - p[1] - 0.35 * Math.max(p[2] - 0.02, -0.02), -10); let d = Math.max(o, cut); for (const x of [-0.045, 0, 0.045]) d = Math.max(d, -rb3(p, [x, 1.815, 0.02], [0.009, 0.03, 0.075], 0.008)); return smin(d, rb3(p, [0, 1.702, -0.135], [0.09, 0.008, 0.035], 0.007), 0.015); };
-  parts.push(skinned(polygonize(helm, [-0.16, 1.6, -0.2], [0.16, 1.86, 0.18], cell * 0.75), R.helmet, ['head']));
-  const gog = (p) => Math.max(ell(p, [0, 1.677, -0.02], [0.098, 0.06, 0.112]), rb3(p, [0, 1.677, -0.11], [0.078, 0.032, 0.05], 0.022));
-  parts.push(skinned(polygonize(gog, [-0.12, 1.6, -0.16], [0.12, 1.75, -0.03], cell * 0.7), R.visor, ['head']));
-  parts.push(rigid(new THREE.TorusGeometry(0.096, 0.011, 8, 32).rotateX(Math.PI / 2).scale(1.02, 1.6, 1.08).translate(0, 1.677, -0.004), R.accent, 'head'));
+  if (helmet) {
+    const helm = (p) => { const o = ell(p, [0, 1.705, 0.004], [0.122, 0.118, 0.142]), cut = Math.max(1.688 - p[1] - 0.35 * Math.max(p[2] - 0.02, -0.02), -10); let d = Math.max(o, cut); for (const x of [-0.045, 0, 0.045]) d = Math.max(d, -rb3(p, [x, 1.815, 0.02], [0.009, 0.03, 0.075], 0.008)); return smin(d, rb3(p, [0, 1.702, -0.135], [0.09, 0.008, 0.035], 0.007), 0.015); };
+    parts.push(skinned(polygonize(helm, [-0.16, 1.6, -0.2], [0.16, 1.86, 0.18], cell * 0.75), R.helmet, ['head']));
+    const gog = (p) => Math.max(ell(p, [0, 1.677, -0.02], [0.098, 0.06, 0.112]), rb3(p, [0, 1.677, -0.11], [0.078, 0.032, 0.05], 0.022));
+    parts.push(skinned(polygonize(gog, [-0.12, 1.6, -0.16], [0.12, 1.75, -0.03], cell * 0.7), R.visor, ['head']));
+    parts.push(rigid(new THREE.TorusGeometry(0.096, 0.011, 8, 32).rotateX(Math.PI / 2).scale(1.02, 1.6, 1.08).translate(0, 1.677, -0.004), R.accent, 'head'));
+  }
   if (pack) {
     const bag = (p) => smin(rb3(p, [0, 1.255, 0.2], [0.135, 0.19, 0.075], 0.055), rb3(p, [0, 1.19, 0.275], [0.1, 0.095, 0.035], 0.03), 0.02) + wrinkle(p, 50, 0.0018);
     parts.push(skinned(polygonize(bag, [-0.18, 1.02, 0.08], [0.18, 1.5, 0.35], cell), R.pack, ['chest']));
@@ -186,7 +190,7 @@ function colored(geo, palette) {
 }
 
 let bodyMaterial;
-export const characterMaterial = () => (bodyMaterial ??= vertexPBR({ envMapIntensity: 1.1 }));
+export const characterMaterial = () => (bodyMaterial ??= vertexPBR({ envMapIntensity: 1.3 }));
 
 // ------------------------------------------------------------------ pose + IK
 export const POSE_KEYS = ['hipX', 'hipY', 'hipZ', 'hipP', 'hipYaw', 'hipR', 'chP', 'chYaw', 'chR', 'hdP', 'hdYaw', 'hdR',

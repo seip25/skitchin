@@ -353,17 +353,78 @@ export class Vehicle {
     this.region = region;
     const t = texFor(this.kind, this.spec, region);
     this.material.map = t.map; this.material.roughnessMap = t.orm; this.material.metalnessMap = t.orm; this.material.emissiveMap = t.emi;
+    this._applyModelRegion();
+  }
+  _applyModelRegion() {
+    if (!this.modelLoaded) return;
+    const uy = this.region === 'uy';
+    if (this.kind === 'taxi') {
+      if (uy) {
+        this.material.color.set(0x14171a);
+        for (const m of this.modelRoofMats) m.color.set(0xf4ba08);
+      } else {
+        this.material.color.set(0xe0a008);
+        for (const m of this.modelRoofMats) m.color.set(0xe0a008);
+      }
+    } else if (this.kind === 'bus') {
+      for (const m of this.modelAccentMats) m.color.set(uy ? 0xb81822 : 0x0d4c8c);
+      for (const m of this.modelStripeMats) m.color.set(uy ? 0x1e82d2 : 0xf2b01e);
+    }
   }
   /** Sustituye la malla procedural por un .glb (ver AssetLoader.js). */
   attachModel(gltf) {
     const holder = new THREE.Group(), model = fitToLength(gltf.scene.clone(true), this.length); holder.add(model);
-    model.traverse((o) => { if (o.isMesh && /paint/i.test(o.material.name)) { o.material = o.material.clone(); o.material.color = this.material.color; } });
+    this.modelWheels = []; this.modelRoofMats = []; this.modelAccentMats = []; this.modelStripeMats = []; this.modelHeadMats = []; this.modelTailMats = [];
+    this.modelLoaded = true;
+    const seenMats = new Map();
+    const cloneMat = (orig) => {
+      if (seenMats.has(orig)) return seenMats.get(orig);
+      const n = (orig.name || '').toLowerCase();
+      let m;
+      if (n === 'paint' || n === 'paint_roof') {
+        m = new THREE.MeshPhysicalMaterial({
+          name: orig.name, color: orig.color.clone(), roughness: orig.roughness ?? 0.22, metalness: orig.metalness ?? 0.42,
+          clearcoat: 1, clearcoatRoughness: 0.045, vertexColors: orig.vertexColors, envMapIntensity: 1.45,
+        });
+        if (n === 'paint') m.color = this.material.color;
+        else this.modelRoofMats.push(m);
+      } else {
+        m = orig.clone();
+        if (n === 'paint_accent') this.modelAccentMats.push(m);
+        else if (n === 'paint_stripe') this.modelStripeMats.push(m);
+        else if (n === 'headlight') { m.emissiveIntensity = 7; this.modelHeadMats.push(m); }
+        else if (n === 'taillight') { m.emissiveIntensity = 5; this.modelTailMats.push(m); }
+      }
+      seenMats.set(orig, m);
+      return m;
+    };
+    model.traverse((o) => {
+      if (/^Wheel/i.test(o.name) && o.parent === model) this.modelWheels.push(o);
+      if (o.isMesh && o.material) {
+        o.castShadow = o.receiveShadow = true;
+        o.material = Array.isArray(o.material) ? o.material.map(cloneMat) : cloneMat(o.material);
+      }
+    });
+    this._applyModelRegion();
     this.body.visible = this.trim.visible = false; this.axles.forEach((x) => (x.visible = false)); this.chassis.add(holder);
   }
-  repaint(rng) { this.material.color.set(this.spec.paint ?? PAINTS[Math.floor(rng() * PAINTS.length)]); }
-  set tail(x) { this.material.userData.u.uTail.value = x; }
-  set head(x) { this.material.userData.u.uHead.value = x; }
-  roll(d) { for (const a of this.axles) a.rotation.x -= d / this.spec.r; }
+  repaint(rng) {
+    if (this.modelLoaded && this.kind === 'taxi' && this.region === 'uy') { this.material.color.set(0x14171a); return; }
+    this.material.color.set(this.spec.paint ?? PAINTS[Math.floor(rng() * PAINTS.length)]);
+  }
+  set tail(x) {
+    this.material.userData.u.uTail.value = x;
+    if (this.modelTailMats) for (const m of this.modelTailMats) m.emissiveIntensity = x * 5.5;
+  }
+  set head(x) {
+    this.material.userData.u.uHead.value = x;
+    if (this.modelHeadMats) for (const m of this.modelHeadMats) m.emissiveIntensity = x * 8;
+  }
+  roll(d) {
+    const da = d / this.spec.r;
+    for (const a of this.axles) a.rotation.x -= da;
+    if (this.modelWheels) for (const w of this.modelWheels) w.rotation.x -= da;
+  }
 }
 
 // ------------------------------------------------------------------ vehículos personales (rivales y jugador)

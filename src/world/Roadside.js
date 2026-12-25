@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CURB_H, LAMP_H, LAMP_LAT, LAMP_SPACING, LAYER_NO_REFLECT, ROAD_HALF, VIEW_AHEAD, VIEW_BEHIND } from '../config.js';
 import { clamp, hash, lerp, smoothstep } from '../utils/math.js';
 import { box, cyl, merge, part, rbox, rod, tube, vertexPBR } from '../utils/geometry.js';
+import { loadModel } from '../assets/AssetLoader.js';
 import { billboardTextures, canvasTexture, coniferTexture, highwaySign, leafyTexture, makeCanvas, palmTexture, tuftTexture } from './ProceduralTextures.js';
 import { nearCrossing } from './Crossings.js';
 import { realStage } from './Uruguay.js';
@@ -38,7 +39,9 @@ export class Roadside {
     this.fields = []; this.ramps = []; this.pickups = [];
     this.time = { value: 0 }; this.lampLevel = 1; this.signs = []; // [materiales, brillo de noche, brillo de día]
     this.lampColor = new THREE.Color(1.0, 0.74, 0.44);
+    this.shadowSpots = true;
     this._lamps(); this._posts(); this._vegetation(); this._buildings(); this._signs(); this._billboards(); this._overpass(); this._ramps(); this._pickups(); this._finish();
+    this._loadGLBProps();
   }
 
   _instanced(geo, mat, count, { cast = false, receive = false, layer = 0 } = {}) {
@@ -100,11 +103,24 @@ export class Roadside {
 
   _updateSpots(ps) {
     const k0 = Math.floor(ps / LAMP_SPACING) - 1;
+    let best = null, bd = 1e9;
     for (let k = k0; k < k0 + 4; k++) {
       const l = this.spots[((k % 4) + 4) % 4], s = k * LAMP_SPACING, side = ((k % 2) + 2) % 2 === 0 ? 1 : -1;
       this.path.toWorld(s, side * LAMP_LAT, LAMP_H, l.position); this.path.toWorld(s, side * (LAMP_LAT - 2), 0, l.target.position);
       l.target.updateMatrixWorld();
       l.intensity = 270 * this.lampLevel * (1 - smoothstep(LAMP_SPACING * 1.25, LAMP_SPACING * 2, Math.abs(s - ps)));
+      l.castShadow = false;
+      const dist = Math.abs(s - ps);
+      if (l.intensity > 30 && dist < bd) { bd = dist; best = l; }
+    }
+    if (best && this.shadowSpots && this.lampLevel > 0.3) {
+      best.castShadow = true;
+      if (best.shadow.mapSize.x !== 512) {
+        best.shadow.mapSize.set(512, 512);
+        best.shadow.bias = -0.0005;
+        best.shadow.normalBias = 0.03;
+        best.shadow.map?.dispose(); best.shadow.map = null;
+      }
     }
   }
 
@@ -256,7 +272,13 @@ export class Roadside {
     this._field(LINE_GAP, (i, slot, s) => {
       const h = hash(i, 51), walk = hash(i, 53) < 0.55, lat = walk ? 12.35 : 0, base = walk ? CURB_H : 0, k = kinds[walk ? 1 : 0], on = s > 60, line = h > 0.55, len = line ? 50 : 0, ok = (x) => { for (let q = -10; q <= len + 24; q += 8) if (nearCrossing(x + q, 9)) return false; return true; };
       const S = [hash(i, 52) * 28, 0, 14, 28, 40].map((d) => s + d).find(ok), free = S !== undefined; // nunca encima de una cebra
-      const ramp = (r, at, show) => { r.mesh.visible = show; r.s = -1e6; if (!show) return; Object.assign(r, k, { s: at, lat, base }); r.mesh.geometry = k.geo; this._place(r.mesh, at, lat, base); };
+      const ramp = (r, at, show) => {
+        r.mesh.visible = show; r.s = -1e6; if (!show) return;
+        Object.assign(r, k, { s: at, lat, base });
+        if (r.glb) { r.glb.scale.set(k.w / 2.7, 1, 1); r.mesh.geometry = r.emptyGeo; }
+        else r.mesh.geometry = k.geo;
+        this._place(r.mesh, at, lat, base);
+      };
       ramp(pool[slot * 2], S, free && on && (line || h < 0.33)); ramp(pool[slot * 2 + 1], S + 50, free && on && line);
       const r = this.rails[slot], c = S + (line ? 22 : 0), show = free && on && h >= 0.33; r.mesh.visible = show; r.s0 = r.s1 = -1e6;
       if (show) { Object.assign(r, { s0: c - RAIL_L / 2, s1: c + RAIL_L / 2, lat, y: base + RAIL_H }); this._place(r.mesh, c, lat, base); }
@@ -268,7 +290,7 @@ export class Roadside {
   rampAt(s, lat) {
     for (const r of this.ramps) {
       const u = (s - r.s) / r.L + 0.5;
-      if (u >= 0 && u <= 1 && Math.abs(lat - r.lat) < r.w / 2 + 0.15) return { y: r.base + r.hAt(u), slope: (r.H * 1.45 * Math.pow(Math.max(u, 0.01), 0.45)) / r.L };
+      if (u >= 0 && u <= 1 && Math.abs(lat - r.lat) < r.w / 2 + 0.15) return { y: r.base + r.hAt(u), slope: (r.H * 1.45 * Math.pow(Math.max(u, 0.01), 0.45)) / r.L, u, r };
     }
     return null;
   }
@@ -306,6 +328,39 @@ export class Roadside {
     const frame = new THREE.Mesh(merge([rbox(0.8, 9, 0.8, 0.1, { ...m, pos: [-P, 4.5, 0] }), rbox(0.8, 9, 0.8, 0.1, { ...m, pos: [P, 4.5, 0] }), ...[-1, 1].map((s) => box(0.1, 8, 0.1, { color: 0xff2030, glow: 9, pos: [s * (P - 0.42), 4.4, 0.42] }))]), vertexPBR());
     const ban = new THREE.Mesh(new THREE.BoxGeometry(P * 2, 2.6, 0.5), this._sign(new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 1.1, roughness: 0.4 }), 1.1, 0.25)); ban.position.y = 8;
     this.finish = new THREE.Group(); this.finish.add(frame, ban); this.group.add(this.finish);
+  }
+
+  _loadGLBProps() {
+    const emptyGeo = new THREE.BufferGeometry();
+    loadModel('ramp').then((g) => {
+      if (!g) return;
+      for (const r of this.ramps) {
+        const node = g.scene.clone(true);
+        r.glb = node; r.emptyGeo = emptyGeo;
+        node.scale.set(r.w ? r.w / 2.7 : 1, 1, 1);
+        r.mesh.add(node);
+        if (r.mesh.visible) r.mesh.geometry = emptyGeo;
+      }
+    });
+    loadModel('rail').then((g) => {
+      if (!g) return;
+      for (const r of this.rails) {
+        const node = g.scene.clone(true);
+        r.mesh.geometry = emptyGeo;
+        r.mesh.add(node);
+      }
+    });
+    loadModel('lamp').then((g) => {
+      if (!g) return;
+      let poleGeo = null, poleMat = null, lensGeo = null;
+      g.scene.traverse((o) => {
+        if (!o.isMesh) return;
+        if (/pole/i.test(o.name)) { poleGeo = o.geometry; poleMat = o.material; }
+        else if (/lens/i.test(o.name)) { lensGeo = o.geometry; }
+      });
+      if (poleGeo) { this.poles.geometry = poleGeo; if (poleMat) this.poles.material = poleMat; }
+      if (lensGeo) this.lens.geometry = lensGeo;
+    });
   }
 
   // ------------------------------------------------------------------

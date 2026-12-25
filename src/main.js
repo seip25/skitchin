@@ -63,10 +63,16 @@ class Game {
     this.touch = new TouchControls(this.input); addEventListener('touchstart', () => { this.coarse = true; }, { once: true, passive: true, capture: true }); // portátiles con pantalla táctil
 
     // Los SpotLight/PointLight deben iluminar todas las capas.
+    this.headlight = new THREE.SpotLight(0xfff1d6, 0, 42, 0.55, 0.65, 1.4);
+    scene.add(this.headlight, this.headlight.target);
     scene.traverse((o) => { if (o.isLight) o.layers.enableAll(); });
 
     const s = this.settings;
-    s.watch('shadows', (n) => { const l = this.env.sun; l.castShadow = n > 0; if (n) { l.shadow.mapSize.set(n, n); l.shadow.map?.dispose(); l.shadow.map = null; } });
+    s.watch('shadows', (n) => {
+      const l = this.env.sun; l.castShadow = n > 0;
+      if (this.roadside) this.roadside.shadowSpots = n > 0;
+      if (n) { l.shadow.mapSize.set(n, n); l.shadow.map?.dispose(); l.shadow.map = null; }
+    });
     s.watch('rain', () => this._water()); s.watch('puddles', () => this._water()); s.watch('hour', () => this._look()); s.watch('sky', () => this._look());
     s.watch('reflections', (v) => this.reflection.setScale(v));
     s.watch('scale', () => { this.dyn = 1; this.ceil = 1; this.resize(); }); s.watch('adaptive', (v) => { if (!v) { this.dyn = 1; this.resize(); } });
@@ -163,6 +169,7 @@ class Game {
     const { player: p, input: i } = this; i.poll();
     if (i.pressed('settings')) this.panel.toggle(); if (i.pressed('camera')) this.rig.next(); if (i.pressed('mute')) this.audio.toggleMute(); if (i.pressed('song')) this.audio.skipSong();
     if (i.pressed('confirm') && (this.state === 'menu' || this.state === 'paused') && !$('play').disabled) { this.start(); i.endFrame(); return; }
+    if (i.pressed('restart') && (this.state === 'race' || this.state === 'paused' || this.state === 'over')) { this.start(); i.endFrame(); return; }
     if (i.pressed('pause')) { if (this.state === 'race') this.pause(); else if (this.state === 'paused') this.resume(); }
     if (this.state === 'paused') { i.endFrame(); return; }
     this.time += dt;
@@ -190,6 +197,16 @@ class Game {
     this.uruguay.update(this.camera.position, this.time);
     this.weather.update(dt, this.time, this.camera, this.roadside.spots, this.env.flash, this.stage);
     this.audio.update(p, this.traffic, this.settings.level('rain'), racing);
+    if (this.headlight && this.look) {
+      const hasLamp = p.rider.kind === 'moto' || p.rider.kind === 'scooter' || p.rider.kind === 'bmx';
+      const power = hasLamp ? (this.look.lamps * 140) : 0;
+      this.headlight.intensity = power;
+      if (power > 0.5) {
+        this.path.toWorld(p.s + 0.7, p.lat, p.y + 0.92, this.headlight.position);
+        this.path.toWorld(p.s + 24, p.lat + p.steer * 2.5, p.y + 0.1, this.headlight.target.position);
+        this.headlight.target.updateMatrixWorld();
+      }
+    }
     if (this.state !== 'menu') this.hud.update(p, this.rivals.nearest(p), this.state === 'over' ? this.finalRank : this.rivals.rankOf(p.s), this.raceTime, this.stage, this.stage.real ? this.uruguay.corner(this.stage.id, p.s) : '');
     if (this.coarse && this.state !== 'menu') this.touch.update(p, this.rivals.nearest(p));
     const boost = clamp((p.v - 15) / 24); this.post.update(dt, this.time, { speed: racing ? boost : 0, hitched: p.mode === 'skitch', hurt: this.hurt, rain: this.settings.level('rain'), wetBase: this.settings.get('lens') });
