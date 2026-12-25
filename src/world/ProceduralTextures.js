@@ -240,14 +240,15 @@ export const coniferTexture = () => leafTexture((c, rng, S) => {
   }
   twig(S / 2, 130, -Math.PI / 2, 90, 1);
 });
-/** Racimo de hojas anchas. */
+/** Racimo de hojas anchas (plátanos y arbolado urbano): centro sombreado y brotes iluminados por el sol. */
 export const leafyTexture = () => leafTexture((c, rng, S) => {
-  for (let i = 0; i < 420; i++) {
-    const a = rng() * 6.28, r = Math.sqrt(rng()) * S * 0.41, x = S / 2 + Math.cos(a) * r, y = S / 2 + Math.sin(a) * r, l = 13 + rng() * 15;
+  for (let i = 0; i < 460; i++) {
+    const t = i / 460, a = rng() * 6.28, r = Math.sqrt(rng()) * S * 0.42, x = S / 2 + Math.cos(a) * r, y = S / 2 + Math.sin(a) * r, l = 12 + rng() * 14;
     c.save(); c.translate(x, y); c.rotate(rng() * 6.28);
-    c.fillStyle = `hsl(${80 + rng() * 34},${28 + rng() * 20}%,${9 + (i / 420) * 13 + rng() * 6}%)`;
-    c.beginPath(); c.ellipse(0, 0, l, l * 0.45, 0, 0, 6.29); c.fill();
-    c.strokeStyle = 'rgba(190,210,150,.12)'; c.beginPath(); c.moveTo(-l, 0); c.lineTo(l, 0); c.stroke();
+    const warm = rng() < 0.22 ? -14 : 0; // hojas tocadas por el sol o el otoño rioplatense
+    c.fillStyle = `hsl(${82 + warm + rng() * 30},${32 + rng() * 20}%,${16 + t * 20 + rng() * 7}%)`;
+    c.beginPath(); c.ellipse(0, 0, l, l * 0.5, 0, 0, 6.29); c.fill();
+    c.strokeStyle = 'rgba(215,232,165,.18)'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(-l * 0.85, 0); c.lineTo(l * 0.85, 0); c.stroke();
     c.restore();
   }
 });
@@ -257,18 +258,18 @@ export const palmTexture = () => leafTexture((c, rng, S) => {
   for (let y = S - 6; y > 20; y -= 5) {
     const t = 1 - y / S, l = Math.sin(Math.min(1, t * 1.5 + 0.12) * Math.PI * 0.62) * S * 0.46 * (0.85 + rng() * 0.2);
     for (const s of [-1, 1]) {
-      c.strokeStyle = `hsl(${74 + rng() * 26},${26 + rng() * 16}%,${11 + rng() * 14}%)`; c.lineWidth = 5 - t * 2.4;
+      c.strokeStyle = `hsl(${78 + rng() * 26},${32 + rng() * 18}%,${18 + rng() * 16}%)`; c.lineWidth = 5.2 - t * 2.4;
       c.beginPath(); c.moveTo(S / 2, y); c.quadraticCurveTo(S / 2 + s * l * 0.55, y - l * 0.42, S / 2 + s * l, y - l * 0.34); c.stroke();
     }
   }
-  c.strokeStyle = '#4a4a26'; c.lineWidth = 7; c.beginPath(); c.moveTo(S / 2, S); c.lineTo(S / 2, 24); c.stroke();
+  c.strokeStyle = '#5c5a30'; c.lineWidth = 7; c.beginPath(); c.moveTo(S / 2, S); c.lineTo(S / 2, 24); c.stroke();
 });
-/** Mata de pasto alto. */
+/** Mata de pasto alto (pampas / costa). */
 export const tuftTexture = () => leafTexture((c, rng, S) => {
-  for (let i = 0; i < 120; i++) {
-    const x = S * (0.2 + rng() * 0.6), h = S * (0.4 + rng() * 0.55), dx = (rng() - 0.5) * S * 0.5;
-    c.strokeStyle = `hsl(${74 + rng() * 32},${24 + rng() * 22}%,${9 + rng() * 17}%)`; c.lineWidth = 3 + rng() * 5;
-    c.beginPath(); c.moveTo(x, S); c.quadraticCurveTo(x + dx * 0.15, S - h * 0.6, x + dx, S - h); c.stroke();
+  for (let i = 0; i < 140; i++) {
+    const t = i / 140, x = S * (0.18 + rng() * 0.64), h = S * (0.36 + rng() * 0.56), dx = (rng() - 0.5) * S * 0.54;
+    c.strokeStyle = `hsl(${66 + rng() * 34},${26 + rng() * 20}%,${14 + t * 15 + rng() * 8}%)`; c.lineWidth = 2.6 + rng() * 4.2;
+    c.beginPath(); c.moveTo(x, S); c.quadraticCurveTo(x + dx * 0.2, S - h * 0.62, x + dx, S - h); c.stroke();
   }
 }, 256);
 

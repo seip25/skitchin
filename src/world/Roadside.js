@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { CURB_H, LAMP_H, LAMP_LAT, LAMP_SPACING, LAYER_NO_REFLECT, ROAD_HALF, VIEW_AHEAD, VIEW_BEHIND } from '../config.js';
-import { hash, lerp, smoothstep } from '../utils/math.js';
+import { clamp, hash, lerp, smoothstep } from '../utils/math.js';
 import { box, cyl, merge, part, rbox, rod, tube, vertexPBR } from '../utils/geometry.js';
 import { billboardTextures, canvasTexture, coniferTexture, highwaySign, leafyTexture, makeCanvas, palmTexture, tuftTexture } from './ProceduralTextures.js';
+import { nearCrossing } from './Crossings.js';
+import { realStage } from './Uruguay.js';
 import { facadeMaterial } from './shaders/facade.glsl.js';
 
+const LINE_GAP = 98, LINE_VIEW = 440, RAIL_L = 17, RAIL_H = 0.68; // rampas y barandas
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _e = new THREE.Euler();
 
 /** Pool deslizante: el objeto i vive en s = i*spacing; al quedar atrás su slot se reutiliza más adelante. */
@@ -108,7 +111,7 @@ export class Roadside {
   _posts() {
     const g = box(0.12, 0.95, 0.16, { color: 0x6d757b, rough: 0.5, metal: 0.8, pos: [0, 0.42, 0] });
     const step = 4, off = () => _m.makeScale(0, 0, 0), n = (Math.ceil((VIEW_AHEAD * 0.6 + VIEW_BEHIND) / step) + 1) * 2, m = this._instanced(g, vertexPBR(), n);
-    this._field(step, (i, slot, s) => { const u = this.stage.urban > 0.5; m.setMatrixAt(slot * 2, u ? off() : this._matrix(s, 15.27, 0)); m.setMatrixAt(slot * 2 + 1, u ? off() : this._matrix(s, -15.27, 0)); }, { meshes: [m], ahead: VIEW_AHEAD * 0.6 });
+    this._field(step, (i, slot, s) => { const u = this.stage.real || this.stage.urban > 0.5; m.setMatrixAt(slot * 2, u ? off() : this._matrix(s, 15.27, 0)); m.setMatrixAt(slot * 2 + 1, u ? off() : this._matrix(s, -15.27, 0)); }, { meshes: [m], ahead: VIEW_AHEAD * 0.6 });
   }
 
   // ------------------------------------------------------------------ vegetación
@@ -123,7 +126,7 @@ export class Roadside {
       };
       return mat;
     };
-    const leafMat = (tex) => wind(new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.55 }));
+    const leafMat = (tex) => wind(new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.92, metalness: 0 }));
     const N = 110;
     const types = { conifer: coniferTree(), leafy: leafyTree(), palm: palmTree() };
     const tex = { conifer: coniferTexture(), leafy: leafyTexture(), palm: palmTexture() };
@@ -133,8 +136,13 @@ export class Roadside {
     bark.customProgramCacheKey = () => 'bark';
     this.trees = {};
     for (const k of Object.keys(types)) this.trees[k] = [this._instanced(types[k].leaves, leafMat(tex[k]), N), this._instanced(types[k].trunk, bark, N)];
+    this.trees.leafy[0].material.roughness = 0.94;
     this.treeField = this._field(650 / (N - 1), (i, slot, s) => {
       const set = this.trees[this.stage.tree], h = hash(i, 1), side = hash(i, 2) < 0.5 ? 1 : -1, u = this.stage.urban;
+      if (this.real) { // árboles del barrio: uno por casilla, ya ubicados sin pisar casas ni calles
+        const k = this.real.trees[i - this.real.treeFirst] / 20, q = 0.5 + h * 0.3; const m = k ? this._matrix(s, k, 0, hash(i, 4) * 6.28, q * (Math.abs(k) < 16 ? 0.95 : 1.3), q * (Math.abs(k) < 16 ? 1.1 : 1.35)) : _m.makeScale(0, 0, 0);
+        set[0].setMatrixAt(slot, m); set[1].setMatrixAt(slot, m); set[0].instanceMatrix.needsUpdate = set[1].instanceMatrix.needsUpdate = true; return;
+      }
       const lat = side * (u > 0.5 ? 17 + h * 1.5 : 18.5 + Math.pow(hash(i, 3), 1.6) * 30), sc = u > 0.5 ? 0.62 + h * 0.2 : 0.75 + h * 0.65;
       const m = this._matrix(s + hash(i, 5) * 4, lat, -0.1, hash(i, 4) * 6.28, sc * (0.9 + hash(i, 6) * 0.25), sc);
       if (u > 0.5 && i % 3) m.makeScale(0, 0, 0);
@@ -144,14 +152,14 @@ export class Roadside {
     const bushes = this._instanced(leafyTree(true).leaves, leafMat(tex.leafy), 74);
     this._field(9, (i, slot, s) => {
       const side = hash(i, 11) < 0.5 ? 1 : -1, w = 0.3 + hash(i, 12) * 0.34, m = this._matrix(s, side * (16.6 + hash(i, 13) * 5), -0.25, hash(i, 14) * 6, w * 1.25, w * 0.95);
-      if (this.stage.urban > 0.5 || hash(i, 15) < 0.25) m.makeScale(0, 0, 0);
+      if (this.stage.real || this.stage.urban > 0.5 || hash(i, 15) < 0.25) m.makeScale(0, 0, 0);
       bushes.setMatrixAt(slot, m);
     }, { meshes: [bushes] });
 
     const blade = crossCards(1.1, 0.62), tufts = this._instanced(blade, leafMat(tuftTexture()), 760);
     this._field(0.22, (i, slot, s) => {
       const side = hash(i, 21) < 0.5 ? 1 : -1, h = 0.55 + hash(i, 22) * 0.8, m = this._matrix(s, side * (15.4 + Math.pow(hash(i, 23), 2) * 9), 0, hash(i, 24) * 6, h);
-      if (this.stage.urban > 0.5) m.makeScale(0, 0, 0);
+      if (this.stage.urban > 0.5 && !this.stage.wild) m.makeScale(0, 0, 0);
       tufts.setMatrixAt(slot, m);
     }, { meshes: [tufts], ahead: 152, behind: 14 });
   }
@@ -189,7 +197,7 @@ export class Roadside {
       g.add(f, sign, back); g.sign = sign; this.group.add(g); return g;
     });
     this.signField = this._field(440, (i, slot, s) => {
-      const g = this.gantries[slot % 2]; g.visible = s > 40;
+      const g = this.gantries[slot % 2]; g.visible = s > 40 && !this.real;
       this._place(g, s, 0, 0);
       const t = this.signTex[((i % this.signTex.length) + this.signTex.length) % this.signTex.length];
       g.sign.material.map = g.sign.material.emissiveMap = t; g.sign.material.needsUpdate = true;
@@ -203,7 +211,7 @@ export class Roadside {
       ...[-3, 0, 3].map((x) => box(0.7, 0.08, 0.16, { color: 0xfff0d8, glow: 6, pos: [x, 4.32, 0.75] }))]), mat = vertexPBR();
     const boards = Array.from({ length: 5 }, () => { const g = new THREE.Group(), f = new THREE.Mesh(frame, mat), p = new THREE.Mesh(new THREE.PlaneGeometry(9, 4.5), this._sign(new THREE.MeshStandardMaterial({ roughness: 0.25, emissive: 0xffffff, emissiveIntensity: 0.95 }), 0.95, 0.1)); p.position.set(0, 6.8, 0); g.add(f, p); g.panel = p; this.group.add(g); return g; });
     this._field(165, (i, slot, s) => {
-      const g = boards[slot % 5], side = hash(i, 41) < 0.65 ? 1 : -1;
+      const g = boards[slot % 5]; g.visible = !this.real; const side = hash(i, 41) < 0.65 ? 1 : -1;
       this._place(g, s, side * (21.5 + hash(i, 42) * 3), 0, -side * 0.22);
       const t = tex[Math.floor(hash(i, 43) * tex.length)]; g.panel.material.map = g.panel.material.emissiveMap = t; g.panel.material.needsUpdate = true;
     }, { offset: 70 });
@@ -217,7 +225,7 @@ export class Roadside {
     for (const x of [-7, 0, 7]) parts.push(box(2.4, 0.08, 0.3, { color: 0xffd9a0, glow: 7, pos: [x, 7.2, 0] }));
     this.overpass = new THREE.Mesh(merge(parts), vertexPBR()); this.overpass.castShadow = this.overpass.receiveShadow = true; this.group.add(this.overpass);
     // Un solo puente: el campo abarca 2 índices y el último en colocarse es siempre el próximo por delante.
-    this._field(1320, (i, slot, s) => { this._place(this.overpass, s, 0, 0); this.overpass.visible = s > 100; }, { offset: 660, ahead: 620, behind: 100 });
+    this._field(1320, (i, slot, s) => { this._place(this.overpass, s, 0, 0); this.overpass.visible = s > 100 && !this.real; }, { offset: 660, ahead: 620, behind: 100 });
   }
 
   // ------------------------------------------------------------------ rampas
@@ -235,15 +243,27 @@ export class Roadside {
       return { geo: merge(parts), w, L, H, hAt };
     };
     const kinds = [make(1.5), make(2.7)], mat = vertexPBR();
-    const pool = Array.from({ length: 5 }, () => { const m = new THREE.Mesh(kinds[0].geo, mat); m.castShadow = m.receiveShadow = true; this.group.add(m); return { mesh: m, s: -1e6, lat: 0 }; });
-    this.ramps = pool;
-    // Sólo donde no circulan autos: sobre la doble línea amarilla o en la acera derecha.
-    this._field(165, (i, slot, s) => {
-      const r = pool[slot % 5], k = kinds[hash(i, 51) < 0.5 ? 0 : 1], walk = k === kinds[1];
-      Object.assign(r, k, { s: s + hash(i, 52) * 60, lat: walk ? 12.35 : 0, base: walk ? CURB_H : 0 });
-      r.mesh.geometry = k.geo; r.mesh.visible = s > 60; if (s <= 60) r.s = -1e6; else this._place(r.mesh, r.s, r.lat, r.base);
-    }, { offset: 40 });
+    const N = Math.ceil(LINE_VIEW / LINE_GAP) + 1, mesh = (geo) => { const m = new THREE.Mesh(geo, mat); m.castShadow = m.receiveShadow = true; m.visible = false; this.group.add(m); return m; };
+    const pool = this.ramps = Array.from({ length: N * 2 }, () => ({ mesh: mesh(kinds[0].geo), s: -1e6, lat: 0, w: 0, L: 1 }));
+    // Baranda de tubo para grindear.
+    const steel = { color: 0xc9a227, rough: 0.38, metal: 0.55 }, dark = { color: 0x3a4046, rough: 0.45, metal: 0.8 };
+    const railGeo = merge([tube([[0, 0.3, RAIL_L / 2 + 0.35], [0, 0.6, RAIL_L / 2], [0, RAIL_H, RAIL_L / 2 - 0.5], [0, RAIL_H, 0], [0, RAIL_H, 0.5 - RAIL_L / 2], [0, 0.6, -RAIL_L / 2], [0, 0.3, -RAIL_L / 2 - 0.35]], 0.045, steel, 40, 12),
+      ...Array.from({ length: 7 }, (_, i) => (i / 6 - 0.5) * (RAIL_L - 0.8)).flatMap((z) => [cyl(0.03, 0.03, RAIL_H, 10, { ...dark, pos: [0, RAIL_H / 2, z] }), cyl(0.09, 0.09, 0.02, 14, { ...dark, pos: [0, 0.01, z] })]),
+      ...[-1, 1].map((e) => box(0.05, 0.05, 0.05, { color: 0xff7a10, glow: 7, pos: [0, 0.34, e * (RAIL_L / 2 + 0.36)] }))]);
+    this.rails = Array.from({ length: N }, () => ({ mesh: mesh(railGeo), s0: -1e6, s1: -1e6, lat: 0, y: 0 }));
+    // Sólo donde no circulan autos: la doble línea amarilla o la acera derecha. Tres figuras: rampa suelta, baranda suelta
+    // y línea completa (rampa -> baranda -> rampa) para encadenar trucos sin tocar el piso.
+    this._field(LINE_GAP, (i, slot, s) => {
+      const h = hash(i, 51), walk = hash(i, 53) < 0.55, lat = walk ? 12.35 : 0, base = walk ? CURB_H : 0, k = kinds[walk ? 1 : 0], on = s > 60, line = h > 0.55, len = line ? 50 : 0, ok = (x) => { for (let q = -10; q <= len + 24; q += 8) if (nearCrossing(x + q, 9)) return false; return true; };
+      const S = [hash(i, 52) * 28, 0, 14, 28, 40].map((d) => s + d).find(ok), free = S !== undefined; // nunca encima de una cebra
+      const ramp = (r, at, show) => { r.mesh.visible = show; r.s = -1e6; if (!show) return; Object.assign(r, k, { s: at, lat, base }); r.mesh.geometry = k.geo; this._place(r.mesh, at, lat, base); };
+      ramp(pool[slot * 2], S, free && on && (line || h < 0.33)); ramp(pool[slot * 2 + 1], S + 50, free && on && line);
+      const r = this.rails[slot], c = S + (line ? 22 : 0), show = free && on && h >= 0.33; r.mesh.visible = show; r.s0 = r.s1 = -1e6;
+      if (show) { Object.assign(r, { s0: c - RAIL_L / 2, s1: c + RAIL_L / 2, lat, y: base + RAIL_H }); this._place(r.mesh, c, lat, base); }
+    }, { offset: 40, ahead: LINE_VIEW - VIEW_BEHIND });
   }
+  /** Baranda a menos de `reach` metros de costado, o null. */
+  railAt(s, lat, reach) { for (const r of this.rails) if (s >= r.s0 && s <= r.s1 && Math.abs(lat - r.lat) < reach) return r; return null; }
   /** Altura de rampa bajo un punto, o null. */
   rampAt(s, lat) {
     for (const r of this.ramps) {
@@ -290,7 +310,7 @@ export class Roadside {
 
   // ------------------------------------------------------------------
   setStage(stage) {
-    this.stage = stage;
+    this.stage = stage; this.real = stage.real ? realStage(stage.id) : null;
     for (const [k, set] of Object.entries(this.trees)) for (const m of set) m.visible = k === stage.tree;
     this.signTex?.forEach((t) => t.dispose());
     this.signTex = stage.exits.map((e) => highwaySign(stage.name, e));
@@ -358,18 +378,49 @@ function coniferTree() {
   return { leaves: cards(list), trunk: cyl(0.05, 0.24, H, 8, { color: 0x2b2019, rough: 0.75, pos: [0, H / 2, 0] }) };
 }
 function leafyTree(bush = false) {
-  const list = [], n = bush ? 42 : 74, cy = bush ? 1.6 : 6.4, R = bush ? [2.1, 1.7, 2.1] : [3.1, 2.8, 3.1];
-  for (let i = 0; i < n; i++) {
-    const u = hash(i, 81) * 2 - 1, a = i * 2.39996, r = 0.55 + 0.45 * Math.cbrt(hash(i, 82)), q = Math.sqrt(1 - u * u), d = new THREE.Vector3(q * Math.cos(a), u, q * Math.sin(a)), s = 2.0 + hash(i, 83) * 1.1;
-    list.push({ m: cardMatrix(d.x * R[0] * r, cy + d.y * R[1] * r, d.z * R[2] * r, Math.atan2(d.x, d.z) + (hash(i, 84) - 0.5) * 1.6, -u * 0.7).multiply(new THREE.Matrix4().makeTranslation(0, -s / 2, 0)), w: s, h: s, n: d.clone().add(new THREE.Vector3(0, 0.35, 0)).normalize(), ao: 0.45 + 0.55 * (u * 0.5 + 0.5) });
+  const list = [];
+  if (bush) {
+    for (let i = 0; i < 42; i++) {
+      const u = hash(i, 81) * 2 - 1, a = i * 2.39996, r = 0.5 + 0.5 * Math.cbrt(hash(i, 82)), q = Math.sqrt(1 - u * u), d = new THREE.Vector3(q * Math.cos(a), u, q * Math.sin(a)), s = 1.9 + hash(i, 83) * 1.0;
+      list.push({ m: cardMatrix(d.x * 2.1 * r, 1.5 + d.y * 1.5 * r, d.z * 2.1 * r, Math.atan2(d.x, d.z) + (hash(i, 84) - 0.5) * 1.6, -u * 0.6).multiply(new THREE.Matrix4().makeTranslation(0, -s / 2, 0)), w: s, h: s, n: d.clone().add(new THREE.Vector3(0, 0.55, 0)).normalize(), ao: 0.55 + 0.45 * (u * 0.5 + 0.5) });
+    }
+    return { leaves: cards(list), trunk: cyl(0.08, 0.14, 1.2, 7, { color: 0x4b4034, rough: 0.85, pos: [0, 0.6, 0] }) };
   }
-  const bark = { color: 0x2f261f, rough: 0.7 };
-  return { leaves: cards(list), trunk: merge([cyl(0.12, 0.22, 4.6, 9, { ...bark, pos: [0, 2.3, 0] }), rod([0, 4, 0], [1.4, 6.6, 0.4], 0.07, bark), rod([0, 3.8, 0], [-1.2, 6.4, 0.9], 0.07, bark), rod([0, 4.2, 0], [0.1, 7, -1.3], 0.07, bark)]) };
+  // Copa orgánica en varios lóbulos (estilo plátano montevideano), en lugar de una esfera rígida.
+  const lobes = [
+    [0.0, 7.6, 0.0, 2.5, 2.0, 2.5, 22],
+    [1.7, 6.6, 0.7, 2.1, 1.7, 2.1, 15],
+    [-1.6, 6.4, 1.1, 2.0, 1.6, 2.0, 14],
+    [0.3, 6.5, -1.7, 2.1, 1.7, 2.1, 14],
+    [-1.1, 7.1, -1.1, 1.8, 1.5, 1.8, 11],
+  ];
+  let idx = 0;
+  for (const [cx, cy, cz, rx, ry, rz, cnt] of lobes) {
+    for (let i = 0; i < cnt; i++, idx++) {
+      const u = hash(idx, 81) * 2 - 1, a = idx * 2.39996, r = 0.45 + 0.55 * Math.cbrt(hash(idx, 82)), q = Math.sqrt(1 - u * u);
+      const d = new THREE.Vector3(q * Math.cos(a), u, q * Math.sin(a)), s = 2.0 + hash(idx, 83) * 1.15;
+      const px = cx + d.x * rx * r, py = cy + d.y * ry * r, pz = cz + d.z * rz * r;
+      const nrm = new THREE.Vector3(px * 0.25 + d.x * 0.5, 0.75 + d.y * 0.45, pz * 0.25 + d.z * 0.5).normalize();
+      list.push({ m: cardMatrix(px, py, pz, Math.atan2(d.x, d.z) + (hash(idx, 84) - 0.5) * 1.8, -u * 0.65).multiply(new THREE.Matrix4().makeTranslation(0, -s / 2, 0)), w: s, h: s, n: nrm, ao: 0.56 + 0.44 * clamp((py - 4.4) / 4.8) });
+    }
+  }
+  const bark = { color: 0x625a4c, rough: 0.86 }, limb = { color: 0x524b3f, rough: 0.88 };
+  return {
+    leaves: cards(list),
+    trunk: merge([
+      cyl(0.18, 0.29, 4.4, 9, { ...bark, pos: [0, 2.2, 0] }),
+      cyl(0.27, 0.36, 0.65, 9, { ...limb, pos: [0, 0.32, 0] }),
+      rod([0, 3.9, 0], [1.6, 6.4, 0.6], 0.095, bark),
+      rod([0, 3.8, 0], [-1.5, 6.2, 1.0], 0.09, bark),
+      rod([0, 4.1, 0], [0.2, 6.4, -1.6], 0.09, bark),
+      rod([0, 4.3, 0], [-0.9, 6.8, -0.9], 0.075, limb),
+    ]),
+  };
 }
-function palmTree() {
+export function palmTree() {
   const H = 10.5, list = [], top = new THREE.Vector3(0.9, H, 0.2);
   for (let i = 0; i < 24; i++) { const a = i * 2.39996, lift = hash(i, 91); list.push({ m: cardMatrix(top.x, top.y, top.z, a, -0.45 - lift * 1.15, (hash(i, 92) - 0.5) * 0.5), w: 1.5, h: 3.4 + hash(i, 93) * 0.7, bend: 0.42, seg: 5, n: new THREE.Vector3(-Math.sin(a) * 0.5, 0.85, -Math.cos(a) * 0.5).normalize(), ao: 1 - lift * 0.45 }); }
-  return { leaves: cards(list), trunk: tube([[0, -0.2, 0], [0.12, H * 0.35, 0], [0.45, H * 0.7, 0.1], [0.9, H, 0.2]], 0.17, { color: 0x4a3c2e, rough: 0.8 }, 14, 9) };
+  return { leaves: cards(list), trunk: tube([[0, -0.2, 0], [0.12, H * 0.35, 0], [0.45, H * 0.7, 0.1], [0.9, H, 0.2]], 0.17, { color: 0x5a4c3b, rough: 0.85 }, 14, 9) };
 }
 function crossCards(w, h) {
   return cards([0, 1.05, 2.1].map((a) => ({ m: cardMatrix(0, -0.03, 0, a, 0), w, h, n: new THREE.Vector3(0, 1, 0.2).normalize() })));

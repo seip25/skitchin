@@ -107,12 +107,12 @@ export class WeatherSystem {
           if (k < 0.0 || k > 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
           float drag = (1.0 - exp(-t * 2.4)) / 2.4;                // frenado aerodinámico
           vec3 p = aPos.xyz + aVel.xyz * drag + uWind * t * 0.28 + vec3(0.0, -1.9 * t * t, 0.0); p.y = max(p.y, 0.03);
-          float s = aLife.x * (0.35 + 2.3 * sqrt(k)); vec4 mv = viewMatrix * vec4(p, 1.0);
+          float hot = step(10.0, aLife.z), s = aLife.x * mix(0.35 + 2.3 * sqrt(k), 1.0, hot); /* z >= 10: chispa incandescente */ vec4 mv = viewMatrix * vec4(p, 1.0);
           float a = fract(aPos.w * 37.7) * 6.283, c = cos(a), n = sin(a); vec2 o = vec2(position.x, position.y * 2.0 - 1.0); q = o;
           vec2 r = mat2(c, n, -n, c) * o * s; vec3 vv = (viewMatrix * vec4(aVel.xyz, 0.0)).xyz; // se estira en el sentido de la salpicadura
-          vec2 dir = normalize(vv.xy + vec2(1e-4)); r += dir * dot(r, dir) * 0.9 * (1.0 - k); mv.xy += r; vG = p.y + r.y;
+          vec2 dir = normalize(vv.xy + vec2(1e-4)); r += dir * dot(r, dir) * mix(0.9 * (1.0 - k), 5.0, hot); mv.xy += r; vG = p.y + r.y;
           vec3 L = uAmbient * 1.25; for (int i = 0; i < 4; i++) { vec3 d = p - uLampPos[i]; L += uLampColor * 15.0 / (dot(d, d) + 14.0); }
-          vL = L + vec3(1.0, 0.04, 0.02) * aLife.z; vS = fract(aPos.w * 91.3);
+          vL = mix(L + vec3(1.0, 0.04, 0.02) * aLife.z, vec3(1.0, 0.5 - 0.3 * k, 0.12) * (aLife.z - 10.0), hot); vS = fract(aPos.w * 91.3);
           vA = aLife.y * (1.0 - k) * (1.0 - k) * smoothstep(0.0, 0.06, k) * smoothstep(0.5, 2.4, -mv.z);
           gl_Position = projectionMatrix * mv;
         }`,
@@ -146,6 +146,11 @@ export class WeatherSystem {
   footSpray(pos, heading, v, k, dt, spread = 0.2, side = 0) {
     this.footAcc = (this.footAcc ?? 0) + k * v * dt * 3.4 * this.wet; const fx = Math.sin(heading), fz = -Math.cos(heading), rx = Math.cos(heading), rz = Math.sin(heading);
     while (this.footAcc > 1) { this.footAcc--; const o = (Math.random() - 0.5) * 2 * spread, l = (Math.random() - 0.5) * 2.2 + side * (2 + Math.random() * 4), c = v * (0.45 + Math.random() * 0.4); this.emit(pos.x + rx * o - fx * 0.15, pos.y + 0.05, pos.z + rz * o - fz * 0.15, fx * c + rx * l, 0.6 + Math.random() * 1.7, fz * c + rz * l, 0.3 + Math.random() * 0.45, 0.07 + Math.random() * 0.1, 0.32); }
+  }
+  /** Chispas de metal contra metal; n puede ser fraccionario. */
+  sparks(pos, heading, v, n) {
+    const fx = Math.sin(heading), fz = -Math.cos(heading); this.sparkAcc = (this.sparkAcc ?? 0) + n;
+    while (this.sparkAcc > 1) { this.sparkAcc--; const a = (Math.random() - 0.5) * 5, c = v * (0.2 + Math.random() * 0.45); this.emit(pos.x - fx * 0.1, pos.y + 0.05, pos.z - fz * 0.1, fx * c - fz * a, 0.6 + Math.random() * 3.2, fz * c + fx * a, 0.22 + Math.random() * 0.4, 0.012 + Math.random() * 0.012, 1, 14 + Math.random() * 9); }
   }
   burst(pos, n, power = 1) { n *= 0.25 + 0.75 * this.wet; for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, r = (1 + Math.random() * 3) * power; this.emit(pos.x, pos.y + 0.06, pos.z, Math.cos(a) * r, (1 + Math.random() * 2.6) * power, Math.sin(a) * r, 0.4 + Math.random() * 0.5, 0.1 + Math.random() * 0.14, 0.42); } }
 

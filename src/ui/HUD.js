@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { LAYER_NO_REFLECT, LAYER_WORLD } from '../config.js';
+import { shortStreet } from '../world/Crossings.js';
 
 const $ = (id) => document.getElementById(id);
 const ICON = {
@@ -44,14 +45,17 @@ export class HUD {
   }
 
   _set(id, v, prop = 'textContent') { const k = id + prop; if (this.cache[k] === v) return; this.cache[k] = v; const e = $(id); if (prop === 'textContent') e.textContent = v; else if (prop === 'html') e.innerHTML = v; else e.style.setProperty(prop, v); }
-  update(p, rival, rank, time, stage) {
+  update(p, rival, rank, time, stage, corner = '') {
     const left = Math.max(0, stage.length - p.s), km = stage.unit === 'KM', dist = left / (km ? 1000 : 1609.34);
     this._set('pos', String(rank)); this._set('time', `${String(Math.floor(time / 60)).padStart(2, '0')}:${String(Math.floor(time % 60)).padStart(2, '0')}`);
-    this._set('dist', `${dist.toFixed(1)} ${stage.unit}`); this._set('city', stage.name); this._set('speed', String(Math.round(p.v * (km ? 3.6 : 2.23694)))); this._set('unit', km ? 'km/h' : 'mph');
+    this._set('dist', `${dist.toFixed(1)} ${stage.unit}`); this._set('city', corner ? `esq. ${shortStreet(corner)}` : stage.name); this._set('speed', String(Math.round(p.v * (km ? 3.6 : 2.23694)))); this._set('unit', km ? 'km/h' : 'mph');
     this._set('hp', `${Math.round(p.health)}%`, '--v'); this._set('st', `${Math.round(p.stamina)}%`, '--v'); this._set('score', String(p.score).padStart(6, '0')); this._set('hpwrap', p.health < 30 ? '1' : '0', '--low'); this._set('stwrap', p.stamina < 25 && p.mode === 'skitch' ? '1' : '0', '--low');
     this._set('rname', rival ? rival.name : '— — —'); this._set('rhp', rival ? `${Math.max(0, Math.round(rival.health))}%` : '0%', '--v'); this._set('rhp', rival ? 1 : 0.2, 'opacity');
     ['bate', 'cadena', 'turbo'].forEach((k, i) => { const n = p.items[k]; this._set(`slot${i}`, n ? `${ICON[k]}<b>${n}</b>` : '', 'html'); const a = p.weapon === k ? '1' : '0'; if (this.cache['a' + i] !== a) { this.cache['a' + i] = a; $(`slot${i}`).classList.toggle('on', a === '1'); } });
-    const prompt = p.mode === 'skitch' ? 'SUELTA PARA SALIR IMPULSADO' : p.target ? (this.touch ? 'MANTÉN APRETADO: ENGANCHAR' : 'MANTÉN ESPACIO: ENGANCHAR') : ''; this._set('prompt', prompt); this._set('prompt', prompt ? 1 : 0, 'opacity'); this._set('bank', p.mode === 'skitch' ? `${Math.round((p.boostBank ?? 0) * 100)}%` : '0%', '--v'); this._set('bank', p.mode === 'skitch' ? 1 : 0, 'opacity');
+    const T = p.tricks, live = p.mode === 'air' || p.mode === 'grind' || p.mode === 'roof'; this._set('trick', live && T.chain.length ? T.text : ''); this._set('tmult', live && T.chain.length ? `${Math.round(T.pts * T.mult)}${T.chain.length > 1 ? ` ×${T.mult.toFixed(1)}` : ''}` : '');
+    this._set('fl', `${Math.round(p.flow * 100)}%`, '--v'); this._set('flwrap', p.fury > 0 ? '1' : '0', '--hot');
+    const hint = p.mode === 'air' && p.jumps <= 4 && !T.chain.length && p.airT < 0.5 ? (this.touch ? 'DESLIZA LA PALANCA O TOCA TRUCO' : 'FLECHAS O ESPACIO: PIRUETAS') : '';
+    const prompt = hint ? hint : p.mode === 'skitch' ? (p.car?.stopping ? '¡VA A FRENAR! SUELTA Y SIGUE' : 'SUELTA PARA SALIR IMPULSADO') : p.target ? (this.touch ? 'MANTÉN APRETADO: ENGANCHAR' : 'MANTÉN ESPACIO: ENGANCHAR') : ''; this._set('prompt', prompt); this._set('prompt', prompt ? 1 : 0, 'opacity'); this._set('bank', p.mode === 'skitch' ? `${Math.round((p.boostBank ?? 0) * 100)}%` : '0%', '--v'); this._set('bank', p.mode === 'skitch' ? 1 : 0, 'opacity');
     this._set('prog', `${Math.max(0, Math.min(100, (p.s / stage.length) * 100)).toFixed(1)}%`, '--v');
   }
   toast(text, pts, combo) { const d = document.createElement('div'); d.className = 'toast'; d.innerHTML = `<span></span>${pts ? `<i>+${pts}${combo > 1 ? ` ×${combo}` : ''}</i>` : ''}`; d.firstChild.textContent = text; this.toasts.prepend(d); while (this.toasts.children.length > 3) this.toasts.lastChild.remove(); setTimeout(() => d.remove(), 1900); }

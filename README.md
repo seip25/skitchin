@@ -23,8 +23,9 @@ Requiere Node 20.19 o superior y un navegador con WebGL2 y aceleración por hard
 | `Shift` + dirección | derrape, carga un mini-turbo |
 | `F` · `1` `2` | golpe · elegir bate o cadena |
 | `Q` | turbo |
-| En el aire | `A/D` giro, `W/S` mortal (hay que volver a pulsar), `E` estrella, `F` agarre |
-| `H` `V` `M` `P` | ajustes, cámara, sonido, pausa |
+| En el aire | Flechas o `WASD` eligen la pirueta, `Espacio`/`E` hace una distinta cada vez, `F` mantiene un agarre |
+| `H` `V` `P` | ajustes, cámara, pausa |
+| `M` `N` | silencio, otra canción |
 
 También funciona con gamepad.
 
@@ -34,7 +35,61 @@ El impulso es automático; se juega con dos pulgares, en vertical o apaisado.
 
 - **Izquierda, palanca:** arrastra para girar. Hacia abajo frena; hacia abajo y al costado, derrapa.
 - **Derecha, botón grande:** cambia solo entre `SALTAR`, `ENGANCHAR` (mantén apretado), `SOLTAR` y `TRUCO`.
+- **En el aire:** desliza la palanca para elegir la pirueta, o toca `TRUCO`. `AGARRE` se mantiene apretado.
 - `GOLPE` y `TURBO` aparecen únicamente cuando sirven.
+
+## Tránsito
+
+- **Autos:** en la calle hay siempre 6 rápidos cada 4 lentos en tu mano, y 4 de frente. Los rápidos llegan por detrás, te pasan y buscan carril; los lentos van casi siempre por la derecha.
+- **Cruces:** cada dos cuadras, más o menos, hay un semáforo o una cebra con baliza. Los autos frenan en rojo y cuando cruza gente. Los apurados sólo ceden si la persona les queda justo delante.
+- **La jugada:** cuélgate de un rápido, adelanta y suelta cuando avise `¡VA A FRENAR!`. Si no sueltas, sales igual `DE LARGO` con la inercia, pero con menos impulso.
+- **Peatones:** no frenan por ti. Chocar a uno te tira; pasarle al ras lo asusta y suma puntos.
+
+La frecuencia de cruces, los tiempos del semáforo y la cantidad de gente están al comienzo de `src/world/Crossings.js`.
+
+## Barrios de Uruguay
+
+Siete recorridos sobre calles reales: Centro (18 de Julio hasta el Obelisco), Tres Cruces (Bulevar Artigas), Paso Molino (Agraciada hasta el Palacio Legislativo), La Teja (Carlos María Ramírez), Cerro (Grecia hasta la costa), Ciudad del Plata (Ruta 1 y Ruta 1 Vieja) y Playa Pascual (Ruta 1, Río de la Plata y la rambla).
+
+- **Real:** el trazado, las esquinas y sus nombres, la ubicación y el tamaño de los edificios, su altura medida por satélite, el agua, los tanques de La Teja y los semáforos (se usa una parte, para no cortar el ritmo).
+- **Aproximado:** el ancho de la calle (el juego necesita seis carriles; lo que estorba se corre), las fachadas, los comercios, buena parte de los árboles y algunas cebras. El terreno es plano, y el Cerro se dibuja más alto (190 m en vez de 134) para que asome.
+
+Los datos ya están en `src/data`: el juego no pide nada a la red. Para rehacerlos o agregar un barrio hace falta Python con `pyarrow numpy shapely imagecodecs`: baja los recortes con `tools/descargar.py` (tipos `segment`, `building`, `infrastructure`, `land`, `land_use` y `water`), suma el recorrido a la tabla `S` de `tools/uruguay.py`, copia el resultado a `src/data` y anótalo en `src/world/Uruguay.js` y `src/config.js`.
+
+**Créditos (no los quites):** © colaboradores de OpenStreetMap, vía Overture Maps, con contornos de Microsoft y Google Open Buildings (ODbL). Alturas: Google Open Buildings 2.5D Temporal (CC BY 4.0). La base derivada en `src/data` queda bajo ODbL.
+
+## Música
+
+Cinco canciones originales, escritas para este juego y tocadas en vivo por el navegador: no hay grabaciones, samples ni archivos de audio, así que no dependen de licencias de terceros.
+
+| Canción | Estilo | BPM |
+| --- | --- | --- |
+| Asfalto caliente | punk rock | 184 |
+| Paragolpes | rock | 138 |
+| Sin frenos | hardcore | 206 |
+| Cadena oxidada | metal callejero | 116 |
+| Marea negra | surf punk | 172 |
+
+Van pasando solas. En los ajustes (`H` o el engranaje) se elige una fija o se baja la música sin tocar los efectos. Las partituras están en `src/core/Songs.js`, escritas como texto (`E` acorde abierto, `e` apagado con la palma, `-` deja sonar), y los instrumentos en `src/core/Music.js`.
+
+## Piruetas y flujo
+
+| Dirección en el aire | Pirueta |
+| --- | --- |
+| Arriba / abajo | Mortal / mortal atrás |
+| Izquierda / derecha | 360 (en la moto, tonel) |
+| Arriba + costado | Tonel |
+| Abajo + costado | Sacacorchos |
+
+- **Botón de truco:** elige solo, según el tiempo de vuelo y el vehículo. Suma 720, doble mortal, águila, zancada, bala y superman; tailwhip en el monopatín; kickflip, heelflip y 360 flip en el skate; sin manos en la moto.
+- **Agarre:** safety, mute, indy, método o superman según la dirección. Se combina con cualquier giro y paga por tiempo.
+- **Barandas:** se suben solas al ir de frente o al caer cerca (la moto no). Rampa, baranda y rampa forman una línea: la cadena de trucos sigue viva hasta que tocas el suelo. El techo de un auto también la mantiene.
+- **Salto común:** es bajo (menos de un metro) y da para un truco rápido. No pasa por encima de los autos: si saltas contra uno, chocas. Un truco suelto en el piso suma puntos, pero no turbo.
+- **Volar sobre el tráfico:** sólo con una rampa o con la catapulta, que es saltar justo después de soltarte de un auto.
+- **Aterrizaje:** terminar el truco justo antes de tocar el suelo es `¡PERFECTO!` (×1,5). Empezarlo muy tarde paga la mitad, o te tira.
+- **Flujo:** trucos, enganches y pasadas al ras llenan la barra azul y dan velocidad. Llena, desata la furia: 7 segundos con puntos dobles y más velocidad máxima.
+
+Los trucos se definen en `src/entities/Tricks.js` y sus poses en `AIR`, en `src/entities/Rider.js`. La cámara lenta de las rampas se apaga en los ajustes (`H`).
 
 ## Hora y clima
 
@@ -53,12 +108,14 @@ Cuanto más tiempo sigas enganchado, mayor será el impulso, pero el agarre se g
 src/
   main.js                     clase Game: carga, estados, bucle, resolución dinámica
   config.js                   carriles, capas de render y las tres ciudades
-  core/                       ajustes, entrada, audio sintetizado, cámaras
+  core/                       ajustes, entrada, audio sintetizado, música (Music.js, Songs.js), cámaras
   assets/AssetLoader.js       ÚNICO punto para conectar .glb y .hdr propios
   world/
     RoadPath.js               eje curvo infinito de la carretera
     RoadSystem.js             tramos reciclados y material del asfalto mojado
-    Roadside.js               farolas, árboles, edificios, carteles, rampas, objetos
+    Uruguay.js                barrios reales: edificios, bocacalles, agua e hitos
+    Crossings.js              semáforos, cebras y peatones
+    Roadside.js               farolas, árboles, edificios, carteles, rampas, barandas, objetos
     Environment.js            cielo, PMREM, montañas, skyline, rayos, sol y sombras
     Atmosphere.js             hora x clima: una receta que leen todos los sistemas
     WeatherSystem.js          lluvia, salpicaduras y spray
@@ -91,7 +148,7 @@ export const ASSETS = {
 
 ## Ajustes
 
-`H` abre el panel: hora, clima, sombras, oclusión ambiental, reflejos, lluvia, charcos, bloom, gotas en el lente, resolución, SMAA y volumen, todo en tiempo real. Con *Resolución dinámica* activa, el juego baja la resolución interna si no llega a 60 FPS y la recupera cuando sobra margen.
+`H` abre el panel: hora, clima, sombras, oclusión ambiental, reflejos, lluvia, charcos, bloom, gotas en el lente, resolución, SMAA, volumen, música y canción, todo en tiempo real. Con *Resolución dinámica* activa, el juego baja la resolución interna si no llega a 60 FPS y la recupera cuando sobra margen.
 
 Parámetros de URL: `?q=baja|media|alta|ultra` (calidad inicial), `?stage=0|1|2` (ciudad), `?hora=amanecer|dia|atardecer|noche`, `?clima=despejado|nublado|lluvia|tormenta`, `?manual` (sin bucle, para depurar con `__game.step(dt)` y `__game.render(dt)`).
 

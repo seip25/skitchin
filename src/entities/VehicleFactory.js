@@ -113,8 +113,9 @@ function boxyBody(v, kind) {
 
 // ------------------------------------------------------------------ atlas pintado
 /** map (color), orm (R = máscara de pintura, G = rugosidad, B = metal), emi (R = freno, G = faros, B = blanco propio). */
-function paintAtlas(kind, v) {
-  const M = mapper(v), [cm, c] = makeCanvas(ATLAS.w, ATLAS.h), [co, o] = makeCanvas(ATLAS.w, ATLAS.h), [ce, e] = makeCanvas(ATLAS.w, ATLAS.h), rng = mulberry32(kind.length * 7 + 5), L = v.L, W = v.W;
+function paintAtlas(kind, v, region = 'intl') {
+  const uy = region === 'uy';
+  const M = mapper(v), [cm, c] = makeCanvas(ATLAS.w, ATLAS.h), [co, o] = makeCanvas(ATLAS.w, ATLAS.h), [ce, e] = makeCanvas(ATLAS.w, ATLAS.h), rng = mulberry32(kind.length * 7 + (uy ? 31 : 5)), L = v.L, W = v.W;
   c.fillStyle = '#fff'; c.fillRect(0, 0, 2048, 1024); o.fillStyle = 'rgb(255,70,0)'; o.fillRect(0, 0, 2048, 1024); e.fillStyle = '#000'; e.fillRect(0, 0, 2048, 1024);
   const poly = (x, map, pts, r = 0) => { const q = pts.map((p) => map(...p)); x.beginPath(); if (!r) q.forEach((p, i) => (i ? x.lineTo(...p) : x.moveTo(...p))); else q.forEach((p, i) => { const a = q[(i + q.length - 1) % q.length], m = [(a[0] + p[0]) / 2, (a[1] + p[1]) / 2]; if (!i) x.moveTo(...m); const n = q[(i + 1) % q.length]; x.arcTo(...p, (p[0] + n[0]) / 2, (p[1] + n[1]) / 2, r); }); x.closePath(); };
   const fill = (map, pts, { col = '#0a0d10', orm = null, em = null, r = 0, line = 0 }) => { for (const [x, s] of [[c, col], [o, orm], [e, em]]) { if (!s) continue; poly(x, map, pts, r); x.fillStyle = x.strokeStyle = s; if (line) { x.lineWidth = line; x.stroke(); } else x.fill(); } };
@@ -139,15 +140,32 @@ function paintAtlas(kind, v) {
     e.restore();
   };
   const plate = (map, x, y) => {
-    fill(map, rect(x - 0.27, y - 0.075, x + 0.27, y + 0.075), { col: '#e9e6da', orm: 'rgb(0,90,0)', r: 5, em: 'rgb(0,0,26)' });
-    const [px, py] = map(x, y), [ax] = map(x - 0.27, y), [bx] = map(x + 0.27, y); c.fillStyle = '#17224a'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = '900 40px "Arial Narrow", Arial'; c.fillText(['SK8 R4T', 'BXB 57T', 'H1T CH', 'TOW 911', 'RA1N Y'][Math.floor(rng() * 5)], px, py + 2, Math.abs(bx - ax) * 0.9);
+    fill(map, rect(x - 0.27, y - 0.075, x + 0.27, y + 0.075), { col: uy ? '#f4f6f8' : '#e9e6da', orm: 'rgb(0,90,0)', r: 5, em: 'rgb(0,0,26)' });
+    if (uy) fill(map, rect(x - 0.265, y + 0.036, x + 0.265, y + 0.073), { col: '#003594', orm: 'rgb(0,90,0)' }); // franja azul Mercosur Uruguay
+    const [px, py] = map(x, y), [ax] = map(x - 0.27, y), [bx] = map(x + 0.27, y); c.fillStyle = uy ? '#11161f' : '#17224a'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = uy ? '900 36px "Arial Narrow", Arial' : '900 40px "Arial Narrow", Arial';
+    const txt = uy ? (kind === 'taxi' ? 'STX 1842' : ['SAA 4821', 'SBA 7319', 'MAA 2045', 'SJA 3190', 'SBA 6014'][Math.floor(rng() * 5)]) : ['SK8 R4T', 'BXB 57T', 'H1T CH', 'TOW 911', 'RA1N Y'][Math.floor(rng() * 5)];
+    c.fillText(txt, px, py + (uy ? 6 : 2), Math.abs(bx - ax) * 0.9);
   };
   const bumper = (map, y0, y1) => { fill(map, rect(-W / 2, y0, W / 2, y1), { col: '#0c0d0f', orm: PLASTIC }); };
 
   if (kind === 'bus') {
-    c.fillStyle = '#e8ebec'; c.fillRect(0, 0, 2048, 1024); o.fillStyle = 'rgb(0,70,0)'; o.fillRect(0, 0, 2048, 1024);
-    const band = (map, a, b) => { fill(map, rect(a, 0.34, b, 1.2), { col: '#0d4c8c', orm: 'rgb(0,70,0)' }); fill(map, rect(a, 1.2, b, 1.27), { col: '#f2b01e', orm: 'rgb(0,70,0)' }); };
+    c.fillStyle = uy ? '#eceef0' : '#e8ebec'; c.fillRect(0, 0, 2048, 1024); o.fillStyle = 'rgb(0,70,0)'; o.fillRect(0, 0, 2048, 1024);
+    const band = (map, a, b) => {
+      if (uy) {
+        // Ómnibus montevideano (STM): base plata-blanca, faja roja clásica, filete grafito y cinta celeste STM
+        fill(map, rect(a, 0.34, b, 1.15), { col: '#b81822', orm: 'rgb(0,68,0)' });
+        fill(map, rect(a, 1.15, b, 1.24), { col: '#222830', orm: 'rgb(0,75,0)' });
+        fill(map, rect(a, 1.24, b, 1.32), { col: '#1e82d2', orm: 'rgb(0,70,0)' });
+        fill(map, rect(a, 2.66, b, 2.74), { col: '#b81822', orm: 'rgb(0,68,0)' });
+      } else {
+        fill(map, rect(a, 0.34, b, 1.2), { col: '#0d4c8c', orm: 'rgb(0,70,0)' });
+        fill(map, rect(a, 1.2, b, 1.27), { col: '#f2b01e', orm: 'rgb(0,70,0)' });
+      }
+    };
     band(M.side, 0, L); band(M.rear, -W / 2, W / 2); band(M.front, -W / 2, W / 2);
+    if (uy) {
+      const [sx, sy] = M.side(L * 0.52, 0.8); c.fillStyle = '#f4f6f7'; c.font = '900 72px Arial Black, Arial'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('STM · MONTEVIDEO', sx, sy);
+    }
     glass(M.side, rect(0.5, 1.42, L - 0.45, 2.6));
     fill(M.side, rect(0.55, 1.5, L - 0.5, 2.52), { col: '#2a2417', orm: GLASS, em: 'rgb(0,0,120)' });
     for (let d = 1.7; d < L - 0.6; d += 1.38) fill(M.side, rect(d, 1.42, d + 0.09, 2.6), { col: '#050607', orm: TRIM, em: '#000' });
@@ -156,11 +174,17 @@ function paintAtlas(kind, v) {
     glass(M.rear, rect(-1.0, 1.75, 1.0, 2.55)); for (const s of [-1, 1]) { lens(rect(s * 1.02, 0.85, s * 1.18, 1.62)); } lens(rect(-0.4, 2.74, 0.4, 2.82), 4);
     for (let i = 0; i < 7; i++) fill(M.rear, rect(-0.75, 0.72 + i * 0.09, 0.75, 0.76 + i * 0.09), { col: '#07111b', orm: TRIM });
     plate(M.rear, 0, 1.4); bumper(M.rear, 0.3, 0.46);
-    for (const [map] of [[M.rear], [M.front]]) { fill(map, rect(-0.8, 2.66, 0.8, 2.98), { col: '#050505', orm: GLASS }); if (map === M.front) { const [x, y] = map(0, 2.82); for (const k of [c, e]) { k.fillStyle = k === c ? '#ffb020' : 'rgb(0,0,255)'; k.font = '700 52px monospace'; k.textAlign = 'center'; k.textBaseline = 'middle'; k.fillText('99 CENTRO', x, y); } } }
+    for (const [map] of [[M.rear], [M.front]]) {
+      fill(map, rect(-0.8, 2.66, 0.8, 2.98), { col: '#050505', orm: GLASS });
+      if (map === M.front || uy) {
+        const [x, y] = map(0, 2.82), label = map === M.front ? (uy ? '125 CERRO' : '99 CENTRO') : '125';
+        for (const k of [c, e]) { k.fillStyle = k === c ? '#ffb020' : 'rgb(0,0,255)'; k.font = '700 50px monospace'; k.textAlign = 'center'; k.textBaseline = 'middle'; k.fillText(label, x, y); }
+      }
+    }
     glass(M.front, rect(-1.12, 1.25, 1.12, 2.6), 26); for (const s of [-1, 1]) fill(M.front, rect(s * 0.72, 0.62, s * 1.12, 0.86), { col: '#cfd8df', orm: 'rgb(0,20,0)', em: 'rgb(0,255,0)', r: 10 }); bumper(M.front, 0.3, 0.52);
   } else if (kind === 'truck') {
     for (const [map, a, b] of [[M.side, 2.05, L], [M.rear, -W / 2, W / 2]]) { fill(map, rect(a, 1, b, 3.25), { col: '#dfe3e4', orm: 'rgb(0,95,0)' }); for (let i = 0; i < 70; i++) { const x = lerp(a, b, rng()), h = rng() * 1.8; fill(map, rect(x, 3.2 - h, x + 0.015 + rng() * 0.03, 3.2), { col: `rgba(60,55,45,${rng() * 0.16})` }); } }
-    c.save(); { const [x, y] = M.side(4.9, 2.2); c.fillStyle = '#c4161c'; c.font = '900 170px Arial Black, Arial'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('MAXAM', x, y); /* simétrico: ambos lados comparten textura */ c.fillStyle = '#1b2c55'; c.fillRect(x - 420, y + 100, 840, 16); c.fillRect(x - 420, y + 126, 840, 7); } c.restore();
+    c.save(); { const [x, y] = M.side(4.9, 2.2); c.fillStyle = uy ? '#0e3c78' : '#c4161c'; c.font = uy ? '900 132px Arial Black, Arial' : '900 170px Arial Black, Arial'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(uy ? 'DEL PLATA' : 'MAXAM', x, y); c.fillStyle = uy ? '#3aa6e8' : '#1b2c55'; c.fillRect(x - 420, y + 100, 840, 16); c.fillRect(x - 420, y + 126, 840, 7); } c.restore();
     fill(M.rear, rect(-1.06, 1.12, 1.06, 3.1), { col: '#7d868c', orm: 'rgb(0,95,120)', line: 7 }); seam(M.rear, [[0, 1.12], [0.004, 1.12], [0.004, 3.1], [0, 3.1]]);
     for (const x of [-0.16, 0.16]) fill(M.rear, rect(x - 0.02, 1.14, x + 0.02, 3.08), { col: '#9aa3a8', orm: CHROME });
     for (const s of [-1, 1]) { lens(rect(s * 0.86, 1.02, s * 1.14, 1.12), 4); lens(rect(s * 0.98, 3.14, s * 1.12, 3.2), 3); } for (let i = -5; i < 6; i++) fill(M.rear, rect(i * 0.18 - 0.06, 1.16, i * 0.18 + 0.06, 1.2), { col: i % 2 ? '#d8dadb' : '#b01118', orm: 'rgb(0,70,0)' });
@@ -168,6 +192,15 @@ function paintAtlas(kind, v) {
     fill(M.front, rect(-0.6, 0.75, 0.6, 1.15), { col: '#0b0c0d', orm: TRIM }); for (const s of [-1, 1]) fill(M.front, rect(s * 0.66, 0.72, s * 1.0, 0.95), { col: '#cfd8df', orm: 'rgb(0,20,0)', em: 'rgb(0,255,0)', r: 8 }); bumper(M.front, 0.45, 0.66);
   } else {
     const B = v.belt, roofAt = (d) => interp(v.roof, d), [s0, s1] = v.side, yb = v.yb;
+    // Taxi de Montevideo: carrocería negra brillante con techo, parantes y franja amarilla clásica.
+    if (kind === 'taxi' && uy) {
+      c.fillStyle = '#14171a'; c.fillRect(0, 0, 2048, 1024); o.fillStyle = 'rgb(0,52,0)'; o.fillRect(0, 0, 2048, 1024);
+      fill(M.side, rect(1.25, B + 0.03, 3.98, M.H), { col: '#f4ba08', orm: 'rgb(0,58,0)' });
+      fill(M.top, rect(-W / 2, 1.35, W / 2, 3.95), { col: '#f4ba08', orm: 'rgb(0,58,0)' });
+      fill(M.rear, rect(-W / 2, B + 0.08, W / 2, M.H), { col: '#f4ba08', orm: 'rgb(0,58,0)' });
+      fill(M.side, rect(1.9, B - 0.34, 2.85, B - 0.14), { col: '#f4ba08', orm: 'rgb(0,68,0)', r: 8 });
+      const [tx, ty] = M.side(2.38, B - 0.24); c.fillStyle = '#111418'; c.font = '900 42px Arial Black, Arial'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('TAXI', tx, ty);
+    }
     // lateral
     const topY = (d) => roofAt(d) - 0.115, pts = [[s0, B + 0.075]];
     for (let i = 0; i <= 10; i++) { const d = lerp(s0 + (v.belt > 1.1 ? 0.35 : 0.5), s1 - (v.rearWin ? 0.14 : 0.45), i / 10); pts.push([d, topY(d)]); } pts.push([s1, B + 0.085]);
@@ -256,12 +289,18 @@ function details(kind, v) {
   return merge(p);
 }
 
-const cache = new Map();
+const cache = new Map(), texCache = new Map();
 let droplets, detailMat;
+function texFor(kind, v, region = 'intl') {
+  const key = `${kind}:${region}`;
+  if (texCache.has(key)) return texCache.get(key);
+  const t = paintAtlas(kind, v, region);
+  texCache.set(key, t); return t;
+}
 function assets(kind) {
   if (cache.has(kind)) return cache.get(kind);
   const v = VEHICLES[kind], style = kind === 'sport' ? 2 : kind === 'suv' || kind === 'pickup' ? 0 : 1, w = kind === 'bus' || kind === 'truck' ? 0.32 : kind === 'sport' ? 0.27 : 0.23;
-  const a = { v, body: v.roof ? loftBody(v) : boxyBody(v, kind), details: details(kind, v), axle: axle(v.r, w, v.track, style), tex: paintAtlas(kind, v), height: height(v) };
+  const a = { v, body: v.roof ? loftBody(v) : boxyBody(v, kind), details: details(kind, v), axle: axle(v.r, w, v.track, style), tex: texFor(kind, v, 'intl'), height: height(v) };
   cache.set(kind, a); return a;
 }
 
@@ -295,7 +334,7 @@ function bodyMaterial(a, paint) {
 export class Vehicle {
   constructor(kind) {
     const a = assets(kind), v = a.v;
-    this.kind = kind; this.spec = v; this.length = v.L; this.width = v.W; this.height = a.height - 0.06;
+    this.kind = kind; this.spec = v; this.region = 'intl'; this.length = v.L; this.width = v.W; this.height = a.height - 0.06;
     // Altura a la que pisa el patinador si aterriza encima.
     this.deck = (d) => (v.roof ? interp(v.roof, clamp(d, 0, v.L)) : kind === 'truck' && d < 1.9 ? 2.25 : v.H);
     this.material = bodyMaterial(a, 0xffffff);
@@ -307,6 +346,13 @@ export class Vehicle {
     for (const m of [this.body, this.trim, ...this.axles]) { m.castShadow = m.receiveShadow = true; }
     this.repaint(Math.random);
     if (ASSETS[kind]) loadModel(kind).then((g) => g && this.attachModel(g));
+  }
+  /** Cambia el diseño regional (p. ej. 'uy' para ómnibus STM, taxis negro/amarillo y chapas Mercosur). */
+  setRegion(region) {
+    if (this.region === region) return;
+    this.region = region;
+    const t = texFor(this.kind, this.spec, region);
+    this.material.map = t.map; this.material.roughnessMap = t.orm; this.material.metalnessMap = t.orm; this.material.emissiveMap = t.emi;
   }
   /** Sustituye la malla procedural por un .glb (ver AssetLoader.js). */
   attachModel(gltf) {

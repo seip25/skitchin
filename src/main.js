@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { STAGES } from './config.js';
-import { clamp } from './utils/math.js';
+import { clamp, damp } from './utils/math.js';
 import { Settings } from './core/Settings.js';
 import { Input } from './core/Input.js';
 import { GameAudio } from './core/Audio.js';
@@ -15,6 +15,8 @@ import { setAnisotropy } from './world/ProceduralTextures.js';
 import { Player } from './entities/Player.js';
 import { Rivals } from './entities/Rivals.js';
 import { RIDES } from './entities/Rider.js';
+import { Crossings, setRoute } from './world/Crossings.js';
+import { RealCity, realStage } from './world/Uruguay.js';
 import { TrafficSystem } from './entities/TrafficSystem.js';
 import { PlanarReflection } from './rendering/PlanarReflection.js';
 import { PostProcessing } from './rendering/PostProcessing.js';
@@ -50,8 +52,8 @@ class Game {
     // ------------------------------------------------------------- mundo
     const scene = this.scene = new THREE.Scene(); this.path = new RoadPath(7);
     await say('ASFALTO…'); this.road = new RoadSystem(scene, this.path);
-    await say('CIUDAD…'); this.env = new Environment(scene, renderer); this.roadside = new Roadside(scene, this.path, this.env, this.road.uniforms); this.weather = new WeatherSystem(scene, scene.fog);
-    await say('TRÁFICO…'); this.traffic = new TrafficSystem(scene, this.path, this.road.uniforms);
+    await say('CIUDAD…'); this.env = new Environment(scene, renderer); this.roadside = new Roadside(scene, this.path, this.env, this.road.uniforms); this.weather = new WeatherSystem(scene, scene.fog); this.uruguay = new RealCity(scene, this.path, this.env);
+    await say('TRÁFICO…'); this.traffic = new TrafficSystem(scene, this.path, this.road.uniforms); this.crossings = this.traffic.crossings = new Crossings(scene, this.path, this.road.uniforms);
     await say('CORREDORES…'); this.player = new Player(scene, this.path, this._events()); await nextFrame(); this.rivals = new Rivals(scene, this.path);
     this.rig = new CameraRig(this.path); this.camera = this.rig.camera; this.camera.layers.enableAll(); scene.add(this.camera);
 
@@ -69,7 +71,7 @@ class Game {
     s.watch('reflections', (v) => this.reflection.setScale(v));
     s.watch('scale', () => { this.dyn = 1; this.ceil = 1; this.resize(); }); s.watch('adaptive', (v) => { if (!v) { this.dyn = 1; this.resize(); } });
     addEventListener('resize', () => this.resize());
-    this.env.onThunder = (d) => this.audio.thunder(d); this.traffic.onHonk = () => this.audio.honk();
+    this.env.onThunder = (d) => this.audio.thunder(d); this.traffic.onHonk = () => this.audio.honk(); this.crossings.onScare = () => this.audio.scare(); this.audio.onSong = (s) => this.hud.toast(`♪ ${s.name}`, 0, 1);
 
     this.time = 0; this.state = 'menu'; this.level = 0; this.stageIndex = +(query.get('stage') ?? 0) % STAGES.length; this.fps = 60; this.acc = { t: 0, n: 0 };
     await say('CLIMA…'); this._menu(); this.load(this.stageIndex); this.resize();
@@ -81,16 +83,18 @@ class Game {
 
   // --------------------------------------------------------------- flujo
   load(i) {
-    this.stageIndex = i; this.stage = STAGES[i]; this.path.reset(11 + i * 37 + this.level * 5);
-    this.road.setStage(this.stage); this.env.setStage(this.stage); this.roadside.setStage(this.stage); this._look();
-    this.player.reset(); this.rivals.reset(this.level); this.traffic.reset(0); this.raceTime = 0; this.hurt = 0; this._syncMenu();
+    this.stageIndex = i; this.stage = STAGES[i]; const real = this.stage.real ? realStage(this.stage.id) : null; this.path.reset(11 + i * 37 + this.level * 5, real?.heads); setRoute(real?.crossings ?? null);
+    this.road.setStage(this.stage); this.env.setStage(this.stage); this.roadside.setStage(this.stage); this.uruguay.setStage(this.stage); this.traffic.setStage(this.stage); this._look();
+    this.player.reset(); this.rivals.reset(this.level); this.traffic.reset(0); this.crossings.reset(); this.hud.frame = 0; this.raceTime = 0; this.hurt = 0; this._syncMenu();
   }
   /** Hora y clima. En AUTO la hora sale del reloj del dispositivo y el clima se sortea antes de cada carrera. */
   _look() {
     if (!this.stage) return; const s = this.settings, h = s.get('hour'), k = s.get('sky'), hour = h === 'auto' ? hourNow() : h, sky = k === 'auto' ? this.skyRoll : k, key = this.stage.id + hour + sky;
-    if (key !== this.lookKey) { // hornear el cielo cuesta unos milisegundos: sólo si algo cambió
+    if (key !== this.lookKey) { // hornear el cielo cuesta unos milisegundos: sólo si cambió el cielo
       this.lookKey = key; const look = this.look = atmosphere(this.stage, hour, sky);
-      for (const x of [this.env, this.roadside, this.traffic, this.weather]) x.setLook(look);
+      const skyKey = (this.stage.hours?.[hour] ? this.stage.id : '') + hour + sky, bake = skyKey !== this.skyBakeKey; this.skyBakeKey = skyKey;
+      this.env.setLook(look, bake);
+      for (const x of [this.roadside, this.traffic, this.crossings, this.weather, this.uruguay]) x.setLook(look);
       this.road.uniforms.uWet.value = look.wet; s.factor = { rain: look.rain, puddles: look.puddles }; this._water();
     }
     this._syncMenu();
@@ -98,7 +102,7 @@ class Game {
   _water() { const r = this.settings.level('rain'); this.weather.setRain(r); this.road.uniforms.uRain.value = r; this.road.setPuddles(this.settings.level('puddles')); }
   start() {
     this.audio.start(); if (this.state === 'paused') return this.resume();
-    this.load(this.stageIndex); this.state = 'count'; this.count = 3.2; this.lastCount = 4; $('menu').hidden = true; $('hud').hidden = false; this.touch.show(this.coarse); this.hud.touch = this.input.autoPush = this.coarse; document.body.classList.toggle('coarse', this.coarse); this.rig.p.lat = this.player.lat; this.hud.layout(innerWidth, innerHeight); document.activeElement?.blur();
+    this.audio.raceSong(); this.load(this.stageIndex); this.state = 'count'; this.count = 3.2; this.lastCount = 4; $('menu').hidden = true; $('hud').hidden = false; this.touch.show(this.coarse); this.hud.touch = this.input.autoPush = this.coarse; document.body.classList.toggle('coarse', this.coarse); this.rig.p.lat = this.player.lat; this.hud.frame = 0; this.hud.layout(innerWidth, innerHeight); document.activeElement?.blur();
   }
   pause() { this.state = 'paused'; this.touch.show(false); $('result').hidden = false; $('result').innerHTML = '<strong>PAUSA</strong>'; $('play').textContent = 'SEGUIR'; $('menu').hidden = false; $('play').focus(); }
   resume() { this.state = 'race'; this.touch.show(this.coarse); $('menu').hidden = true; $('result').hidden = true; $('play').textContent = 'CORRER'; }
@@ -115,23 +119,28 @@ class Game {
   _menu() {
     const group = (el, items, get, pick) => { for (const [k, label] of items) { const b = document.createElement('button'); b.type = 'button'; b.role = 'radio'; b.textContent = label; b.dataset.k = k; b.onclick = () => { pick(k); this._syncMenu(); }; el.append(b); } el.sync = () => [...el.children].forEach((b) => b.setAttribute('aria-checked', b.dataset.k === String(get()))); };
     group($('rides'), ['inline', 'scooter', 'eskate', 'moto'].map((k) => [k, RIDES[k].short]), () => this.player.rider.kind, (k) => this.player.setRide(k));
-    group($('cities'), STAGES.map((s, i) => [i, s.name]), () => this.stageIndex, (i) => { if (+i !== this.stageIndex || this.state === 'menu') { if (this.state === 'paused') { $('result').hidden = true; $('play').textContent = 'CORRER'; $('hud').hidden = true; this.state = 'menu'; } this.load(+i); } });
+    for (const [el, real] of [['cities', false], ['uruguay', true]]) group($(el), STAGES.map((s, i) => [i, s.name, !!s.real]).filter((x) => x[2] === real), () => this.stageIndex, (i) => { if (+i !== this.stageIndex || this.state === 'menu') { if (this.state === 'paused') { $('result').hidden = true; $('play').textContent = 'CORRER'; $('hud').hidden = true; this.state = 'menu'; } this.load(+i); } });
     const names = (l) => [['auto', 'AUTO'], ...Object.entries(l).map(([k, t]) => [k, t.toUpperCase()])], s = this.settings;
     group($('hours'), names(HOUR_LABEL), () => s.get('hour'), (k) => s.set('hour', k)); group($('skies'), names(SKY_LABEL), () => s.get('sky'), (k) => { if (k === 'auto') this.skyRoll = rollSky(); s.set('sky', k); this._look(); });
     $('play').onclick = () => this.start(); $('gear').onclick = () => this.panel.toggle();
   }
   _syncMenu() {
-    for (const id of ['rides', 'cities', 'hours', 'skies']) $(id).sync?.(); if (!$('hours').sync) return;
+    for (const id of ['rides', 'cities', 'uruguay', 'hours', 'skies']) $(id).sync?.(); if (!$('hours').sync) return;
     if (this.look) { $('hours').firstChild.textContent = `AUTO · ${HOUR_LABEL[hourNow()].toUpperCase()}`; $('skies').firstChild.textContent = `AUTO · ${SKY_LABEL[this.skyRoll].toUpperCase()}`; }
     $('ridedesc').textContent = this.player.ride.desc;
   }
 
   _events() {
     const a = this.audio; return {
-      toast: (t, p, c) => this.hud.toast(t, p, c), hitch: () => { a.hitch(); this.hud.toast('¡ENGANCHADO!', 0, 1); }, release: (s) => s && a.whoosh(), boost: () => a.whoosh(), drift: () => {}, jump: () => a.jump(),
-      land: (v, w) => { a.land(v, w); this.weather.burst(this.player.pos, 10 + Math.round(w * 34 + v * 2), 0.7 + v * 0.05); }, crash: (why) => { a.crash(); this.hud.toast(why, 0, 1); this.weather.burst(this.player.pos, 60, 1.3); }, damage: (n) => { this.hurt = Math.min(1, this.hurt + n / 28); }, scrape: () => a.scrape(), punched: () => a.punch(true),
+      toast: (t, p, c) => this.hud.toast(t, p, c), hitch: () => { a.hitch(); this.hud.toast('¡ENGANCHADO!', 0, 1); }, release: (s) => s && a.whoosh(), boost: () => a.whoosh(), drift: () => {}, jump: (ramp, v) => { a.jump(); if (ramp && v > 12) this.slow(0.5, 0.42); }, trick: (t, n) => a.trick(n), perfect: () => { a.perfect(); this.hud.toast('¡PERFECTO!', 0, 1); }, grind: () => {},
+      fury: () => { a.fury(); this.hud.toast('¡FURIA! PUNTOS ×2', 0, 1); },
+      land: (v, w) => { a.land(v, w); this.rig.kick(v * 0.34); this.weather.burst(this.player.pos, 10 + Math.round(w * 34 + v * 2), 0.7 + v * 0.05); }, crash: (why) => { a.crash(); this.slow(0.25, 0.16); this.hud.toast(why, 0, 1); this.weather.burst(this.player.pos, 60, 1.3); }, damage: (n) => { this.hurt = Math.min(1, this.hurt + n / 28); }, scrape: () => a.scrape(), punched: () => a.punch(true),
     };
   }
+
+  /** Cámara lenta: factor y segundos reales. Sólo afecta al bucle en vivo, no a step(). */
+  slow(f, secs) { if (this.settings.get('slowmo')) { this.slowF = f; this.slowT = secs; } }
+  _tempo(dt) { this.slowT = (this.slowT ?? 0) - dt; const to = this.slowT > 0 ? this.slowF : 1; this.tempo = damp(this.tempo ?? 1, to, to < 1 ? 22 : 7, dt); return dt * this.tempo; }
 
   // --------------------------------------------------------------- simulación
   _combat() {
@@ -152,7 +161,7 @@ class Game {
 
   step(dt) {
     const { player: p, input: i } = this; i.poll();
-    if (i.pressed('settings')) this.panel.toggle(); if (i.pressed('camera')) this.rig.next(); if (i.pressed('mute')) this.audio.toggleMute();
+    if (i.pressed('settings')) this.panel.toggle(); if (i.pressed('camera')) this.rig.next(); if (i.pressed('mute')) this.audio.toggleMute(); if (i.pressed('song')) this.audio.skipSong();
     if (i.pressed('confirm') && (this.state === 'menu' || this.state === 'paused') && !$('play').disabled) { this.start(); i.endFrame(); return; }
     if (i.pressed('pause')) { if (this.state === 'race') this.pause(); else if (this.state === 'paused') this.resume(); }
     if (this.state === 'paused') { i.endFrame(); return; }
@@ -166,9 +175,11 @@ class Game {
       p.update(dt, this.state === 'over' ? IDLE : i, this);
       if (this.state === 'race') { if (p.s >= this.stage.length) this.finish(false); else if (p.health <= 0) this.finish(true); }
     } else { p.v = 0; p.steer = 0; p._visual(dt, IDLE); }
-    this.rivals.update(dt, p, this.traffic, this.weather, this.settings, racing);
+    this.crossings.update(dt, p, this.traffic, this.time);
+    this.rivals.update(dt, p, this.traffic, this.weather, this.settings, racing, this.crossings.peds);
 
     if (racing && p.y < 0.05 + (Math.abs(p.lat) > 10.5 ? 0.14 : 0) && p.v > 3 && p.mode !== 'roof') { const dr = p.mode === 'drift'; this.weather.footSpray(p.pos, this.path.heading(p.s), p.v, p.water * 1.3 + 0.1 + (dr ? 1.1 : 0), dt, 0.24, dr ? -p.driftDir : 0); }
+    if (p.mode === 'grind') this.weather.sparks(p.pos, this.path.heading(p.s), p.v, dt * 260); else if (p.fury > 0 && p.mode === 'ride') this.weather.sparks(p.pos, this.path.heading(p.s), p.v, dt * 70);
     this.hurt = Math.max(0, this.hurt - dt * 1.3);
 
     // Sombras de contacto de los 6 corredores más cercanos
@@ -176,9 +187,10 @@ class Game {
     this.road.update(p.s, this.time); this.roadside.update(p.s, this.time);
     this.rig.update(dt, p, this.state === 'menu' || (this.state === 'paused' && this.raceTime === 0) ? 'menu' : 'chase', innerWidth / innerHeight);
     this.env.update(dt, this.time, this.focus.copy(p.pos).addScaledVector(this.camera.getWorldDirection(this.dir), 14), this.camera.position, clamp(p.s / this.stage.length));
+    this.uruguay.update(this.camera.position, this.time);
     this.weather.update(dt, this.time, this.camera, this.roadside.spots, this.env.flash, this.stage);
     this.audio.update(p, this.traffic, this.settings.level('rain'), racing);
-    if (this.state !== 'menu') this.hud.update(p, this.rivals.nearest(p), this.state === 'over' ? this.finalRank : this.rivals.rankOf(p.s), this.raceTime, this.stage);
+    if (this.state !== 'menu') this.hud.update(p, this.rivals.nearest(p), this.state === 'over' ? this.finalRank : this.rivals.rankOf(p.s), this.raceTime, this.stage, this.stage.real ? this.uruguay.corner(this.stage.id, p.s) : '');
     if (this.coarse && this.state !== 'menu') this.touch.update(p, this.rivals.nearest(p));
     const boost = clamp((p.v - 15) / 24); this.post.update(dt, this.time, { speed: racing ? boost : 0, hitched: p.mode === 'skitch', hurt: this.hurt, rain: this.settings.level('rain'), wetBase: this.settings.get('lens') });
     i.endFrame();
@@ -192,7 +204,8 @@ class Game {
 
   loop(t) {
     const raw = (t - this.last) / 1000; this.last = t; const dt = clamp(raw, 0.001, 0.05);
-    this.step(dt); this.render(dt); this._adapt(raw);
+    this.step(this._tempo(dt)); this.render(dt); this._adapt(raw);
+    const p = this.player; this.audio.mix(this.state === 'menu' || this.state === 'paused' ? this.state : 'race', this.slowT > 0 || (p.mode === 'crash' && p.crashT < 0.9)); // también en pausa, cuando step() no corre
   }
 
   /** Resolución dinámica: baja rápido si no llega a 60, sube despacio y recuerda el techo que falló. */

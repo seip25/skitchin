@@ -33,7 +33,7 @@ export const ROAD_FRAG_PARS = /* glsl */ `
 varying vec2 vRoad;
 varying vec4 vPlanarPos;
 uniform sampler2D uMacro, uPlanarTex;
-uniform float uTime, uRain, uPuddleTh, uPlanarOn, uFlash, uWet; // uWet: 0 seco, 1 empapado
+uniform float uTime, uRain, uPuddleTh, uPlanarOn, uFlash, uWet; uniform vec2 uCross[5]; // uWet: 0 seco, 1 empapado
 uniform vec2 uTile, uFocal;
 uniform vec4 uCars[${MAX_ROAD_CARS}];   // lat, s, semiancho, semilargo
 uniform vec3 uRiders[6];                 // lat, s, opacidad de la sombra de contacto
@@ -93,6 +93,13 @@ float dash = clamp((2.0 + fwy * 0.5 - abs(mod(rp.y, 12.0) - 6.0)) / fwy, 0.0, 1.
 dash = mix(dash, 0.333, clamp(fwy / 6.0, 0.0, 1.0));
 float white = band(ax - 10.12, 0.07, fwx) + (band(ax - 3.5, 0.065, fwx) + band(ax - 7.0, 0.065, fwx)) * dash;
 float yellow = band(ax - 0.15, 0.06, fwx);
+for (int i = 0; i < 5; i++) { // cebras y línea de detención de cada sentido
+  float cd = rp.y - uCross[i].x; if (abs(cd) > 8.0) continue;
+  float inside = clamp((1.95 + fwy * 0.5 - abs(cd)) / fwy, 0.0, 1.0), bars = clamp((0.3 + fwx * 0.5 - abs(mod(rp.x, 1.2) - 0.6)) / fwx, 0.0, 1.0);
+  bars = mix(bars, 0.5, clamp(fwx - 0.5, 0.0, 1.0)) * step(ax, 10.0);
+  float line = clamp((0.2 + fwy * 0.5 - abs(cd * sign(rp.x) + 3.4)) / fwy, 0.0, 1.0) * step(0.3, ax) * step(ax, 10.0);
+  float clean = clamp((3.2 - abs(cd)) * 4.0, 0.0, 1.0); white = max(mix(white, 0.0, clean), max(inside * bars, line)); yellow *= 1.0 - clean;
+}
 float worn = smoothstep(0.12, 0.6, macro.b * 0.75 + orm.b * 0.4) * (1.0 - macro.r * 0.8) * 0.88;
 white *= worn; yellow *= worn;
 alb = mix(alb, vec3(0.55, 0.56, 0.54), white);

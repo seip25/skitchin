@@ -3,7 +3,7 @@ import { LANES_ONCOMING, LANES_SAME, LAYER_NO_REFLECT, MAX_ROAD_CARS } from '../
 import { clamp, damp, smoothstep, waterAt } from '../utils/math.js';
 import { Vehicle } from './VehicleFactory.js';
 
-const FLEET = ['sedan', 'van', 'taxi', 'sport', 'suv', 'pickup', 'bus', 'sedan', 'truck', 'suv', 'taxi', 'sedan', 'sport', 'van', 'pickup', 'suv', 'sedan', 'taxi', 'van', 'suv'];
+const FLEET = ['sedan', 'van', 'taxi', 'sport', 'suv', 'pickup', 'bus', 'sedan', 'truck', 'suv', 'taxi', 'sedan', 'sport', 'van', 'pickup', 'suv', 'sedan', 'taxi', 'bus', 'suv'];
 
 /** Tráfico con object pooling: cada vehículo se recicla delante o detrás del jugador. */
 export class TrafficSystem {
@@ -18,6 +18,12 @@ export class TrafficSystem {
     // Luces reales de freno: bañan de rojo al patinador cuando va detrás de un auto.
     this.brakeLights = [0, 1].map(() => { const l = new THREE.PointLight(0xff1408, 0, 9, 1.8); scene.add(l); return l; });
     this.onHonk = null;
+  }
+
+  /** Aplica diseño de ómnibus STM, taxis negro/amarillo y chapas Mercosur en los barrios de Uruguay. */
+  setStage(stage) {
+    const region = stage.real ? 'uy' : 'intl';
+    for (const c of this.cars) c.veh.setRegion(region);
   }
 
   /** De día los faros quedan en luz de posición y casi no tiñen el asfalto. */
@@ -41,27 +47,33 @@ export class TrafficSystem {
 
   reset(playerS, difficulty = 1) {
     this.difficulty = difficulty;
-    this.cars.forEach((c) => { c.hitched = false; c.s = -1e6; });
+    this.cars.forEach((c) => { c.hitched = false; c.s = -1e6; c.cool = 0; });
     this.cars.forEach((c, i) => this._spawn(c, playerS, 35 + i * 30));
   }
 
   _spawn(c, ps, at = null) {
     const heavy = c.L > 7;
-    c.dir = Math.random() < 0.3 && !heavy ? -1 : 1;
+    const on = this.cars.filter((o) => o !== c && (o.s > -1e5 || o.cool > 0)), same = on.filter((o) => o.dir > 0);
+    c.dir = !heavy && on.length - same.length < 4 && (same.length >= 16 || Math.random() < 0.4) ? -1 : 1; c.stopping = false; c.rude = Math.random() < 0.3;
     const lanes = c.dir > 0 ? LANES_SAME : LANES_ONCOMING;
-    // Mitad lentos (los alcanzas empujando), mitad rápidos (te pasan y hay que cazarlos al vuelo).
-    c.v0 = heavy ? 11 + Math.random() * 3 : c.dir < 0 ? 17 + Math.random() * 9 : Math.random() < 0.5 ? 10.5 + Math.random() * 3.5 : 18 + Math.random() * 7;
-    if (c.veh.kind === 'sport' && c.v0 > 16) c.v0 += 5;
-    c.nerve = 22 + Math.random() * 7; // velocidad a la que huye con alguien colgado
+    // De cada 10 autos de tu mano, 6 rápidos (te pasan y hay que cazarlos al vuelo) y 4 lentos (los que estorban). Se cuenta
+    // lo que hay en la calle: los lentos duran más a la vista y, con un sorteo, terminarían siendo mayoría.
+    c.fast = c.dir > 0 && !heavy && same.filter((o) => o.fast).length < 0.6 * (same.length + 1);
+    c.v0 = c.dir < 0 ? 16 + Math.random() * 8 : c.fast ? 22 + Math.random() * 6 : 8.5 + Math.random() * 3.5;
+    if (c.veh.kind === 'sport' && c.fast) c.v0 += 4;
+    c.nerve = 23 + Math.random() * 6; // velocidad a la que huye con alguien colgado
     for (let n = 0; n < 12; n++) {
-      c.lane = heavy ? 1 + Math.floor(Math.random() * 2) : Math.floor(Math.random() * 3); c.lat = lanes[c.lane];
+      // Los lentos van por la derecha, casi siempre.
+      c.lane = c.dir < 0 ? Math.floor(Math.random() * 3) : c.fast ? (Math.random() < 0.75 ? Math.floor(Math.random() * 2) : 2) : Math.random() < 0.8 ? 1 + Math.floor(Math.random() * 2) : 0; c.lat = lanes[c.lane];
       // Los rápidos llegan por detrás (los ves venir en el retrovisor), los lentos aparecen adelante.
-      const behind = at === null && c.dir > 0 && c.v0 > this.playerV + 2 && Math.random() < 0.7;
-      c.s = at !== null ? ps + at + Math.random() * 20 : behind ? ps - 78 - Math.random() * 30 : ps + 260 + Math.random() * 240;
+      const behind = c.fast && (at === null || Math.random() < 0.6);
+      c.s = behind ? ps - 52 - Math.random() * 58 : at !== null ? ps + at + Math.random() * 20 : ps + 260 + Math.random() * 240;
       if (this.cars.every((o) => o === c || Math.abs(o.lat - c.lat) > 2 || Math.abs(o.s - c.s) > 12 + (o.L + c.L) / 2)) break;
-      if (n === 11) c.s += 160;
+      if (n === 11) { if (behind) { c.s = -1e6; c.cool = 0.6 + Math.random(); } else c.s += 160; } // sin lugar atrás: prueba en un rato
     }
-    c.v = c.v0; c.tLat = c.lat; c.tLane = 3 + Math.random() * 9; c.brake = 0; c.passed = false; c.yaw = 0; c.blink = 0;
+    c.v = c.v0; c.tLat = c.lat;
+    if (c.fast) { const l = this._leader(c, c.lat, { s: -1e6, lat: 0, y: 0, v: 0 }); if (l.gap < 90) c.v = Math.min(c.v, Math.sqrt(l.v * l.v + 5 * Math.max(0, l.gap - 8))); const st = this.crossings?.stopFor(c) ?? 1e9; if (st < 60) c.v = Math.min(c.v, Math.sqrt(6 * Math.max(0, st))); } // no aparecer lanzado contra una fila
+ c.tLane = 3 + Math.random() * 9; c.brake = 0; c.passed = false; c.yaw = 0; c.blink = 0;
     c.veh.repaint(Math.random);
   }
 
@@ -77,21 +89,24 @@ export class TrafficSystem {
     this.playerV = player.v;
     const puddles = settings.level('puddles'), rain = settings.level('rain');
     for (const c of this.cars) {
+      if ((c.cool -= dt) > 0) { c.veh.group.visible = false; continue; }
       const rel = c.s - player.s;
-      if (!c.hitched && (rel < -115 || rel > 540)) this._spawn(c, player.s);
+      if (!c.hitched && (rel < (c.fast ? -115 : -80) || rel > (c.fast ? 370 : 540))) this._spawn(c, player.s);
       // --- IDM: distancia de seguridad + velocidad deseada
-      const { gap, v: lv, player: stuck } = this._leader(c, c.lat, player), dv = c.v - lv, want = c.hitched ? Math.max(c.nerve, c.v0 * 1.1 + 4) : c.v0;
-      const star = 2.6 + Math.max(0, c.v * 0.85 + (c.v * dv) / 5), a = clamp(2.2 * (1 - Math.pow(c.v / want, 4) - (gap < 1e8 ? Math.pow(star / Math.max(gap, 0.4), 2) : 0)), -9, 2.6);
+      let { gap, v: lv, player: stuck } = this._leader(c, c.lat, player); const stop = this.crossings?.stopFor(c) ?? Infinity; c.stopping = stop < 60 && stop <= gap + 14 && c.v > 0.5;
+      if (stop + 2.2 < gap) { gap = stop + 2.2; lv = 0; stuck = false; } const dv = c.v - lv, want = c.hitched ? Math.max(c.nerve, c.v0 * 1.1 + 4) : c.v0;
+      const line = lv === 0 && stop + 2.2 === gap, star = 2.6 + Math.max(0, c.v * (line ? 0.5 : 0.85) + (c.v * dv) / (line ? 8.5 : 5)), pull = c.fast ? 3.4 : 2.2, a = clamp(pull * (1 - Math.pow(c.v / want, 4) - (gap < 1e8 ? Math.pow(star / Math.max(gap, 0.4), 2) : 0)), -9, 3.6);
       c.v = Math.max(0, c.v + a * dt); c.s += c.v * c.dir * dt; c.acc = a;
-      if (a < -5 && c.honk <= 0 && Math.abs(player.s - c.s) < 40 && c.dir > 0 && player.s > c.s) { this.onHonk?.(c); c.honk = 4; } c.honk -= dt;
+      if (a < -5 && stop === Infinity && c.honk <= 0 && Math.abs(player.s - c.s) < 40 && c.dir > 0 && player.s > c.s) { this.onHonk?.(c); c.honk = 4; } c.honk -= dt;
       // --- cambio de carril
-      c.tLane -= dt * (stuck && gap < 20 ? 7 : 1); // si le tapas el paso, te rebasa
+      c.tLane -= dt * ((stuck && gap < 20) || (c.fast && gap < 38 && lv < c.v0 - 4 && lv > 2) ? 7 : 1); // si le tapas el paso, te rebasa
       const lanes = c.dir > 0 ? LANES_SAME : LANES_ONCOMING;
       if (c.tLane < 0) {
         c.tLane = 4 + Math.random() * 9;
-        const n = clamp(c.lane + (Math.random() < 0.5 ? -1 : 1), 0, 2), lat = lanes[n];
-        const free = this.cars.every((o) => o === c || Math.abs(o.lat - lat) > 2.4 || Math.abs(o.s - c.s) > 9 + (o.L + c.L) / 2) && (Math.abs(player.lat - lat) > 2.2 || Math.abs(player.s - c.s) > 10 || c.hitched);
-        if (n !== c.lane && free && (gap < 40 || Math.random() < 0.4)) { c.lane = n; c.tLat = lat; c.blink = 2.2; }
+        // El rápido busca el carril con más lugar por delante; los demás cambian porque sí.
+        const room = (k) => (k < 0 || k > 2 ? -1 : this._leader(c, lanes[k], player).gap), n = c.fast && gap < 60 ? (room(c.lane - 1) >= room(c.lane + 1) ? Math.max(0, c.lane - 1) : Math.min(2, c.lane + 1)) : clamp(c.lane + (Math.random() < 0.5 ? -1 : 1), 0, 2), lat = lanes[n];
+        const free = this.cars.every((o) => o === c || (Math.abs(o.lat - lat) > 2.4 && Math.abs(o.tLat - lat) > 2.4) || Math.abs(o.s - c.s) > (o.L + c.L) / 2 + 4 + Math.max(0, (o.s < c.s === c.dir > 0 ? o.v - c.v : c.v - o.v)) * 1.6) && (Math.abs(player.lat - lat) > 2.2 || Math.abs(player.s - c.s) > 10 || c.hitched);
+        if (n !== c.lane && free && (gap < 40 || Math.random() < 0.4) && c.v > 3) { c.lane = n; c.tLat = lat; c.blink = 2.2; }
       }
       c.blink -= dt;
       const old = c.lat; c.lat += clamp(c.tLat - c.lat, -1, 1) * Math.min(1, dt * (c.hitched ? 2.2 : 1.5));
@@ -145,9 +160,9 @@ export class TrafficSystem {
   hitchTarget(p) {
     let best = null, bd = 1e9;
     for (const c of this.cars) {
-      if (c.dir < 0) continue;
+      if (c.dir < 0 || c.v < 5 || (c.stopping && c.v < c.v0 * 0.8)) continue; // uno parado o por parar no te lleva a ningún lado
       const gap = c.s - c.L / 2 - p.s, dl = Math.abs(c.lat - p.lat);
-      if (gap < -1.2 || gap > 4.6 || dl > c.W / 2 + 1.35 || Math.abs(c.v - p.v) > 24) continue;
+      if (gap < -1.2 || gap > 4.6 + Math.max(0, c.v - p.v) * 0.22 || dl > c.W / 2 + 1.35 || Math.abs(c.v - p.v) > 24) continue;
       const d = gap + dl; if (d < bd) { bd = d; best = c; }
     }
     return best;
