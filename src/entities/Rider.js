@@ -1,18 +1,22 @@
 import * as THREE from 'three';
 import { clamp, damp, lerp } from '../utils/math.js';
 import { merge, box, cyl, part, vertexPBR } from '../utils/geometry.js';
-import { CharacterRig, buildCharacterGeometry, pose } from './CharacterRig.js';
+import { CharacterRig, buildCharacterGeometry, buildGeometryFromGLB, pose } from './CharacterRig.js';
 import { buildRide } from './VehicleFactory.js';
 import { ASSETS, loadModel } from '../assets/AssetLoader.js';
 
 const geos = {}; // geometrías compartidas entre corredores
 const bodyGeo = (foot, hi, opts = {}) => {
+  if (gearCache.skater_body) {
+    const k = `glb:${foot}`;
+    return (geos[k] ??= buildGeometryFromGLB(gearCache.skater_body, { includeShoes: foot !== 'inline' }));
+  }
   const key = `${foot}:${hi}:${opts.helmet ?? 1}:${opts.pack ?? 1}:${opts.skateParts ?? 1}`;
   return (geos[key] ??= buildCharacterGeometry({ footwear: foot, cell: hi ? 0.0155 : 0.026, ...opts }));
 };
 let rideMat, weaponGeo;
-const gearCache = { helmet: null, backpack: null, skate: null };
-const gearPromise = Promise.all(['helmet', 'backpack', 'skate'].map((k) => ASSETS[k] ? loadModel(k).then((g) => (gearCache[k] = g)) : null));
+const gearCache = { helmet: null, backpack: null, skate: null, skater_body: null };
+const gearPromise = Promise.all(['helmet', 'backpack', 'skate', 'skater_body'].map((k) => ASSETS[k] ? loadModel(k).then((g) => (gearCache[k] = g)) : null));
 
 export const RIDES = {
   inline: { name: 'PATINES', short: 'PATINES', desc: 'El clásico. Mejor enganche, trucos y derrape.', max: 15.5, accel: 5.2, grip: 1, hitch: 1, jump: 1, foot: 'inline' },
@@ -69,11 +73,11 @@ export class Rider {
     this.kind = kind; this.spec = RIDES[kind];
     if (this.rideGroup) this.inner.remove(this.rideGroup);
     if (this.rig) { this.inner.remove(this.rig.root); this.rig.mesh.skeleton.dispose(); }
-    const hasHelm = !!gearCache.helmet, hasPack = !!gearCache.backpack, hasSkate = kind === 'inline' && !!gearCache.skate;
+    const hasBody = !!gearCache.skater_body, hasHelm = !!gearCache.helmet, hasPack = !!gearCache.backpack, hasSkate = kind === 'inline' && !!gearCache.skate;
     this.rig = new CharacterRig(bodyGeo(this.spec.foot, this.hi, { helmet: !hasHelm, pack: !hasPack, skateParts: !hasSkate }), this.palette);
     this.inner.add(this.rig.root);
     this._attachGear();
-    if (!hasHelm || !hasPack || (kind === 'inline' && !hasSkate)) {
+    if (!hasBody || !hasHelm || !hasPack || (kind === 'inline' && !hasSkate)) {
       gearPromise.then(() => { if (this.kind === kind && !this.hasAllGear) this.setRide(kind); });
     }
     this.ride = buildRide(kind, this.tint); this.wheels = [];
@@ -127,7 +131,7 @@ export class Rider {
       return obj;
     };
     const p = this.palette ?? {};
-    let ok = true;
+    let ok = !!gearCache.skater_body;
     if (gearCache.helmet) this.rig.b.head.add(tint(gearCache.helmet.scene.clone(true), { helmet: p.helmet ?? 0x16181c, accent: this.tint })); else ok = false;
     if (gearCache.backpack) this.rig.b.chest.add(tint(gearCache.backpack.scene.clone(true), { pack: p.pack ?? 0x23262b, light: p.light ?? 0xff2a18 })); else ok = false;
     if (this.kind === 'inline') {

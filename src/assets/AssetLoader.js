@@ -38,6 +38,12 @@ export const ASSETS = {
   ramp: 'models/ramp.glb',
   rail: 'models/rail.glb',
   lamp: 'models/lamp.glb',
+  skater_body: 'models/skater_body.glb',
+  pedestrian_body: 'models/pedestrian_body.glb',
+  bldg_tower: 'models/bldg_tower.glb',
+  bldg_classic: 'models/bldg_classic.glb',
+  bldg_modern: 'models/bldg_modern.glb',
+  bldg_uy: 'models/bldg_uy.glb',
 };
 
 const base = import.meta.env?.BASE_URL ?? './';

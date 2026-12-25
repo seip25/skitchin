@@ -5,6 +5,7 @@ import { clamp, hash } from '../utils/math.js';
 import { NOISE_GLSL } from './shaders/noise.glsl.js';
 import { facadeMaterial } from './shaders/facade.glsl.js';
 import { palmTexture } from './ProceduralTextures.js';
+import { loadModel } from '../assets/AssetLoader.js';
 import ciudadvieja from '../data/ciudadvieja.json';
 import cerro from '../data/cerro.json';
 import laboyada from '../data/laboyada.json';
@@ -43,6 +44,12 @@ export class RealCity {
   constructor(scene, path, env) {
     this.path = path; this.env = env; this.group = new THREE.Group(); this.group.visible = false; scene.add(this.group); this.temp = []; this.shop = { value: 0.3 };
     this.blocks = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), facadeMaterial({ real: true, uniforms: { ...env.facadeUniforms, uLitGain: { value: 1.1 }, uShopP: this.shop } }), MAXB);
+    this.blocks.receiveShadow = true;
+    loadModel('bldg_uy').then((g) => {
+      if (!g) return;
+      let geo = null; g.scene.traverse((o) => { if (o.isMesh && !geo) geo = o.geometry; });
+      if (geo) this.blocks.geometry = geo;
+    });
     this.tanksOnRoof = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.62, 0.68, 1.35, 12).translate(0, 0.95, 0), new THREE.MeshStandardMaterial({ roughness: 0.6 }), MAXT);
     const pm = phoenixPalm();
     this.palmLeaves = new THREE.InstancedMesh(pm.leaves, new THREE.MeshStandardMaterial({ map: palmTexture(), alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.92, metalness: 0 }), MAXP);

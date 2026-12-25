@@ -183,16 +183,32 @@ export class Roadside {
   // ------------------------------------------------------------------ edificios
   _buildings() {
     const g = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), step = 30, n = (Math.ceil((VIEW_AHEAD + VIEW_BEHIND) / step) + 1) * 4;
-    const mesh = this._instanced(g, facadeMaterial({ uniforms: { ...this.env.facadeUniforms, uLitGain: { value: 1.25 } } }), n);
-    this._field(step, (i, slot, s) => {
+    const mesh = this.bldgCube = this._instanced(g, facadeMaterial({ uniforms: { ...this.env.facadeUniforms, uLitGain: { value: 1.25 } } }), n);
+    this.bldgSets = null; this.bldgN = n;
+    const Z = new THREE.Matrix4().makeScale(0, 0, 0);
+    this.bldgField = this._field(step, (i, slot, s) => {
       const u = this.stage.urban;
       [-1, 1].forEach((side, k) => {
         const a = hash(i, 31 + k), b = hash(i, 33 + k), c = hash(i, 35 + k), at = slot * 4 + k * 2;
         const w = 15 + a * 14, d = lerp(17 + b * 9, 27.5, u), h = lerp(7 + c * c * 34, 16 + c * c * 72, u);
         const lat = side * (lerp(36 + a * 26, 18.6, u) + w / 2), on = hash(i, 37 + k) < this.stage.density;
-        mesh.setMatrixAt(at, on ? this._matrix(s, lat, -4, 0, w, h + 4, d) : _m.makeScale(0, 0, 0));
-        mesh.setMatrixAt(at + 1, on && h > 24 ? this._matrix(s, lat, h - 0.5, 0, w * 0.62, h * 0.22, d * 0.62) : _m.makeScale(0, 0, 0));
+        const yaw = side > 0 ? Math.PI : 0;
+        const m0 = on ? this._matrix(s, lat, -4, yaw, w, h + 4, d).clone() : Z;
+        const m1 = on && h > 24 ? this._matrix(s, lat, h - 0.5, yaw, w * 0.62, h * 0.22, d * 0.62).clone() : Z;
+        mesh.setMatrixAt(at, m0);
+        mesh.setMatrixAt(at + 1, m1);
+        if (this.bldgSets) {
+          const arch = Math.floor(hash(i, 39 + k) * this.bldgSets.length);
+          this.bldgSets.forEach((set, ai) => {
+            const use = ai === arch;
+            for (const im of set) {
+              im.setMatrixAt(at, use ? m0 : Z);
+              im.setMatrixAt(at + 1, Z);
+            }
+          });
+        }
       });
+      if (this.bldgSets) for (const set of this.bldgSets) for (const im of set) im.instanceMatrix.needsUpdate = true;
     }, { meshes: [mesh] });
   }
 
@@ -360,6 +376,28 @@ export class Roadside {
       });
       if (poleGeo) { this.poles.geometry = poleGeo; if (poleMat) this.poles.material = poleMat; }
       if (lensGeo) this.lens.geometry = lensGeo;
+    });
+    Promise.all(['bldg_tower', 'bldg_classic', 'bldg_modern'].map((k) => loadModel(k))).then((gltfs) => {
+      if (gltfs.some((x) => !x)) return;
+      const litMats = [], sets = [];
+      for (const gltf of gltfs) {
+        const list = [];
+        gltf.scene.traverse((o) => {
+          if (!o.isMesh) return;
+          const m = o.material.clone();
+          if (/bldg_lit/i.test(m.name || '')) {
+            m.emissiveIntensity = 0.08 + (2.4 - 0.08) * this.lampLevel;
+            litMats.push(m);
+          }
+          const im = this._instanced(o.geometry, m, this.bldgN, { cast: true, receive: true });
+          list.push(im);
+        });
+        sets.push(list);
+      }
+      if (litMats.length) this.signs.push([litMats, 2.4, 0.08]);
+      this.bldgSets = sets;
+      this.bldgCube.visible = false;
+      this.bldgField.reset();
     });
   }
 

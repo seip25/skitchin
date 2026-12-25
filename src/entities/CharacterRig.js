@@ -175,17 +175,77 @@ const DEFAULT_PALETTE = { jacket: 0x5b2a86, pants: 0x2b3038, skin: 0xa8714f, glo
 
 function colored(geo, palette) {
   const g = new THREE.BufferGeometry(); g.setIndex(geo.index);
-  for (const [k, a] of Object.entries(geo.attributes)) if (k !== 'region') g.setAttribute(k, a); // buffers compartidos
-  const c = COLOR_KEYS.map((k) => new THREE.Color(palette[k] ?? DEFAULT_PALETTE[k])), reg = geo.attributes.region, col = new Float32Array(reg.count * 3), pos = geo.attributes.position, nor = geo.attributes.normal;
+  for (const [k, a] of Object.entries(geo.attributes)) if (k !== 'region' && k !== 'aAO') g.setAttribute(k, a); // buffers compartidos
+  const c = COLOR_KEYS.map((k) => new THREE.Color(palette[k] ?? DEFAULT_PALETTE[k])), reg = geo.attributes.region, col = new Float32Array(reg.count * 3), pos = geo.attributes.position, nor = geo.attributes.normal, aoAttr = geo.attributes.aAO;
   for (let i = 0; i < reg.count; i++) {
     const r = reg.getX(i), k = c[r], x = pos.getX(i), y = pos.getY(i);
-    let v = 1;
-    if (r < 2 || r === 6) v = 0.82 + 0.3 * fbm(x * 9 + 3, y * 9 + pos.getZ(i) * 6, 3) - 0.18 * Math.max(0, -nor.getY(i)); // tela mojada
+    let v = aoAttr ? aoAttr.getX(i) : 1;
+    if (r < 2 || r === 6) v *= 0.88 + 0.22 * fbm(x * 9 + 3, y * 9 + pos.getZ(i) * 6, 3) - 0.12 * Math.max(0, -nor.getY(i)); // tela mojada + AO Blender
     let cr = k.r * v, cg = k.g * v, cb = k.b * v;
-    if (r === 0 && ((y > 1.335 && y < 1.372 && Math.abs(x) < 0.24))) { const a = c[7]; cr = a.r; cg = a.g; cb = a.b; } // franja en el pecho/espalda
+    if (!aoAttr && r === 0 && ((y > 1.335 && y < 1.372 && Math.abs(x) < 0.24))) { const a = c[7]; cr = a.r; cg = a.g; cb = a.b; } // franja en el pecho/espalda
     col[i * 3] = cr; col[i * 3 + 1] = cg; col[i * 3 + 2] = cb;
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
+}
+
+/** Convierte un .glb de cuerpo esculpido en Blender al esqueleto de 16 huesos, conservando la AO horneada. */
+export function buildGeometryFromGLB(gltf, { includeShoes = true } = {}) {
+  gltf.scene.updateMatrixWorld(true);
+  const R = REGION, boneMap = [
+    [/^torso/i, ['hips', 'spine', 'chest', 'uaL', 'faL', 'uaR', 'faR']],
+    [/^arm_L/i, ['chest', 'uaL', 'faL', 'haL']],
+    [/^arm_R/i, ['chest', 'uaR', 'faR', 'haR']],
+    [/^hand_L/i, ['haL']],
+    [/^hand_R/i, ['haR']],
+    [/^leg_L/i, ['hips', 'thL', 'shinL']],
+    [/^leg_R/i, ['hips', 'thR', 'shinR']],
+    [/^foot_L/i, ['ftL', 'shinL']],
+    [/^foot_R/i, ['ftR', 'shinR']],
+    [/^head/i, ['chest', 'head']],
+    [/^hair/i, ['head']],
+  ];
+  const parts = [], vTmp = new THREE.Vector3(), nTmp = new THREE.Vector3(), nMat = new THREE.Matrix3();
+  gltf.scene.traverse((o) => {
+    if (!o.isMesh) return;
+    // En glTF multi-material, el mesh padre guarda el nombre (p. ej. "leg_L") y los hijos son primitivas
+    const label = [o.name, o.parent?.name].find((n) => n && boneMap.some(([re]) => re.test(n))) || o.name || '';
+    if (!includeShoes && /^foot_/i.test(label)) return;
+    const match = boneMap.find(([re]) => re.test(label));
+    const bones = match ? match[1] : ['hips', 'spine', 'chest'];
+    const matName = (o.material?.name || '').toLowerCase();
+    const region = R[matName] ?? R.jacket;
+    const src = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry;
+    const posA = src.attributes.position, norA = src.attributes.normal, colA = src.attributes.color;
+    const count = posA.count;
+    const pos = new Float32Array(count * 3), nor = new Float32Array(count * 3);
+    const si = new Uint16Array(count * 4), sw = new Float32Array(count * 4);
+    const ao = new Float32Array(count);
+    const ids = bones.map((b) => BONES.indexOf(b));
+    nMat.getNormalMatrix(o.matrixWorld);
+    for (let i = 0; i < count; i++) {
+      vTmp.fromBufferAttribute(posA, i).applyMatrix4(o.matrixWorld);
+      nTmp.fromBufferAttribute(norA, i).applyMatrix3(nMat).normalize();
+      pos[i * 3] = vTmp.x; pos[i * 3 + 1] = vTmp.y; pos[i * 3 + 2] = vTmp.z;
+      nor[i * 3] = nTmp.x; nor[i * 3 + 1] = nTmp.y; nor[i * 3 + 2] = nTmp.z;
+      ao[i] = colA ? colA.getX(i) : 1;
+      const p = [vTmp.x, vTmp.y, vTmp.z];
+      const w = bones.map((b, k) => {
+        const [a, c] = SEGS[b];
+        const d = a === c ? Math.hypot(p[0] - J[a][0], p[1] - J[a][1], p[2] - J[a][2]) : cone(p, J[a], J[c], 0, 0);
+        return [ids[k], 1 / Math.pow(Math.max(0, d) + 0.012, 5)];
+      }).sort((x, y) => y[1] - x[1]).slice(0, 4);
+      const tot = w.reduce((s, x) => s + x[1], 0) || 1;
+      w.forEach(([id, val], k) => { si[i * 4 + k] = id; sw[i * 4 + k] = val / tot; });
+    }
+    const part = finishPart(pos, nor, region, si, sw);
+    part.setAttribute('aAO', new THREE.BufferAttribute(ao, 1));
+    parts.push(part);
+  });
+  const g = mergeGeometries(parts, false);
+  const n = g.attributes.position.count, mat = new Float32Array(n * 3), reg = g.attributes.region;
+  for (let i = 0; i < n; i++) { const r = reg.getX(i); mat[i * 3] = PBR[r][0]; mat[i * 3 + 1] = PBR[r][1]; mat[i * 3 + 2] = r === R.light ? 7 : 0; }
+  g.setAttribute('aMat', new THREE.BufferAttribute(mat, 3));
   return g;
 }
 
@@ -222,6 +282,12 @@ export class CharacterRig {
     for (const s of ['L', 'R']) { limb('ua' + s, 'sh' + s, 'el' + s, back); limb('fa' + s, 'el' + s, 'wr' + s, back); limb('th' + s, 'hi' + s, 'kn' + s, fwd); limb('shin' + s, 'kn' + s, 'an' + s, fwd); }
     this.qh = new THREE.Quaternion(); this.qc = new THREE.Quaternion(); this.qm = new THREE.Quaternion();
     this.len = { ua: v1.fromArray(J.shL).distanceTo(v2.fromArray(J.elL)), fa: v1.fromArray(J.elL).distanceTo(v2.fromArray(J.wrL)), th: v1.fromArray(J.hiL).distanceTo(v2.fromArray(J.knL)), sh: v1.fromArray(J.knL).distanceTo(v2.fromArray(J.anL)) };
+  }
+
+  /** Cambia la geometría de un rig ya creado preservando su esqueleto y accesorios acoplados. */
+  setGeometry(geometry, palette) {
+    this.mesh.geometry = colored(geometry, palette);
+    this.mesh.bind(this.mesh.skeleton);
   }
 
   /** Mezcla hacia una pose objetivo. k = 1 la aplica de inmediato. */

@@ -175,6 +175,15 @@ export function facadeMaterial({ far = false, real = false, uniforms }) {
         diffuseColor.rgb = mix(wall, glassCol, win);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(0.76, 0.88, roof), 0.08, win);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = win * 0.22;')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        #ifndef FACADE_FAR
+          float fRelief = -0.35 * win + 0.08 * snoise(fuv * 1.6 + sd) * (1.0 - win) * (1.0 - roof);
+          vec3 dpx = dFdx(vViewPosition), dpy = dFdy(vViewPosition);
+          float dhx = dFdx(fRelief), dhy = dFdy(fRelief);
+          vec3 r1n = cross(dpy, normal), r2n = cross(normal, dpx);
+          float det = dot(dpx, r1n);
+          if (abs(det) > 1e-6) normal = normalize(normal - (det < 0.0 ? -1.0 : 1.0) * (dhx * r1n + dhy * r2n) * 0.35 / max(abs(det), 1e-4));
+        #endif`)
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = winEmit * uLitGain + shopEmit * uShop;')
       .replace('uniform float uLit,', `uniform float uLitGain, uShop, ${real ? 'uShopP, ' : ''}uLit,`);
     if (real) sh.fragmentShader = `#define FACADE_REAL\n${sh.fragmentShader}`;

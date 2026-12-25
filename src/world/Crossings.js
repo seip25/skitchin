@@ -3,7 +3,8 @@ import { CURB_H, LAMP_SPACING, ROAD_HALF } from '../config.js';
 import { clamp, damp, hash } from '../utils/math.js';
 import { box, cyl, merge, rbox, rod, vertexPBR } from '../utils/geometry.js';
 import { canvasTexture, makeCanvas } from './ProceduralTextures.js';
-import { buildCharacterGeometry, CharacterRig, pose } from '../entities/CharacterRig.js';
+import { buildCharacterGeometry, buildGeometryFromGLB, CharacterRig, pose } from '../entities/CharacterRig.js';
+import { loadModel } from '../assets/AssetLoader.js';
 
 const GAP = 190; // unas dos cuadras entre cruces
 export const CROSS_SLOTS = 5; // cruces activos a la vez; el shader del asfalto pinta sus cebras
@@ -91,6 +92,14 @@ export class Crossings {
       const ped = { rig, i, cr: null, s: -1e6, lat: 0, L: 0.6, W: 0.6, v: 0, dir: 1, go: 1, walk: false, wait: 0, ph: Math.random() * 6, scare: 0, off: 0, pace: 1.7, mate: i % 3 === 0 };
       if (ped.mate) { const a = new THREE.Mesh(termo, steel), b = new THREE.Mesh(mate, steel); a.castShadow = true; a.position.set(-0.245, -0.03, -0.03); a.rotation.set(-1.15, 0, 0.12); rig.b.chest.add(a); b.position.set(0, -0.05, -0.05); rig.b.haR.add(b); }
       return ped;
+    });
+    loadModel('pedestrian_body').then((gltf) => {
+      if (!gltf) return;
+      const g = buildGeometryFromGLB(gltf, { includeShoes: true });
+      for (const ped of this.peds) {
+        const i = ped.i, skin = SKINS[i % SKINS.length], look = LOOKS[i % LOOKS.length];
+        ped.rig.setGeometry(g, { ...look, skin, glove: skin, visor: i % 2 ? skin : 0x17120f, boot: 0x2a211b, accent: look.jacket, light: look.jacket });
+      }
     });
   }
 
