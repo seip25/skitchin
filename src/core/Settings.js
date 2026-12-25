@@ -1,0 +1,41 @@
+// Ajustes en vivo. Cada sistema se suscribe a las claves que le interesan.
+const PRESETS = {
+  baja: { shadows: 1024, rain: 0.5, ao: 0, reflections: 0.35, bloom: 0.9, scale: 0.7, smaa: false },
+  media: { shadows: 2048, rain: 0.75, ao: 1, reflections: 0.5, bloom: 1, scale: 0.85, smaa: true },
+  alta: { shadows: 2048, rain: 1, ao: 2, reflections: 0.65, bloom: 1, scale: 1, smaa: true },
+  ultra: { shadows: 4096, rain: 1, ao: 3, reflections: 1, bloom: 1, scale: 1.5, smaa: true },
+};
+
+export class Settings {
+  constructor() {
+    this.values = {
+      shadows: 2048, // 0 | 1024 | 2048 | 4096
+      rain: 0.85, // 0..1
+      puddles: 0.66, // 0..1
+      ao: 2, // 0 = off, 1..3
+      reflections: 0.6, // escala del render target planar, 0 = sólo IBL
+      bloom: 1.0,
+      lens: 0.7, // gotas en el lente
+      scale: 1, // píxel ratio máximo
+      adaptive: true, // resolución dinámica para sostener 60 FPS
+      smaa: true,
+      volume: 0.7,
+    };
+    this.listeners = new Map();
+  }
+  get(k) { return this.values[k]; }
+  set(k, v) {
+    if (this.values[k] === v) return;
+    this.values[k] = v;
+    this.listeners.get(k)?.forEach((f) => f(v));
+    this.listeners.get('*')?.forEach((f) => f(k, v));
+  }
+  /** Llama a f con el valor actual y en cada cambio. */
+  watch(k, f) {
+    if (!this.listeners.has(k)) this.listeners.set(k, []);
+    this.listeners.get(k).push(f);
+    if (k !== '*') f(this.values[k]);
+  }
+  preset(name) { for (const [k, v] of Object.entries(PRESETS[name])) this.set(k, v); }
+}
+export const PRESET_NAMES = Object.keys(PRESETS);
