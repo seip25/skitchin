@@ -109,7 +109,7 @@ export class TrafficSystem {
       // --- spray: abanicos de agua desde las ruedas, más densos sobre charcos
       if (rain > 0.02 && Math.abs(rel) < 75 && c.v > 7) {
         const w = waterAt(c.lat + 0.8, c.s, puddles), k = (0.35 + 1.5 * w) * smoothstep(7, 26, c.v) * rain;
-        weather.wheelSpray(c, k, dt);
+        weather.wheelSpray(c, c.hitched ? k * 0.42 : k, dt); // enganchado va justo delante: menos bruma para ver la pista
       }
     }
     this._updateLights(player);
