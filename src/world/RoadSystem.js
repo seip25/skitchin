@@ -25,7 +25,7 @@ export class RoadSystem {
 
     this.uniforms = {
       uTime: { value: 0 }, uRain: { value: 1 }, uFlash: { value: 0 },
-      uPuddleTh: { value: 0.4 }, uTile: { value: new THREE.Vector2() }, uMacro: { value: roadMacroTexture() },
+      uPuddleTh: { value: 0.4 }, uWet: { value: 1 }, uTile: { value: new THREE.Vector2() }, uMacro: { value: roadMacroTexture() },
       uPlanarTex: { value: null }, uPlanarMatrix: { value: new THREE.Matrix4() }, uPlanarOn: { value: 0 },
       uFocal: { value: new THREE.Vector2(1, 1) },
       uCars: { value: Array.from({ length: MAX_ROAD_CARS }, () => new THREE.Vector4()) },
@@ -75,11 +75,11 @@ export class RoadSystem {
     const m = new THREE.MeshStandardMaterial({ map: c.map, normalMap: c.normalMap, roughness: 0.5, metalness: 0, side: THREE.DoubleSide });
     const extra = { uGrass: { value: g.map }, uGrassN: { value: g.normalMap }, uGTile: { value: g.map.repeat } };
     m.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, extra, { uLampColor: this.uniforms.uLampColor, uUrban: this.uniforms.uUrban });
+      Object.assign(sh.uniforms, extra, { uLampColor: this.uniforms.uLampColor, uUrban: this.uniforms.uUrban, uWet: this.uniforms.uWet });
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vRoad;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = uv;');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <normalmap_pars_fragment>', `#include <normalmap_pars_fragment>
-          varying vec2 vRoad; uniform sampler2D uGrass, uGrassN; uniform vec2 uGTile; uniform float uUrban;
+          varying vec2 vRoad; uniform sampler2D uGrass, uGrassN; uniform vec2 uGTile; uniform float uUrban, uWet;
           ${G.LAMPS_GLSL}`)
         .replace('#include <map_fragment>', `
           float ax = abs(vRoad.x);
@@ -87,8 +87,8 @@ export class RoadSystem {
           vec3 con = texture2D(map, vMapUv).rgb * mix(0.62, 0.45, smoothstep(14.0, 30.0, ax));
           con *= 1.0 - 0.35 * step(ax, 10.72); // cordón más sucio
           vec3 gr = texture2D(uGrass, vRoad * uGTile).rgb * (0.7 + 1.1 * texture2D(uGrass, vRoad * uGTile * 0.13).g * 4.0);
-          diffuseColor.rgb = mix(con, gr, grass);`)
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.24 + 0.5 * texture2D(map, vMapUv * 0.31).g, 0.72, grass);')
+          diffuseColor.rgb = mix(con * mix(1.5, 1.0, uWet), gr * mix(1.7, 1.0, uWet), grass); // seco: más claro`)
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(0.8, 0.24, uWet) + 0.5 * texture2D(map, vMapUv * 0.31).g * uWet, mix(0.95, 0.72, uWet), grass);')
         .replace('#include <normal_fragment_maps>', `
           vec3 mapN = mix(texture2D(normalMap, vNormalMapUv).xyz, texture2D(uGrassN, vRoad * uGTile).xyz, grass) * 2.0 - 1.0;
           normal = normalize(tbn * mapN);`)

@@ -1,6 +1,6 @@
 # Skitch Storm
 
-Carrera de patinaje urbano a alta velocidad bajo la tormenta, en el espíritu del *Skitchin'* de Genesis: te enganchas a los autos, robas su velocidad, sueltas y sales impulsado. Hecho con Three.js y Vite. Todo (autos, personajes, ciudad, texturas, cielo, sonido) se genera por código: no hay archivos externos que descargar.
+Carrera de patinaje urbano a alta velocidad, de día o de noche, con sol o bajo la tormenta, en el espíritu del *Skitchin'* de Genesis: te enganchas a los autos, robas su velocidad, sueltas y sales impulsado. Hecho con Three.js y Vite. Todo (autos, personajes, ciudad, texturas, cielo, sonido) se genera por código: no hay archivos externos que descargar.
 
 ## Arrancar
 
@@ -26,7 +26,24 @@ Requiere Node 20.19 o superior y un navegador con WebGL2 y aceleración por hard
 | En el aire | `A/D` giro, `W/S` mortal (hay que volver a pulsar), `E` estrella, `F` agarre |
 | `H` `V` `M` `P` | ajustes, cámara, sonido, pausa |
 
-También funciona con gamepad y con botones táctiles en el móvil (ahí el impulso es automático).
+También funciona con gamepad.
+
+### En el celular
+
+El impulso es automático; se juega con dos pulgares, en vertical o apaisado.
+
+- **Izquierda, palanca:** arrastra para girar. Hacia abajo frena; hacia abajo y al costado, derrapa.
+- **Derecha, botón grande:** cambia solo entre `SALTAR`, `ENGANCHAR` (mantén apretado), `SOLTAR` y `TRUCO`.
+- `GOLPE` y `TURBO` aparecen únicamente cuando sirven.
+
+## Hora y clima
+
+Se eligen en el menú o en plena carrera con `H`:
+
+- **Hora:** amanecer, día, atardecer o noche. En `AUTO` sale del reloj de tu dispositivo.
+- **Clima:** despejado, nublado, lluvia o tormenta. En `AUTO` se sortea antes de cada carrera; no consulta el pronóstico real.
+
+Cambian el cielo, el sol o la luna, la niebla, el alumbrado, las ventanas y el agarre: en seco se dobla mejor y no hay spray ni charcos. Las recetas están en `src/world/Atmosphere.js`.
 
 Cuanto más tiempo sigas enganchado, mayor será el impulso, pero el agarre se gasta y el conductor se pone nervioso. Si se vacía, te caes.
 
@@ -43,12 +60,13 @@ src/
     RoadSystem.js             tramos reciclados y material del asfalto mojado
     Roadside.js               farolas, árboles, edificios, carteles, rampas, objetos
     Environment.js            cielo, PMREM, montañas, skyline, rayos, sol y sombras
+    Atmosphere.js             hora x clima: una receta que leen todos los sistemas
     WeatherSystem.js          lluvia, salpicaduras y spray
     ProceduralTextures.js     albedo, normal, rugosidad y AO generados
     shaders/                  GLSL de ruido, carretera y fachadas
   entities/                   jugador, rivales, tráfico, vehículos, esqueleto y poses
   rendering/                  reflejo planar y cadena de postprocesado
-  ui/                         HUD con retrovisor en vivo y panel de ajustes
+  ui/                         HUD con retrovisor en vivo, controles táctiles y panel de ajustes
 ```
 
 ## Usar tus propios modelos
@@ -73,9 +91,9 @@ export const ASSETS = {
 
 ## Ajustes
 
-`H` abre el panel: sombras, oclusión ambiental, reflejos, lluvia, charcos, bloom, gotas en el lente, resolución, SMAA y volumen, todo en tiempo real. Con *Resolución dinámica* activa, el juego baja la resolución interna si no llega a 60 FPS y la recupera cuando sobra margen.
+`H` abre el panel: hora, clima, sombras, oclusión ambiental, reflejos, lluvia, charcos, bloom, gotas en el lente, resolución, SMAA y volumen, todo en tiempo real. Con *Resolución dinámica* activa, el juego baja la resolución interna si no llega a 60 FPS y la recupera cuando sobra margen.
 
-Parámetros de URL: `?q=baja|media|alta|ultra` (calidad inicial), `?stage=0|1|2` (ciudad), `?manual` (sin bucle, para depurar con `__game.step(dt)` y `__game.render(dt)`).
+Parámetros de URL: `?q=baja|media|alta|ultra` (calidad inicial), `?stage=0|1|2` (ciudad), `?hora=amanecer|dia|atardecer|noche`, `?clima=despejado|nublado|lluvia|tormenta`, `?manual` (sin bucle, para depurar con `__game.step(dt)` y `__game.render(dt)`).
 
 ## Notas técnicas
 

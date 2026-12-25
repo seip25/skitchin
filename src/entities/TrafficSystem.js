@@ -20,6 +20,9 @@ export class TrafficSystem {
     this.onHonk = null;
   }
 
+  /** De día los faros quedan en luz de posición y casi no tiñen el asfalto. */
+  setLook(look) { this.headLevel = 0.22 + 0.78 * look.lamps; this.glow = 0.25 + 0.75 * look.lamps; this.headHalo.material.uniforms.uGain.value = 1.5 * look.lamps; this.tailHalo.material.uniforms.uGain.value = 1.1 * (0.3 + 0.7 * look.lamps); }
+
   _halos() {
     const mk = (color, gain, layer) => {
       const mat = new THREE.ShaderMaterial({
@@ -72,7 +75,7 @@ export class TrafficSystem {
 
   update(dt, player, weather, settings) {
     this.playerV = player.v;
-    const puddles = settings.get('puddles'), rain = settings.get('rain');
+    const puddles = settings.level('puddles'), rain = settings.level('rain');
     for (const c of this.cars) {
       const rel = c.s - player.s;
       if (!c.hitched && (rel < -115 || rel > 540)) this._spawn(c, player.s);
@@ -104,7 +107,7 @@ export class TrafficSystem {
       const near = Math.abs(rel) < 420; g.visible = near;
       if (near) c.veh.roll(c.v * dt);
       const blinkOn = c.blink > 0 && Math.sin(c.blink * 14) > 0 ? 0.5 : 0;
-      c.tail = 0.42 + c.brake * 1.25 + blinkOn; c.veh.tail = c.tail; c.veh.head = 1;
+      c.tail = 0.42 + c.brake * 1.25 + blinkOn; c.veh.tail = c.tail; c.veh.head = this.headLevel;
 
       // --- spray: abanicos de agua desde las ruedas, más densos sobre charcos
       if (rain > 0.02 && Math.abs(rel) < 75 && c.v > 7) {
@@ -120,7 +123,7 @@ export class TrafficSystem {
     near.sort((a, b) => Math.abs(a.s - player.s - 12) - Math.abs(b.s - player.s - 12));
     for (let i = 0; i < MAX_ROAD_CARS; i++) {
       const c = near[i]; if (!c) { this.u.uCars.value[i].set(0, 0, 0, 0); continue; }
-      this.u.uCars.value[i].set(c.lat, c.s, c.W / 2, c.L / 2); this.u.uCarFx.value[i].set(c.dir, c.tail * 2.6, 4.2, 0);
+      this.u.uCars.value[i].set(c.lat, c.s, c.W / 2, c.L / 2); this.u.uCarFx.value[i].set(c.dir, c.tail * 2.6 * this.glow, 4.2 * this.headLevel * this.glow, 0);
     }
     let n = 0;
     for (const c of near) {

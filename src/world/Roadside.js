@@ -33,7 +33,7 @@ export class Roadside {
     this.scene = scene; this.path = path; this.env = env; this.roadUniforms = roadUniforms;
     this.group = new THREE.Group(); scene.add(this.group);
     this.fields = []; this.ramps = []; this.pickups = [];
-    this.time = { value: 0 };
+    this.time = { value: 0 }; this.lampLevel = 1; this.signs = []; // [materiales, brillo de noche, brillo de día]
     this.lampColor = new THREE.Color(1.0, 0.74, 0.44);
     this._lamps(); this._posts(); this._vegetation(); this._buildings(); this._signs(); this._billboards(); this._overpass(); this._ramps(); this._pickups(); this._finish();
   }
@@ -48,6 +48,7 @@ export class Roadside {
     _q.setFromEuler(_e.set(0, -this.path.heading(s) + yaw, tilt, 'YXZ'));
     return _m.compose(_p, _q, _s.set(sx, sy, sz));
   }
+  _sign(mat, on, off) { this.signs.push([[mat], on, off]); return mat; }
   _field(...a) { const f = new SlotField(...a); this.fields.push(f); return f; }
 
   // ------------------------------------------------------------------ farolas
@@ -70,7 +71,7 @@ export class Roadside {
     const cone = new THREE.CylinderGeometry(0.35, 5.2, LAMP_H, 28, 1, true).translate(0, LAMP_H / 2 + 0.1, 0);
     this.coneMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-      uniforms: { uColor: { value: this.lampColor }, uGain: { value: 0.16 }, uTime: this.time },
+      uniforms: { uColor: { value: this.lampColor }, uGain: (this.coneGain = { value: 0.16 }), uTime: this.time },
       vertexShader: `varying vec3 vN, vV; varying float vY, vD; varying vec2 vP; void main(){ vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0); vec4 mv = viewMatrix * w; vN = normalize(mat3(viewMatrix) * mat3(instanceMatrix) * normal); vV = -mv.xyz; vD = -mv.z; vY = position.y / ${LAMP_H.toFixed(1)}; vP = w.xz; gl_Position = projectionMatrix * mv; }`,
       fragmentShader: `varying vec3 vN, vV; varying float vY, vD; varying vec2 vP; uniform vec3 uColor; uniform float uGain, uTime;
         void main(){ float e = abs(dot(normalize(vN), normalize(vV))); float a = pow(e, 2.6) * pow(clamp(vY, 0.0, 1.0), 1.5) * uGain;
@@ -100,7 +101,7 @@ export class Roadside {
       const l = this.spots[((k % 4) + 4) % 4], s = k * LAMP_SPACING, side = ((k % 2) + 2) % 2 === 0 ? 1 : -1;
       this.path.toWorld(s, side * LAMP_LAT, LAMP_H, l.position); this.path.toWorld(s, side * (LAMP_LAT - 2), 0, l.target.position);
       l.target.updateMatrixWorld();
-      l.intensity = 270 * (1 - smoothstep(LAMP_SPACING * 1.25, LAMP_SPACING * 2, Math.abs(s - ps)));
+      l.intensity = 270 * this.lampLevel * (1 - smoothstep(LAMP_SPACING * 1.25, LAMP_SPACING * 2, Math.abs(s - ps)));
     }
   }
 
@@ -181,7 +182,7 @@ export class Roadside {
     const frame = merge(parts), mat = vertexPBR();
     this.gantries = Array.from({ length: 2 }, () => {
       const g = new THREE.Group(), f = new THREE.Mesh(frame, mat);
-      const sign = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 3.6), new THREE.MeshStandardMaterial({ roughness: 0.32, metalness: 0.1, emissive: 0xffffff, emissiveIntensity: 0.42 }));
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 3.6), this._sign(new THREE.MeshStandardMaterial({ roughness: 0.32, metalness: 0.1, emissive: 0xffffff, emissiveIntensity: 0.42 }), 0.42, 0));
       const back = new THREE.Mesh(new THREE.BoxGeometry(9.6, 3.6, 0.08), new THREE.MeshStandardMaterial({ color: 0x5a6267, metalness: 0.8, roughness: 0.5 }));
       sign.position.set(5.8, 8.3, 0.52); back.position.set(5.8, 8.3, 0.47);
       f.castShadow = back.castShadow = true;
@@ -200,7 +201,7 @@ export class Roadside {
     const tex = billboardTextures(), metal = { color: 0x4d5559, rough: 0.5, metal: 0.7 };
     const frame = merge([cyl(0.2, 0.24, 6, 12, { ...metal, pos: [-2.4, 3, -0.3] }), cyl(0.2, 0.24, 6, 12, { ...metal, pos: [2.4, 3, -0.3] }), box(9.3, 4.8, 0.3, { ...metal, pos: [0, 6.8, -0.2] }), box(9.6, 0.08, 1, { ...metal, pos: [0, 4.3, 0.2] }),
       ...[-3, 0, 3].map((x) => box(0.7, 0.08, 0.16, { color: 0xfff0d8, glow: 6, pos: [x, 4.32, 0.75] }))]), mat = vertexPBR();
-    const boards = Array.from({ length: 5 }, () => { const g = new THREE.Group(), f = new THREE.Mesh(frame, mat), p = new THREE.Mesh(new THREE.PlaneGeometry(9, 4.5), new THREE.MeshStandardMaterial({ roughness: 0.25, emissive: 0xffffff, emissiveIntensity: 0.95 })); p.position.set(0, 6.8, 0); g.add(f, p); g.panel = p; this.group.add(g); return g; });
+    const boards = Array.from({ length: 5 }, () => { const g = new THREE.Group(), f = new THREE.Mesh(frame, mat), p = new THREE.Mesh(new THREE.PlaneGeometry(9, 4.5), this._sign(new THREE.MeshStandardMaterial({ roughness: 0.25, emissive: 0xffffff, emissiveIntensity: 0.95 }), 0.95, 0.1)); p.position.set(0, 6.8, 0); g.add(f, p); g.panel = p; this.group.add(g); return g; });
     this._field(165, (i, slot, s) => {
       const g = boards[slot % 5], side = hash(i, 41) < 0.65 ? 1 : -1;
       this._place(g, s, side * (21.5 + hash(i, 42) * 3), 0, -side * 0.22);
@@ -283,7 +284,7 @@ export class Roadside {
     x.fillStyle = '#d8121f'; x.fillRect(330, 0, 364, 128); x.fillStyle = '#fff'; x.font = '900 104px Arial Black, Arial'; x.textAlign = 'center'; x.fillText('META', 512, 102);
     const t = canvasTexture(c, { srgb: true, repeat: false }), P = 11.6, m = { color: 0x20242a, rough: 0.4, metal: 0.8 };
     const frame = new THREE.Mesh(merge([rbox(0.8, 9, 0.8, 0.1, { ...m, pos: [-P, 4.5, 0] }), rbox(0.8, 9, 0.8, 0.1, { ...m, pos: [P, 4.5, 0] }), ...[-1, 1].map((s) => box(0.1, 8, 0.1, { color: 0xff2030, glow: 9, pos: [s * (P - 0.42), 4.4, 0.42] }))]), vertexPBR());
-    const ban = new THREE.Mesh(new THREE.BoxGeometry(P * 2, 2.6, 0.5), new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 1.1, roughness: 0.4 })); ban.position.y = 8;
+    const ban = new THREE.Mesh(new THREE.BoxGeometry(P * 2, 2.6, 0.5), this._sign(new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 1.1, roughness: 0.4 }), 1.1, 0.25)); ban.position.y = 8;
     this.finish = new THREE.Group(); this.finish.add(frame, ban); this.group.add(this.finish);
   }
 
@@ -295,7 +296,13 @@ export class Roadside {
     this.signTex = stage.exits.map((e) => highwaySign(stage.name, e));
     for (const f of this.fields) f.reset();
     this._place(this.finish, stage.length, 0, 0);
-    this.roadUniforms.uLampColor.value.copy(this.lampColor).multiplyScalar(6.2);
+  }
+
+  /** Alumbrado y carteles según la hora. Apagadas, las luminarias quedan como vidrio gris. */
+  setLook(look) {
+    const L = this.lampLevel = look.lamps; this.roadUniforms.uLampColor.value.copy(this.lampColor).multiplyScalar(6.2 * L);
+    this.lensMat.color.copy(this.lampColor).multiplyScalar(20 * L).addScalar(0.35 * (1 - L)); this.halos.material.uniforms.uGain.value = 0.95 * L; this.coneGain.value = 0.16 * L * (0.3 + 0.7 * look.cover);
+    for (const [mats, on, off] of this.signs) for (const m of mats) m.emissiveIntensity = off + (on - off) * L;
   }
 
   update(s, time) {

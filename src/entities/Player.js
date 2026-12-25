@@ -60,7 +60,7 @@ export class Player {
     if (this.mode !== 'skitch') this.stamina = Math.min(100, this.stamina + dt * (this.mode === 'air' ? 4 : 9));
     this.lat = clamp(this.lat, -PLAYER_LIMIT, PLAYER_LIMIT);
     if (Math.abs(this.lat) === PLAYER_LIMIT && this.mode !== 'skitch') { if (Math.abs(this.vl) > 3) { this.v *= 0.86; this.shake = Math.max(this.shake, 0.5); this.on.scrape?.(this); } this.vl *= -0.35; }
-    this.water = this.y < 0.05 && Math.abs(this.lat) < ROAD_HALF ? waterAt(this.lat, this.s, settings.get('puddles')) : 0;
+    this.water = this.y < 0.05 && Math.abs(this.lat) < ROAD_HALF ? waterAt(this.lat, this.s, settings.level('puddles')) : 0;
 
     this._visual(dt, input);
   }

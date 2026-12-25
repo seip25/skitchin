@@ -7,22 +7,22 @@ import { facadeMaterial } from './shaders/facade.glsl.js';
 
 const dirFrom = (az, el) => new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
 
-/** Cielo de tormenta, IBL (PMREM), montañas, skyline, niebla y luz principal con sombras. */
+/** Cielo (de despejado a tormenta), IBL (PMREM), montañas, skyline, niebla y luz principal con sombras. */
 export class Environment {
   constructor(scene, renderer) {
     this.scene = scene; this.renderer = renderer;
     this.pmrem = new THREE.PMREMGenerator(renderer);
     this.flash = 0; this.nextBolt = 6; this.onThunder = null;
 
-    // --- Cielo: la tormenta se hornea una vez por ciudad en un cubemap HDR y luego deriva girando.
+    // --- Cielo: las nubes se hornean al cambiar de hora o clima en un cubemap HDR (alfa = cielo abierto) y luego derivan girando.
     this.skyTarget = new THREE.WebGLCubeRenderTarget(768, { type: THREE.HalfFloatType, generateMipmaps: false });
-    this.bakeUniforms = { uZenith: { value: new THREE.Color() }, uMid: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() }, uCloud: { value: new THREE.Color() }, uSun: { value: new THREE.Vector3() } };
+    this.bakeUniforms = { uZenith: { value: new THREE.Color() }, uMid: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() }, uCloud: { value: new THREE.Color() }, uSun: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Color() }, uCover: { value: 1 } };
     this.bakeScene = new THREE.Scene();
     this.bakeScene.add(new THREE.Mesh(new THREE.BoxGeometry(10, 10, 10), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, uniforms: this.bakeUniforms,
       vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: /* glsl */ `
-        varying vec3 vD; uniform vec3 uZenith, uMid, uHorizon, uGlow, uCloud, uSun;
+        varying vec3 vD; uniform vec3 uZenith, uMid, uHorizon, uGlow, uCloud, uSun, uSunCol; uniform float uCover;
         ${NOISE_GLSL}
         float clouds(vec2 p){
           vec2 w = vec2(fbm(p * 0.6 + 3.1, 4), fbm(p * 0.6 - 8.4, 4));   // domain warping
@@ -35,32 +35,47 @@ export class Environment {
           col = mix(col, uZenith, smoothstep(0.15, 0.8, h));
           vec2 p = d.xz / (h + 0.13) * 0.62;
           float c = clouds(p), l = clouds(p + uSun.xz * 0.16);
-          float dens = smoothstep(-0.35, 0.55, c);
+          float open = 1.0 - uCover, dens = smoothstep(-0.35 + open * 0.62, 0.55 + open * 0.55, c);
           float rim = clamp(0.5 + (c - l) * 1.5, 0.0, 1.2);                 // luz por gradiente de densidad
           vec3 dark = mix(uCloud, uMid * 0.55, 0.35), lightc = mix(uMid, uHorizon, 0.55) * 1.12;
           vec3 cl = mix(lightc, dark, dens * 0.85) * (0.62 + 0.6 * rim);
-          float cover = smoothstep(0.0, 0.16, h) * 0.95;
+          // Con cielo abierto son cúmulos sueltos, blancos del lado del sol; cubierto, un techo continuo.
+          vec3 cumulus = mix(uCloud, uHorizon * 0.55 + uSunCol * 0.62, clamp(rim * 1.05 - dens * 0.3, 0.0, 1.0));
+          cl = mix(cl, cumulus, open);
+          float cover = smoothstep(0.0, 0.16, h) * 0.95 * mix(dens, 1.0, smoothstep(0.35, 0.9, uCover));
           col = mix(col, cl, cover);
           // Resplandor de la ciudad bajo las nubes, concentrado hacia el frente (-Z).
           float ahead = pow(max(dot(normalize(vec3(d.x, 0.0, d.z)), vec3(0.0, 0.0, -1.0)), 0.0), 3.0);
           col += uGlow * (0.05 + 0.26 * ahead) * exp(-h * 9.0) * (0.7 + 0.5 * dens);
           float sun = max(dot(d, uSun), 0.0);
-          col += uHorizon * (pow(sun, 6.0) * 0.3 + pow(sun, 60.0) * 0.5) * (1.0 - dens * 0.7);
+          col += mix(uHorizon, uSunCol, open) * (pow(sun, 6.0) * 0.3 + pow(sun, 60.0) * 0.5) * (1.0 - dens * 0.7);
           col = mix(col, uHorizon * 0.35, (1.0 - smoothstep(-0.12, 0.0, d.y)));
-          gl_FragColor = vec4(col, 1.0);
+          gl_FragColor = vec4(col, 1.0 - cover * mix(smoothstep(0.0, 0.5, dens), 1.0, uCover));
         }` })));
     this.cubeCam = new THREE.CubeCamera(0.1, 100, this.skyTarget);
 
-    this.skyUniforms = { uSky: { value: this.skyTarget.texture }, uRot: { value: 0 }, uFlash: { value: 0 }, uBolt: { value: new THREE.Vector3(0, 0.4, -1) } };
+    this.skyUniforms = { uSky: { value: this.skyTarget.texture }, uRot: { value: 0 }, uFlash: { value: 0 }, uBolt: { value: new THREE.Vector3(0, 0.4, -1) }, uSunDir: this.bakeUniforms.uSun, uDisc: { value: new THREE.Color() }, uMoon: { value: 0 }, uStars: { value: 0 }, uTime: { value: 0 } };
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(2600, 32, 20), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false, uniforms: this.skyUniforms,
       vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: /* glsl */ `
-        varying vec3 vD; uniform samplerCube uSky; uniform float uRot, uFlash; uniform vec3 uBolt;
+        varying vec3 vD; uniform samplerCube uSky; uniform float uRot, uFlash, uMoon, uStars, uTime; uniform vec3 uBolt, uSunDir, uDisc;
+        float h13(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+        // Una estrella por celda de una grilla 3D sobre la esfera; titila y se apaga cerca del horizonte.
+        float stars(vec3 d){ vec3 q = d * 150.0, id = floor(q), g = fract(q) - 0.5; float r = h13(id); if (r < 0.985) return 0.0;
+          vec3 o = vec3(h13(id + 7.0), h13(id + 13.0), h13(id + 19.0)) - 0.5; float w = 0.55 + 0.45 * sin(uTime * (1.5 + r * 900.0 - 885.0) + r * 5000.0);
+          return (1.0 - smoothstep(0.04, 0.2, length(g - o * 0.5))) * (0.35 + 1.4 * h13(id + 3.0)) * w * smoothstep(0.03, 0.3, d.y); }
         void main(){
           vec3 d = normalize(vD); float c = cos(uRot), s = sin(uRot);
           vec3 r = vec3(c * d.x + s * d.z, d.y, -s * d.x + c * d.z);
-          vec3 col = textureCube(uSky, vec3(-r.x, r.yz)).rgb;
+          vec4 sky = textureCube(uSky, vec3(-r.x, r.yz)); vec3 col = sky.rgb;
+          float open = clamp(sky.a, 0.0, 1.0), sd = dot(d, uSunDir);
+          if (uStars > 0.0) col += vec3(0.85, 0.92, 1.0) * stars(r) * uStars * open;
+          // Sol: disco chico y muy intenso (lo termina el bloom). Luna: disco mayor, con mares.
+          float sunDisc = smoothstep(0.99972, 0.99984, sd) * 14.0 + pow(max(sd, 0.0), 900.0) * 1.4 + pow(max(sd, 0.0), 40.0) * 0.16;
+          vec3 mp = (d - uSunDir) * 90.0; float mare = 0.72 + 0.28 * sin(mp.x * 2.1 + sin(mp.y * 2.7) * 1.4) * sin(mp.y * 1.9 + mp.z * 1.3);
+          float moonDisc = smoothstep(0.99972, 0.99977, sd) * mare * 2.2 + pow(max(sd, 0.0), 700.0) * 0.22 + pow(max(sd, 0.0), 40.0) * 0.05;
+          col += uDisc * mix(sunDisc, moonDisc, uMoon) * (0.12 + 0.88 * open);
           float near = pow(max(dot(d, normalize(uBolt)), 0.0), 5.0);
           col += (vec3(0.62, 0.72, 1.0) * near * 2.4 + 0.14) * uFlash * (0.35 + col * 2.2);
           gl_FragColor = vec4(col, 1.0);
@@ -72,9 +87,10 @@ export class Environment {
     this.backdrop = new THREE.Group(); // sigue a la cámara: montañas y skyline sin paralaje
     this.backdrop.add(this.sky);
     scene.add(this.backdrop);
+    this.hazeAmt = { value: 1 };
     this._mountains(); this._skyline(); this._bolt();
 
-    // --- Luz principal difusa de tormenta. El frustum de sombra viaja con el jugador.
+    // --- Luz principal: sol, luna o cielo cubierto. El frustum de sombra viaja con el jugador.
     this.sun = new THREE.DirectionalLight(0xffffff, 1);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -101,12 +117,12 @@ export class Environment {
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(idx);
-    this.mtnUniforms = { uH: { value: 500 }, uSnow: { value: 1 }, uRock: { value: new THREE.Color() }, uHaze: { value: new THREE.Color() }, uSun: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Color() }, uFlash: this.skyUniforms.uFlash };
+    this.mtnUniforms = { uH: { value: 500 }, uSnow: { value: 1 }, uRock: { value: new THREE.Color() }, uHaze: { value: new THREE.Color() }, uSun: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Color() }, uFlash: this.skyUniforms.uFlash, uHazeAmt: this.hazeAmt };
     this.mountains = new THREE.Mesh(g, new THREE.ShaderMaterial({
       side: THREE.DoubleSide, uniforms: this.mtnUniforms,
       vertexShader: 'uniform float uH; varying vec3 vP; void main(){ vP = vec3(position.x, position.y * uH, position.z); gl_Position = projectionMatrix * modelViewMatrix * vec4(vP, 1.0); }',
       fragmentShader: /* glsl */ `
-        varying vec3 vP; uniform vec3 uRock, uHaze, uSun, uSunCol; uniform float uSnow, uH, uFlash;
+        varying vec3 vP; uniform vec3 uRock, uHaze, uSun, uSunCol; uniform float uSnow, uH, uFlash, uHazeAmt;
         ${NOISE_GLSL}
         void main(){
           vec3 n = normalize(cross(dFdx(vP), dFdy(vP))); if (n.y < 0.0) n = -n;
@@ -119,7 +135,7 @@ export class Environment {
           vec3 col = alb * (uSunCol * max(dot(n, uSun), 0.0) * 0.5 + uHaze * (0.55 + 0.45 * n.y));
           // Bancos de niebla enganchados en los valles.
           float mist = 0.38 + 0.62 * exp(-max(vP.y, 0.0) / (uH * 0.2)) + 0.22 * fbm(q * 0.35 + 2.0, 4);
-          col = mix(col, uHaze * (1.0 + uFlash), clamp(mist, 0.0, 1.0));
+          col = mix(col, uHaze * (1.0 + uFlash), clamp(mist * uHazeAmt, 0.0, 1.0));
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -129,7 +145,7 @@ export class Environment {
   }
 
   _skyline() {
-    this.facadeUniforms = { uLit: { value: 0.5 }, uLitGain: { value: 1 }, uHaze: { value: new THREE.Color() }, uFlash: this.skyUniforms.uFlash };
+    this.facadeUniforms = { uLit: { value: 0.5 }, uLitGain: { value: 1 }, uHaze: { value: new THREE.Color() }, uWall: { value: 1 }, uShop: { value: 1 }, uHazeAmt: this.hazeAmt, uFlash: this.skyUniforms.uFlash };
     const box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
     this.skyline = new THREE.InstancedMesh(box, facadeMaterial({ far: true, uniforms: this.facadeUniforms }), 420);
     this.skyline.frustumCulled = false;
@@ -182,31 +198,33 @@ export class Environment {
   }
 
   setStage(stage) {
-    const s = stage.sky, b = this.bakeUniforms;
-    b.uZenith.value.set(s.zenith); b.uMid.value.set(s.mid); b.uHorizon.value.set(s.horizon); b.uGlow.value.set(s.glow); b.uCloud.value.set(s.cloud);
-    this.sunDir.copy(dirFrom(stage.sun.az, stage.sun.el)); b.uSun.value.copy(this.sunDir);
-    this.scene.fog.color.set(stage.fog); this.baseFog = stage.fogDensity; this.scene.fog.density = stage.fogDensity;
-    this.sun.color.set(stage.sun.color); this.sunBase = stage.sun.intensity;
-    this.fogBase = new THREE.Color(stage.fog);
-    const haze = new THREE.Color(stage.fog).lerp(new THREE.Color(s.horizon), 0.35);
-    this.facadeUniforms.uHaze.value.copy(haze); this.mtnUniforms.uHaze.value.copy(haze);
-    this.facadeUniforms.uLit.value = lerp(0.42, 0.62, stage.urban);
     this.mountains.visible = !!stage.mountains;
-    if (stage.mountains) {
-      this.mtnUniforms.uH.value = stage.mountains.h; this.mtnUniforms.uSnow.value = stage.mountains.snow; this.mtnUniforms.uRock.value.set(stage.mountains.rock);
-      this.mtnUniforms.uSun.value.copy(this.sunDir); this.mtnUniforms.uSunCol.value.copy(this.sun.color).multiplyScalar(stage.sun.intensity * 0.5);
-    }
+    if (stage.mountains) { this.mtnUniforms.uH.value = stage.mountains.h; this.mtnUniforms.uSnow.value = stage.mountains.snow; this.mtnUniforms.uRock.value.set(stage.mountains.rock); }
     this._placeSkyline(stage);
-    this._bakeIBL(stage);
   }
 
-  _bakeIBL(stage) {
+  /** Aplica la receta de Atmosphere.js: se puede llamar en plena carrera. */
+  setLook(look) {
+    this.look = look; const b = this.bakeUniforms, k = this.skyUniforms, f = this.facadeUniforms, m = this.mtnUniforms;
+    b.uZenith.value.copy(look.zenith); b.uMid.value.copy(look.mid); b.uHorizon.value.copy(look.horizon); b.uGlow.value.copy(look.glow).multiplyScalar(0.3 + 0.7 * look.lamps); b.uCloud.value.copy(look.cloud); b.uCover.value = look.cover;
+    this.sunDir.copy(dirFrom(look.az, look.el)); b.uSun.value.copy(this.sunDir); b.uSunCol.value.copy(look.sun).multiplyScalar(Math.min(1.5, look.power * 0.34));
+    k.uDisc.value.copy(look.sun).multiplyScalar(look.disc); k.uMoon.value = look.moon; k.uStars.value = look.stars;
+    this.fogBase = look.fog.clone(); this.scene.fog.color.copy(look.fog); this.scene.fog.density = look.fogDensity;
+    this.sun.color.copy(look.sun); this.sunBase = look.power; this.hazeAmt.value = look.haze;
+    const haze = look.fog.clone().lerp(look.horizon, 0.35); f.uHaze.value.copy(haze); m.uHaze.value.copy(haze);
+    f.uLit.value = look.lit; f.uLitGain.value = lerp(0.3, 1, look.lamps); f.uShop.value = lerp(0.12, 1, look.lamps); f.uWall.value = look.wall;
+    m.uSun.value.copy(this.sunDir); m.uSunCol.value.copy(look.sun).multiplyScalar(look.power * 0.5);
+    this.renderer.toneMappingExposure = look.exposure; this.nextBolt = 3 + Math.random() * 6; this.boltT = 9;
+    this._bakeIBL(look);
+  }
+
+  _bakeIBL(look) {
     const r = this.renderer, tm = r.toneMapping; r.toneMapping = THREE.NoToneMapping;
     this.cubeCam.update(r, this.bakeScene);
     const old = this.envRT;
     this.envRT = this.pmrem.fromCubemap(this.skyTarget.texture);
     this.scene.environment = this.envRT.texture;
-    this.scene.environmentIntensity = stage.env;
+    this.scene.environmentIntensity = look.env;
     old?.dispose();
     r.toneMapping = tm;
     // Si hay un .hdr propio en assets/AssetLoader.js, reemplaza al cielo procedural como fuente de IBL.
@@ -215,10 +233,11 @@ export class Environment {
 
   update(dt, time, focus, camPos, progress) {
     this.backdrop.position.set(camPos.x, 0, camPos.z);
-    this.skyUniforms.uRot.value = time * 0.0035;
+    this.skyUniforms.uRot.value = this.look.cover > 0.8 ? time * 0.0035 : 0; // con sol a la vista las nubes quedan fijas: su luz está horneada
+    this.skyUniforms.uTime.value = time % 900;
     this.city.scale.setScalar(lerp(0.85, 1.5, progress)); // la ciudad crece a medida que te acercas a la meta
 
-    this.nextBolt -= dt;
+    if (this.look.thunder) this.nextBolt -= dt;
     if (this.nextBolt <= 0) { this._strike(); this.nextBolt = 7 + Math.random() * 16; }
     this.boltT = (this.boltT ?? 9) + dt;
     const t = this.boltT; // doble destello
@@ -227,7 +246,7 @@ export class Environment {
     this.skyUniforms.uFlash.value = this.flash;
     this.sun.intensity = this.sunBase * (1 + this.flash * 2.6);
     this.scene.fog.color.copy(this.fogBase).multiplyScalar(1 + this.flash * 0.7);
-    this.beacons.material.opacity = 0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(time * 2.4), 3);
+    this.beacons.material.opacity = (0.25 + 0.75 * this.look.lamps) * (0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(time * 2.4), 3));
 
     // Ajustar el centro del frustum a la grilla de texels evita que las sombras "naden".
     const texel = 60 / this.sun.shadow.mapSize.x, d = this.sunDir;

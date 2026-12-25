@@ -31,17 +31,22 @@
   <div id="big" aria-live="assertive"></div>
 
   <div id="touch" hidden>
-    <div class="pad"><button data-k="left" aria-label="Izquierda">◀</button><button data-k="right" aria-label="Derecha">▶</button></div>
-    <div class="pad r"><button data-k="turbo">TURBO</button><button data-k="punch">GOLPE</button><button data-k="drift">DERRAPE</button><button data-k="brake">FRENO</button><button data-k="jump">SALTO</button><button data-k="hitch" class="main">ENGANCHE</button></div>
+    <div id="steer" aria-label="Palanca: arrastra para girar, hacia abajo para frenar"><div id="stick"><i id="knob"></i><span>ARRASTRA PARA GIRAR</span></div></div>
+    <button id="tturbo" class="small off">TURBO</button><button id="tpunch" class="small off">GOLPE</button><button id="tmain">SALTAR</button>
+    <button id="tpause" aria-label="Pausa">❚❚</button>
   </div>
 
   <main id="menu">
     <h1>SKITCH<br /><em>STORM</em></h1>
-    <p class="sub">Engánchate a los autos, corre con la tormenta y llega primero.</p>
+    <p class="sub">Engánchate a los autos, suelta a tiempo y llega primero.</p>
     <div id="result" hidden></div>
-    <div class="pick" id="rides" role="radiogroup" aria-label="Vehículo"></div>
+    <div class="opts">
+      <span>Vehículo</span><div class="pick" id="rides" role="radiogroup" aria-label="Vehículo"></div>
+      <span>Ciudad</span><div class="pick" id="cities" role="radiogroup" aria-label="Ciudad"></div>
+      <span>Hora</span><div class="pick" id="hours" role="radiogroup" aria-label="Hora del día"></div>
+      <span>Clima</span><div class="pick" id="skies" role="radiogroup" aria-label="Clima"></div>
+    </div>
     <p id="ridedesc"></p>
-    <div class="pick" id="cities" role="radiogroup" aria-label="Ciudad"></div>
     <button id="play" disabled>CARGANDO…</button>
     <dl class="keys">
       <dt>W A S D / flechas</dt><dd>impulso, dirección, freno</dd>

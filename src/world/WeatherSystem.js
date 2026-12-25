@@ -7,7 +7,7 @@ const DROPS = 16000, SPLASHES = 2600, SPRAY = 9000;
 export class WeatherSystem {
   constructor(scene, fog) {
     this.fog = fog; this.scene = scene;
-    this.wind = new THREE.Vector3(2.6, 0, 1.2);
+    this.wind = new THREE.Vector3(2.6, 0, 1.2); this.wet = 1;
     this.shared = {
       uTime: { value: 0 }, uCam: { value: new THREE.Vector3() }, uCamVel: { value: new THREE.Vector3() }, uWind: { value: this.wind }, uAmbient: { value: new THREE.Color() },
       uLampPos: { value: [0, 1, 2, 3].map(() => new THREE.Vector3(0, -99, 0)) }, uLampColor: { value: new THREE.Color(1, 0.74, 0.44) }, uFlash: { value: 0 }, uRain: { value: 1 },
@@ -144,11 +144,12 @@ export class WeatherSystem {
   }
   /** Patines / ruedas chicas. */
   footSpray(pos, heading, v, k, dt, spread = 0.2, side = 0) {
-    this.footAcc = (this.footAcc ?? 0) + k * v * dt * 3.4; const fx = Math.sin(heading), fz = -Math.cos(heading), rx = Math.cos(heading), rz = Math.sin(heading);
+    this.footAcc = (this.footAcc ?? 0) + k * v * dt * 3.4 * this.wet; const fx = Math.sin(heading), fz = -Math.cos(heading), rx = Math.cos(heading), rz = Math.sin(heading);
     while (this.footAcc > 1) { this.footAcc--; const o = (Math.random() - 0.5) * 2 * spread, l = (Math.random() - 0.5) * 2.2 + side * (2 + Math.random() * 4), c = v * (0.45 + Math.random() * 0.4); this.emit(pos.x + rx * o - fx * 0.15, pos.y + 0.05, pos.z + rz * o - fz * 0.15, fx * c + rx * l, 0.6 + Math.random() * 1.7, fz * c + rz * l, 0.3 + Math.random() * 0.45, 0.07 + Math.random() * 0.1, 0.32); }
   }
-  burst(pos, n, power = 1) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, r = (1 + Math.random() * 3) * power; this.emit(pos.x, pos.y + 0.06, pos.z, Math.cos(a) * r, (1 + Math.random() * 2.6) * power, Math.sin(a) * r, 0.4 + Math.random() * 0.5, 0.1 + Math.random() * 0.14, 0.42); } }
+  burst(pos, n, power = 1) { n *= 0.25 + 0.75 * this.wet; for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, r = (1 + Math.random() * 3) * power; this.emit(pos.x, pos.y + 0.06, pos.z, Math.cos(a) * r, (1 + Math.random() * 2.6) * power, Math.sin(a) * r, 0.4 + Math.random() * 0.5, 0.1 + Math.random() * 0.14, 0.42); } }
 
+  setLook(look) { this.wet = look.wet; this.wind.set(look.wind, 0, look.wind * 0.46); this.shared.uLampColor.value.setRGB(1, 0.74, 0.44).multiplyScalar(look.lamps); }
   setRain(level) { this.shared.uRain.value = level; }
 
   update(dt, time, camera, lamps, flash, stage) {

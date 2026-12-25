@@ -8,7 +8,7 @@ const PAD = { 0: ['jump', 'confirm'], 1: ['punch'], 2: ['hitch', 'star'], 3: ['t
 /** Teclado + gamepad + botones táctiles unificados en acciones. */
 export class Input {
   constructor() {
-    this.down = new Map(); this.edge = new Set(); this.axis = 0; this.padDown = new Set(); this.autoPush = false;
+    this.down = new Map(); this.edge = new Set(); this.axis = 0; this.touchAxis = 0; this.padDown = new Set(); this.autoPush = false;
     addEventListener('keydown', (e) => { const a = KEYS[e.code]; if (!a || e.ctrlKey || e.metaKey || /INPUT|SELECT/.test(e.target.tagName) && e.code !== 'KeyH') return; e.preventDefault(); if (!e.repeat) a.forEach((k) => this.press(k, e.code)); });
     addEventListener('keyup', (e) => KEYS[e.code]?.forEach((k) => this.release(k, e.code)));
     addEventListener('blur', () => this.down.clear());
@@ -17,7 +17,8 @@ export class Input {
   release(k, src = 'x') { this.down.get(k)?.delete(src); }
   hold(k) { return (this.down.get(k)?.size ?? 0) > 0 || (k === 'push' && this.autoPush && !this.hold('brake')); }
   pressed(k) { return this.edge.has(k); }
-  get steer() { const d = (this.hold('right') ? 1 : 0) - (this.hold('left') ? 1 : 0); return d || this.axis; }
+  get steer() { const d = (this.hold('right') ? 1 : 0) - (this.hold('left') ? 1 : 0); return d || this.axis || this.touchAxis; }
+  holdBy(k, src) { return !!this.down.get(k)?.has(src); }
   poll() {
     const p = navigator.getGamepads?.().find((g) => g?.connected); this.axis = 0; if (!p) return;
     if (Math.abs(p.axes[0]) > 0.14) this.axis = p.axes[0];

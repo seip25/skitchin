@@ -9,10 +9,10 @@ const bodyGeo = (foot, hi) => (geos[foot + hi] ??= buildCharacterGeometry({ foot
 let rideMat, weaponGeo;
 
 export const RIDES = {
-  inline: { name: 'PATINES', desc: 'El clásico. Mejor enganche, trucos y derrape.', max: 15.5, accel: 5.2, grip: 1, hitch: 1, jump: 1, foot: 'inline' },
-  scooter: { name: 'MONOPATÍN ELÉCTRICO', desc: 'Aceleración constante, gira fino, salta menos.', max: 17.5, accel: 6.2, grip: 1.08, hitch: 0.85, jump: 0.82, foot: 'shoe' },
-  eskate: { name: 'SKATE ELÉCTRICO', desc: 'Gran salto y el mini-turbo de derrape más fuerte.', max: 16.5, accel: 5.6, grip: 0.9, hitch: 0.95, jump: 1.14, foot: 'shoe' },
-  moto: { name: 'MOTO ELÉCTRICA', desc: 'La más veloz por sí sola, pero pesada y torpe al engancharse.', max: 23, accel: 7.2, grip: 0.85, hitch: 0.55, jump: 0.66, foot: 'shoe' },
+  inline: { name: 'PATINES', short: 'PATINES', desc: 'El clásico. Mejor enganche, trucos y derrape.', max: 15.5, accel: 5.2, grip: 1, hitch: 1, jump: 1, foot: 'inline' },
+  scooter: { name: 'MONOPATÍN ELÉCTRICO', short: 'MONOPATÍN', desc: 'Eléctrico. Aceleración constante, gira fino, salta menos.', max: 17.5, accel: 6.2, grip: 1.08, hitch: 0.85, jump: 0.82, foot: 'shoe' },
+  eskate: { name: 'SKATE ELÉCTRICO', short: 'SKATE', desc: 'Eléctrico. Gran salto y el mini-turbo de derrape más fuerte.', max: 16.5, accel: 5.6, grip: 0.9, hitch: 0.95, jump: 1.14, foot: 'shoe' },
+  moto: { name: 'MOTO ELÉCTRICA', short: 'MOTO', desc: 'Eléctrica. La más veloz por sí sola, pero pesada y torpe al engancharse.', max: 23, accel: 7.2, grip: 0.85, hitch: 0.55, jump: 0.66, foot: 'shoe' },
   bmx: { name: 'E-BIKE', desc: 'Reparto exprés.', max: 17, accel: 5.5, grip: 1, hitch: 0.8, jump: 1, foot: 'shoe' },
 };
 

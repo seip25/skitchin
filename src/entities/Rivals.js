@@ -66,7 +66,7 @@ export class Rivals {
       r.rider.root.rotation.y = -this.path.heading(r.s) - Math.atan2(r.vl, Math.max(r.v, 6)) * 0.8;
       Object.assign(st, { v: r.v, steer: clamp(r.vl / 6, -1, 1), lean: r.lean, mode: r.mode === 'crash' ? 'crash' : r.car ? 'skitch' : 'ride', push: running && r.v < r.base * 1.05, flip: r.flip, handY: r.car ? (r.car.veh.spec.H ? 0.68 : r.car.veh.spec.yb + 0.36) : 0.6, shake: r.car ? 0.7 : 0 });
       r.rider.update(dt);
-      if (Math.abs(r.s - p.s) < 45 && r.v > 5 && r.y < 0.1) weather.footSpray(r.rider.root.position, this.path.heading(r.s), r.v, waterAt(r.lat, r.s, settings.get('puddles')) * 0.8 + 0.12, dt, r.rider.kind === 'moto' ? 0.7 : 0.2);
+      if (Math.abs(r.s - p.s) < 45 && r.v > 5 && r.y < 0.1) weather.footSpray(r.rider.root.position, this.path.heading(r.s), r.v, waterAt(r.lat, r.s, settings.level('puddles')) * 0.8 + 0.12, dt, r.rider.kind === 'moto' ? 0.7 : 0.2);
     }
   }
 }

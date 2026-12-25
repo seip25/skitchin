@@ -8,9 +8,12 @@ const PRESETS = {
 
 export class Settings {
   constructor() {
+    this.factor = {}; // el clima multiplica lluvia y charcos sin tocar lo que eligió el jugador
     this.values = {
+      hour: 'auto', // auto (reloj del dispositivo) | amanecer | dia | atardecer | noche
+      sky: 'auto', // auto (al azar en cada carrera) | despejado | nublado | lluvia | tormenta
       shadows: 2048, // 0 | 1024 | 2048 | 4096
-      rain: 0.85, // 0..1
+      rain: 0.85, // 0..1, intensidad cuando llueve
       puddles: 0.66, // 0..1
       ao: 2, // 0 = off, 1..3
       reflections: 0.6, // escala del render target planar, 0 = sólo IBL
@@ -24,6 +27,8 @@ export class Settings {
     this.listeners = new Map();
   }
   get(k) { return this.values[k]; }
+  /** Valor del jugador ya multiplicado por el clima actual. */
+  level(k) { return this.values[k] * (this.factor[k] ?? 1); }
   set(k, v) {
     if (this.values[k] === v) return;
     this.values[k] = v;

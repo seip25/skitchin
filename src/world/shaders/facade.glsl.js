@@ -19,7 +19,7 @@ export function facadeMaterial({ far = false, uniforms }) {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vFac; varying vec3 vFacN; varying float vSeed; varying float vWorldY;
-        uniform float uLit; uniform vec3 uHaze; uniform float uFlash;
+        uniform float uLit, uWall, uHazeAmt; uniform vec3 uHaze; uniform float uFlash;
         ${NOISE_GLSL}`)
       .replace('#include <map_fragment>', `
         float side = step(0.5, abs(vFacN.x)), roof = step(0.5, abs(vFacN.y));
@@ -44,7 +44,7 @@ export function facadeMaterial({ far = false, uniforms }) {
         float interior = (0.25 + 0.75 * smoothstep(0.15, 0.8, fr.y)) * (0.6 + 0.4 * hash12(floor(vec2(fr.x * 5.0, fr.y * 3.0)) + id * 3.1)) * mix(0.35, 1.0, shade) * (1.0 - 0.75 * (1.0 - smoothstep(0.015, 0.03, abs(fr.x - 0.5))));
         interior = mix(interior, 0.5, blur);
         vec3 wall = style < 0.4 ? vec3(0.05, 0.065, 0.08) : style < 0.75 ? mix(vec3(0.17, 0.165, 0.155), vec3(0.2, 0.12, 0.085), step(0.6, fract(vSeed * 31.0))) : vec3(0.11, 0.115, 0.12);
-        wall *= 0.75 + 0.35 * (hash12(floor(fuv * vec2(0.33, 1.7)) + sd)) - 0.25 * (1.0 - smoothstep(0.0, 5.0, vWorldY));
+        wall *= uWall; wall *= 0.75 + 0.35 * (hash12(floor(fuv * vec2(0.33, 1.7)) + sd)) - 0.25 * (1.0 - smoothstep(0.0, 5.0, vWorldY));
         vec3 winEmit = lightCol * lit * interior * (0.25 + tone * tone * 1.25) * win;
         float shop = 0.0; vec3 shopEmit = vec3(0.0);
         #ifndef FACADE_FAR
@@ -59,13 +59,13 @@ export function facadeMaterial({ far = false, uniforms }) {
         #endif
         diffuseColor.rgb = mix(wall, vec3(0.012, 0.018, 0.024), win);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.62, 0.1, win);')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = (winEmit + shopEmit) * uLitGain;')
-      .replace('uniform float uLit;', 'uniform float uLit; uniform float uLitGain;');
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = winEmit * uLitGain + shopEmit * uShop;')
+      .replace('uniform float uLit,', 'uniform float uLitGain, uShop, uLit,');
     if (far) {
       // El skyline vive más allá de la niebla: calima propia, más densa abajo.
       sh.fragmentShader = `#define FACADE_FAR\n${sh.fragmentShader}`.replace('#include <fog_fragment>', `
         float hz = 0.36 + 0.6 * exp(-max(vWorldY, 0.0) / 46.0);
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, uHaze * (1.0 + uFlash * 1.5), clamp(hz, 0.0, 0.97));`);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, uHaze * (1.0 + uFlash * 1.5), clamp(hz * uHazeAmt, 0.0, 0.97));`);
     }
   };
   m.customProgramCacheKey = () => `facade-${far}`;

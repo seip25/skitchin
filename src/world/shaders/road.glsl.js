@@ -33,7 +33,7 @@ export const ROAD_FRAG_PARS = /* glsl */ `
 varying vec2 vRoad;
 varying vec4 vPlanarPos;
 uniform sampler2D uMacro, uPlanarTex;
-uniform float uTime, uRain, uPuddleTh, uPlanarOn, uFlash;
+uniform float uTime, uRain, uPuddleTh, uPlanarOn, uFlash, uWet; // uWet: 0 seco, 1 empapado
 uniform vec2 uTile, uFocal;
 uniform vec4 uCars[${MAX_ROAD_CARS}];   // lat, s, semiancho, semilargo
 uniform vec3 uRiders[6];                 // lat, s, opacidad de la sombra de contacto
@@ -84,8 +84,8 @@ alb = mix(alb, vec3(0.006), macro.r * 0.75);            // brea en las grietas
 
 // --- agua ---
 float field = puddleField(rp) + (0.5 - orm.b) * 0.12 + macro.r * 0.12;
-float water = smoothstep(uPuddleTh, uPuddleTh + 0.24, field);
-float film = clamp(0.25 + smoothstep(uPuddleTh - 1.1, uPuddleTh + 0.1, field) * 0.75, 0.0, 1.0);
+float water = smoothstep(uPuddleTh, uPuddleTh + 0.24, field) * smoothstep(0.0, 0.2, uWet);
+float film = clamp(0.25 + smoothstep(uPuddleTh - 1.1, uPuddleTh + 0.1, field) * 0.75, 0.0, 1.0) * uWet;
 
 // --- pintura vial gastada, con antialiasing analítico ---
 float fwx = max(fwidth(rp.x), 1e-4), fwy = max(fwidth(rp.y), 1e-4), ax = abs(rp.x);
@@ -100,7 +100,7 @@ alb = mix(alb, vec3(0.58, 0.34, 0.035), yellow);
 float paint = max(white, yellow);
 
 alb *= mix(1.0, 0.5, film) * mix(1.0, 0.55, water);     // el agua oscurece el poro y absorbe luz
-diffuseColor.rgb = alb;
+diffuseColor.rgb = alb * mix(1.45, 1.0, uWet); // seco: gris más claro
 `;
 export const ROAD_ROUGHNESS = /* glsl */ `
 float roughnessFactor = mix(orm.g, 0.45 + 0.2 * orm.g, film);
@@ -123,7 +123,7 @@ clearcoatNormal = normalize(tbn * vec3(wn, 1.0));
 `;
 export const ROAD_PHYSICAL = /* glsl */ `
 float farBlur = smoothstep(14.0, 120.0, camDist);
-material.clearcoat = mix(0.35 + 0.65 * film, 1.0, water);
+material.clearcoat = mix((0.35 + 0.65 * film) * smoothstep(0.0, 0.6, uWet), 1.0, water); // seco: sin barniz
 material.clearcoatRoughness = clamp(mix(0.4 - 0.2 * film + 0.08 * orm.g, 0.02 + 0.07 * farBlur * uRain, water), 0.02, 1.0);
 material.clearcoatF0 = vec3(0.03); // agua: IOR 1.33 da 0.02, algo exagerado a propósito
 `;
@@ -143,7 +143,7 @@ if (uPlanarOn > 0.5) {
     acc += planarTap(puv + off + vec2(0.0, k * spread), lod) * w; wsum += w;
   }
   clearcoatRadiance = acc / wsum * 1.2;
-  radiance = mix(radiance, planarTap(puv + off * 0.5, 5.5), 0.55);
+  radiance = mix(radiance, planarTap(puv + off * 0.5, 5.5), 0.55 * uWet);
 }
 `;
 export const ROAD_LIGHTS_END = /* glsl */ `

@@ -9,6 +9,7 @@ import { RoadPath } from './world/RoadPath.js';
 import { RoadSystem } from './world/RoadSystem.js';
 import { Roadside } from './world/Roadside.js';
 import { Environment } from './world/Environment.js';
+import { atmosphere, hourNow, HOUR_NAMES, rollSky, SKY_NAMES } from './world/Atmosphere.js';
 import { WeatherSystem } from './world/WeatherSystem.js';
 import { setAnisotropy } from './world/ProceduralTextures.js';
 import { Player } from './entities/Player.js';
@@ -18,7 +19,8 @@ import { TrafficSystem } from './entities/TrafficSystem.js';
 import { PlanarReflection } from './rendering/PlanarReflection.js';
 import { PostProcessing } from './rendering/PostProcessing.js';
 import { HUD } from './ui/HUD.js';
-import { SettingsPanel } from './ui/SettingsPanel.js';
+import { HOUR_LABEL, SettingsPanel, SKY_LABEL } from './ui/SettingsPanel.js';
+import { TouchControls } from './ui/TouchControls.js';
 
 const $ = (id) => document.getElementById(id);
 const query = new URLSearchParams(location.search);
@@ -42,6 +44,8 @@ class Game {
     this.settings = new Settings(); this.input = new Input(); this.audio = new GameAudio(this.settings);
     this.coarse = matchMedia('(pointer: coarse)').matches; if (this.coarse) this.settings.preset('baja');
     if (query.has('q')) this.settings.preset(query.get('q'));
+    if (HOUR_NAMES.includes(query.get('hora'))) this.settings.set('hour', query.get('hora')); if (SKY_NAMES.includes(query.get('clima'))) this.settings.set('sky', query.get('clima'));
+    this.skyRoll = rollSky();
 
     // ------------------------------------------------------------- mundo
     const scene = this.scene = new THREE.Scene(); this.path = new RoadPath(7);
@@ -54,20 +58,21 @@ class Game {
     this.reflection = new PlanarReflection(renderer, scene, this.road.uniforms);
     this.post = new PostProcessing(renderer, scene, this.camera, this.settings);
     this.hud = new HUD(renderer, scene, this.rig.mirror, this.road.uniforms); this.panel = new SettingsPanel(this.settings);
+    this.touch = new TouchControls(this.input); addEventListener('touchstart', () => { this.coarse = true; }, { once: true, passive: true, capture: true }); // portátiles con pantalla táctil
 
     // Los SpotLight/PointLight deben iluminar todas las capas.
     scene.traverse((o) => { if (o.isLight) o.layers.enableAll(); });
 
     const s = this.settings;
     s.watch('shadows', (n) => { const l = this.env.sun; l.castShadow = n > 0; if (n) { l.shadow.mapSize.set(n, n); l.shadow.map?.dispose(); l.shadow.map = null; } });
-    s.watch('rain', (v) => { this.weather.setRain(v); this.road.uniforms.uRain.value = v; });
-    s.watch('puddles', (v) => this.road.setPuddles(v)); s.watch('reflections', (v) => this.reflection.setScale(v));
+    s.watch('rain', () => this._water()); s.watch('puddles', () => this._water()); s.watch('hour', () => this._look()); s.watch('sky', () => this._look());
+    s.watch('reflections', (v) => this.reflection.setScale(v));
     s.watch('scale', () => { this.dyn = 1; this.ceil = 1; this.resize(); }); s.watch('adaptive', (v) => { if (!v) { this.dyn = 1; this.resize(); } });
     addEventListener('resize', () => this.resize());
     this.env.onThunder = (d) => this.audio.thunder(d); this.traffic.onHonk = () => this.audio.honk();
 
     this.time = 0; this.state = 'menu'; this.level = 0; this.stageIndex = +(query.get('stage') ?? 0) % STAGES.length; this.fps = 60; this.acc = { t: 0, n: 0 };
-    await say('TORMENTA…'); this._menu(); this.load(this.stageIndex); this.resize();
+    await say('CLIMA…'); this._menu(); this.load(this.stageIndex); this.resize();
     this.step(0.016); this.render(0.016);
     $('play').disabled = false; $('play').textContent = 'CORRER'; $('play').focus();
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.state === 'race') this.pause(); });
@@ -77,33 +82,49 @@ class Game {
   // --------------------------------------------------------------- flujo
   load(i) {
     this.stageIndex = i; this.stage = STAGES[i]; this.path.reset(11 + i * 37 + this.level * 5);
-    this.road.setStage(this.stage); this.env.setStage(this.stage); this.roadside.setStage(this.stage);
+    this.road.setStage(this.stage); this.env.setStage(this.stage); this.roadside.setStage(this.stage); this._look();
     this.player.reset(); this.rivals.reset(this.level); this.traffic.reset(0); this.raceTime = 0; this.hurt = 0; this._syncMenu();
   }
+  /** Hora y clima. En AUTO la hora sale del reloj del dispositivo y el clima se sortea antes de cada carrera. */
+  _look() {
+    if (!this.stage) return; const s = this.settings, h = s.get('hour'), k = s.get('sky'), hour = h === 'auto' ? hourNow() : h, sky = k === 'auto' ? this.skyRoll : k, key = this.stage.id + hour + sky;
+    if (key !== this.lookKey) { // hornear el cielo cuesta unos milisegundos: sólo si algo cambió
+      this.lookKey = key; const look = this.look = atmosphere(this.stage, hour, sky);
+      for (const x of [this.env, this.roadside, this.traffic, this.weather]) x.setLook(look);
+      this.road.uniforms.uWet.value = look.wet; s.factor = { rain: look.rain, puddles: look.puddles }; this._water();
+    }
+    this._syncMenu();
+  }
+  _water() { const r = this.settings.level('rain'); this.weather.setRain(r); this.road.uniforms.uRain.value = r; this.road.setPuddles(this.settings.level('puddles')); }
   start() {
     this.audio.start(); if (this.state === 'paused') return this.resume();
-    this.load(this.stageIndex); this.state = 'count'; this.count = 3.2; this.lastCount = 4; $('menu').hidden = true; $('hud').hidden = false; $('touch').hidden = !this.coarse; this.input.autoPush = this.coarse; document.body.classList.toggle('coarse', this.coarse); this.rig.p.lat = this.player.lat; this.hud.layout(innerWidth, innerHeight); document.activeElement?.blur();
+    this.load(this.stageIndex); this.state = 'count'; this.count = 3.2; this.lastCount = 4; $('menu').hidden = true; $('hud').hidden = false; this.touch.show(this.coarse); this.hud.touch = this.input.autoPush = this.coarse; document.body.classList.toggle('coarse', this.coarse); this.rig.p.lat = this.player.lat; this.hud.layout(innerWidth, innerHeight); document.activeElement?.blur();
   }
-  pause() { this.state = 'paused'; $('result').hidden = false; $('result').innerHTML = '<strong>PAUSA</strong>'; $('play').textContent = 'SEGUIR'; $('menu').hidden = false; $('play').focus(); }
-  resume() { this.state = 'race'; $('menu').hidden = true; $('result').hidden = true; $('play').textContent = 'CORRER'; }
+  pause() { this.state = 'paused'; this.touch.show(false); $('result').hidden = false; $('result').innerHTML = '<strong>PAUSA</strong>'; $('play').textContent = 'SEGUIR'; $('menu').hidden = false; $('play').focus(); }
+  resume() { this.state = 'race'; this.touch.show(this.coarse); $('menu').hidden = true; $('result').hidden = true; $('play').textContent = 'CORRER'; }
   finish(ko) {
     this.state = 'over'; const rank = this.finalRank = this.rivals.rankOf(this.player.s), t = this.raceTime, m = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
     this.hud.big(ko ? 'K.O.' : rank === 1 ? '¡1º!' : `${rank}º`, 2200); if (this.player.car) this.player._release(false);
     setTimeout(() => {
       const won = !ko && rank <= 3, name = this.stage.name; if (won) { const n = (this.stageIndex + 1) % STAGES.length; if (n === 0) this.level++; this.stageIndex = n; }
       $('result').innerHTML = `<strong>${ko ? 'FUERA DE CARRERA' : `${rank}º EN ${name}`}</strong>${m} · ${this.player.score} puntos<br>${won ? `Siguiente: ${STAGES[this.stageIndex].name}` : 'Termina entre los tres primeros para avanzar'}`;
-      $('result').hidden = false; $('play').textContent = won ? 'SIGUIENTE CIUDAD' : 'REINTENTAR'; $('menu').hidden = false; $('hud').hidden = true; $('touch').hidden = true; this.state = 'menu'; this.load(this.stageIndex); $('play').focus();
+      $('result').hidden = false; $('play').textContent = won ? 'SIGUIENTE CIUDAD' : 'REINTENTAR'; $('menu').hidden = false; $('hud').hidden = true; this.touch.show(false); this.skyRoll = rollSky(); this.state = 'menu'; this.load(this.stageIndex); $('play').focus();
     }, 2400);
   }
 
   _menu() {
     const group = (el, items, get, pick) => { for (const [k, label] of items) { const b = document.createElement('button'); b.type = 'button'; b.role = 'radio'; b.textContent = label; b.dataset.k = k; b.onclick = () => { pick(k); this._syncMenu(); }; el.append(b); } el.sync = () => [...el.children].forEach((b) => b.setAttribute('aria-checked', b.dataset.k === String(get()))); };
-    group($('rides'), ['inline', 'scooter', 'eskate', 'moto'].map((k) => [k, RIDES[k].name]), () => this.player.rider.kind, (k) => this.player.setRide(k));
+    group($('rides'), ['inline', 'scooter', 'eskate', 'moto'].map((k) => [k, RIDES[k].short]), () => this.player.rider.kind, (k) => this.player.setRide(k));
     group($('cities'), STAGES.map((s, i) => [i, s.name]), () => this.stageIndex, (i) => { if (+i !== this.stageIndex || this.state === 'menu') { if (this.state === 'paused') { $('result').hidden = true; $('play').textContent = 'CORRER'; $('hud').hidden = true; this.state = 'menu'; } this.load(+i); } });
+    const names = (l) => [['auto', 'AUTO'], ...Object.entries(l).map(([k, t]) => [k, t.toUpperCase()])], s = this.settings;
+    group($('hours'), names(HOUR_LABEL), () => s.get('hour'), (k) => s.set('hour', k)); group($('skies'), names(SKY_LABEL), () => s.get('sky'), (k) => { if (k === 'auto') this.skyRoll = rollSky(); s.set('sky', k); this._look(); });
     $('play').onclick = () => this.start(); $('gear').onclick = () => this.panel.toggle();
-    for (const b of document.querySelectorAll('#touch button')) { const k = b.dataset.k, off = () => this.input.release(k, 'touch'); b.onpointerdown = (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); this.input.press(k, 'touch'); }; b.onpointerup = b.onpointercancel = off; b.oncontextmenu = (e) => e.preventDefault(); }
   }
-  _syncMenu() { $('rides').sync?.(); $('cities').sync?.(); $('ridedesc').textContent = this.player.ride.desc; }
+  _syncMenu() {
+    for (const id of ['rides', 'cities', 'hours', 'skies']) $(id).sync?.(); if (!$('hours').sync) return;
+    if (this.look) { $('hours').firstChild.textContent = `AUTO · ${HOUR_LABEL[hourNow()].toUpperCase()}`; $('skies').firstChild.textContent = `AUTO · ${SKY_LABEL[this.skyRoll].toUpperCase()}`; }
+    $('ridedesc').textContent = this.player.ride.desc;
+  }
 
   _events() {
     const a = this.audio; return {
@@ -156,9 +177,10 @@ class Game {
     this.rig.update(dt, p, this.state === 'menu' || (this.state === 'paused' && this.raceTime === 0) ? 'menu' : 'chase', innerWidth / innerHeight);
     this.env.update(dt, this.time, this.focus.copy(p.pos).addScaledVector(this.camera.getWorldDirection(this.dir), 14), this.camera.position, clamp(p.s / this.stage.length));
     this.weather.update(dt, this.time, this.camera, this.roadside.spots, this.env.flash, this.stage);
-    this.audio.update(p, this.traffic, this.settings.get('rain'), racing);
+    this.audio.update(p, this.traffic, this.settings.level('rain'), racing);
     if (this.state !== 'menu') this.hud.update(p, this.rivals.nearest(p), this.state === 'over' ? this.finalRank : this.rivals.rankOf(p.s), this.raceTime, this.stage);
-    const boost = clamp((p.v - 15) / 24); this.post.update(dt, this.time, { speed: racing ? boost : 0, hitched: p.mode === 'skitch', hurt: this.hurt, rain: this.settings.get('rain'), wetBase: this.settings.get('lens') });
+    if (this.coarse && this.state !== 'menu') this.touch.update(p, this.rivals.nearest(p));
+    const boost = clamp((p.v - 15) / 24); this.post.update(dt, this.time, { speed: racing ? boost : 0, hitched: p.mode === 'skitch', hurt: this.hurt, rain: this.settings.level('rain'), wetBase: this.settings.get('lens') });
     i.endFrame();
   }
 

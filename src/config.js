@@ -24,29 +24,22 @@ export const LAYER_PLAYER = 2; // el jugador no aparece en su propio retrovisor
 
 export const MAX_ROAD_CARS = 12; // autos que el shader del asfalto ilumina/ocluye analíticamente
 
+// El color del cielo y la luz salen de world/Atmosphere.js; `hours` permite que una ciudad retoque una hora concreta.
 export const STAGES = [
   {
-    id: 'vancouver', name: 'VANCOUVER', length: 4200, unit: 'KM',
-    sky: { zenith: 0x1b2836, mid: 0x3d5163, horizon: 0x8396a3, glow: 0xffb27a, cloud: 0x10171f },
-    fog: 0x5f7280, fogDensity: 0.0042,
-    sun: { color: 0xbfd4ea, intensity: 1.5, az: 0.9, el: 0.95 },
-    env: 1.0, mountains: { h: 520, snow: 1, rock: 0x27323a }, tree: 'conifer', urban: 0.0,
+    id: 'vancouver', name: 'VANCOUVER', length: 4200, unit: 'KM', fogScale: 1.0,
+    mountains: { h: 520, snow: 1, rock: 0x27323a }, tree: 'conifer', urban: 0.0,
     towers: 1.0, density: 0.62, exits: ['Downtown', 'Granville St', 'Stanley Park', 'Lions Gate'],
   },
   {
-    id: 'sandiego', name: 'SAN DIEGO', length: 4800, unit: 'MILES',
-    sky: { zenith: 0x242538, mid: 0x574a5a, horizon: 0xb98468, glow: 0xff9a50, cloud: 0x18151f },
-    fog: 0x6e5d5e, fogDensity: 0.0038,
-    sun: { color: 0xffc090, intensity: 1.9, az: 0.7, el: 0.55 },
-    env: 1.0, mountains: { h: 300, snow: 0, rock: 0x4a3530 }, tree: 'palm', urban: 0.15,
+    id: 'sandiego', name: 'SAN DIEGO', length: 4800, unit: 'MILES', fogScale: 0.9,
+    hours: { atardecer: { cover: { zenith: 0x242538, mid: 0x574a5a, horizon: 0xb98468, cloud: 0x18151f, fog: 0x6e5d5e, sun: 0xffc090, power: 1.9, density: 0.0042 }, glow: 0xff9a50 } },
+    mountains: { h: 320, snow: 0, rock: 0x4a3530 }, tree: 'palm', urban: 0.15,
     towers: 0.75, density: 0.55, exits: ['Harbor Dr', 'Gaslamp', 'Balboa Park', 'Coronado'],
   },
   {
-    id: 'newyork', name: 'NEW YORK', length: 5600, unit: 'MILES',
-    sky: { zenith: 0x0e1522, mid: 0x223044, horizon: 0x56627a, glow: 0xff9a5a, cloud: 0x06080d },
-    fog: 0x2b3442, fogDensity: 0.0048,
-    sun: { color: 0x9db4dc, intensity: 0.8, az: -0.8, el: 0.9 },
-    env: 1.0, mountains: null, tree: 'leafy', urban: 1.0,
+    id: 'newyork', name: 'NEW YORK', length: 5600, unit: 'MILES', fogScale: 1.05,
+    mountains: null, tree: 'leafy', urban: 1.0,
     towers: 1.7, density: 0.95, exits: ['Midtown', 'Brooklyn Br', 'Holland Tunnel', 'Canal St'],
   },
 ];
