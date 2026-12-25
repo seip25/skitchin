@@ -3,7 +3,7 @@ import { LANES_ONCOMING, LANES_SAME, LAYER_NO_REFLECT, MAX_ROAD_CARS } from '../
 import { clamp, damp, smoothstep, waterAt } from '../utils/math.js';
 import { Vehicle } from './VehicleFactory.js';
 
-const FLEET = ['sedan', 'van', 'taxi', 'sport', 'suv', 'pickup', 'bus', 'sedan', 'truck', 'suv', 'taxi', 'sedan', 'sport', 'van', 'pickup', 'suv', 'sedan', 'taxi', 'van', 'suv'];
+const FLEET = ['sedan', 'van', 'taxi', 'sport', 'suv', 'pickup', 'bus', 'sedan', 'truck', 'suv', 'taxi', 'sedan', 'sport', 'van', 'pickup', 'suv', 'sedan', 'taxi', 'bus', 'suv'];
 
 /** Tráfico con object pooling: cada vehículo se recicla delante o detrás del jugador. */
 export class TrafficSystem {
@@ -18,6 +18,12 @@ export class TrafficSystem {
     // Luces reales de freno: bañan de rojo al patinador cuando va detrás de un auto.
     this.brakeLights = [0, 1].map(() => { const l = new THREE.PointLight(0xff1408, 0, 9, 1.8); scene.add(l); return l; });
     this.onHonk = null;
+  }
+
+  /** Aplica diseño de ómnibus STM, taxis negro/amarillo y chapas Mercosur en los barrios de Uruguay. */
+  setStage(stage) {
+    const region = stage.real ? 'uy' : 'intl';
+    for (const c of this.cars) c.veh.setRegion(region);
   }
 
   /** De día los faros quedan en luz de posición y casi no tiñen el asfalto. */

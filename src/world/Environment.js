@@ -55,7 +55,7 @@ export class Environment {
     this.cubeCam = new THREE.CubeCamera(0.1, 100, this.skyTarget);
 
     this.skyUniforms = { uSky: { value: this.skyTarget.texture }, uRot: { value: 0 }, uFlash: { value: 0 }, uBolt: { value: new THREE.Vector3(0, 0.4, -1) }, uSunDir: this.bakeUniforms.uSun, uDisc: { value: new THREE.Color() }, uMoon: { value: 0 }, uStars: { value: 0 }, uTime: { value: 0 } };
-    this.sky = new THREE.Mesh(new THREE.SphereGeometry(2600, 32, 20), new THREE.ShaderMaterial({
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(6200, 32, 20), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false, uniforms: this.skyUniforms,
       vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: /* glsl */ `
@@ -204,7 +204,7 @@ export class Environment {
   }
 
   /** Aplica la receta de Atmosphere.js: se puede llamar en plena carrera. */
-  setLook(look) {
+  setLook(look, bakeSky = true) {
     this.look = look; const b = this.bakeUniforms, k = this.skyUniforms, f = this.facadeUniforms, m = this.mtnUniforms;
     b.uZenith.value.copy(look.zenith); b.uMid.value.copy(look.mid); b.uHorizon.value.copy(look.horizon); b.uGlow.value.copy(look.glow).multiplyScalar(0.3 + 0.7 * look.lamps); b.uCloud.value.copy(look.cloud); b.uCover.value = look.cover;
     this.sunDir.copy(dirFrom(look.az, look.el)); b.uSun.value.copy(this.sunDir); b.uSunCol.value.copy(look.sun).multiplyScalar(Math.min(1.5, look.power * 0.34));
@@ -215,7 +215,8 @@ export class Environment {
     f.uLit.value = look.lit; f.uLitGain.value = lerp(0.3, 1, look.lamps); f.uShop.value = lerp(0.12, 1, look.lamps); f.uWall.value = look.wall;
     m.uSun.value.copy(this.sunDir); m.uSunCol.value.copy(look.sun).multiplyScalar(look.power * 0.5);
     this.renderer.toneMappingExposure = look.exposure; this.nextBolt = 3 + Math.random() * 6; this.boltT = 9;
-    this._bakeIBL(look);
+    if (bakeSky || !this.envRT) this._bakeIBL(look);
+    else this.scene.environmentIntensity = look.env;
   }
 
   _bakeIBL(look) {

@@ -6,14 +6,17 @@ import shapely as sh; from shapely.geometry import Polygon,LineString,Point,box;
 from shapely.strtree import STRtree
 EDGE=15.1; BACK=200; AHEAD=620
 S={ # zona, calles preferidas, puntos del trazado, inicio, meta, suavizado
- 'cerro':dict(z='mvd',pref=['Carlos María Ramírez','Grecia'],pts=[(-56.2330,-34.8595,'Carlos María Ramírez'),(-56.2475,-34.8640,'Carlos María Ramírez'),(-56.2585,-34.8895,'Grecia')],a=210,L=3250,sig=22),
+ 'cerro':dict(z='mvd',pref=['Avenida Carlos María Ramírez','Grecia','Inglaterra','Rambla José Gurvich','Harretche','Avenida Cibils'],pts=[(-56.2395,-34.8670,'Carlos María Ramírez'),(-56.2485,-34.8742,'Grecia'),(-56.2476,-34.8928,'Inglaterra'),(-56.2551,-34.8965,'Gurvich'),(-56.2604,-34.8965,'Harretche'),(-56.2655,-34.8835,'Cibils'),(-56.2684,-34.8640,'Cibils')],a=210,L=7400,sig=28),
+ 'laboyada':dict(z='mvd',pref=['Camino la Boyada','Avenida Doctor Santín Carlos Rossi','Avenida Carlos María Ramírez','Grecia','Lateral Ruta 1'],pts=[(-56.2770,-34.8618,'Boyada'),(-56.2650,-34.8606,'Boyada'),(-56.2529,-34.8655,'Santín Carlos Rossi'),(-56.2528,-34.8738,'Santín Carlos Rossi'),(-56.2485,-34.8742,'Grecia'),(-56.2478,-34.8900,'Grecia')],a=210,L=4650,sig=24),
  'lateja':dict(z='mvd',pref=['Carlos María Ramírez','Agraciada'],pts=[(-56.2150,-34.8620,'Agraciada'),(-56.2223,-34.8549,'Agraciada'),(-56.2475,-34.8640,'Carlos María Ramírez'),(-56.2530,-34.8680,'Carlos María Ramírez')],a=210,L=2900,sig=26),
  'pasomolino':dict(z='mvd',pref=['Agraciada'],pts=[(-56.2225,-34.8551,'Agraciada'),(-56.1873,-34.8898,'Agraciada')],a=210,L=4800,sig=20),
+ 'ciudadvieja':dict(z='mvd',pref=['Avenida 18 de Julio','Buenos Aires','Sarandí','Ingeniero Juan Monteverde','Rambla 25 de Agosto','Franklin Delano Roosevelt','Rambla Sud América'],pts=[(-56.1965,-34.9062,'18 de Julio'),(-56.2018,-34.9074,'Buenos Aires'),(-56.2094,-34.9099,'Buenos Aires'),(-56.2145,-34.9080,'Monteverde'),(-56.2115,-34.9050,'25 de Agosto'),(-56.2045,-34.9022,'Roosevelt'),(-56.1935,-34.8950,'Sud América')],a=210,L=3800,sig=22),
  'centro':dict(z='mvd',pref=['18 de Julio','Sarandí','Luis Morquio'],pts=[(-56.2035,-34.9068,'Sarandí'),(-56.1985,-34.9063,'18 de Julio'),(-56.1646,-34.8976,'18 de Julio'),(-56.1600,-34.8965,None)],a=330,L=3400,sig=16),
+ 'pocitos':dict(z='mvd',pref=['Rambla Mahatma Gandhi','Rambla República del Perú','Rambla Armenia'],pts=[(-56.1610,-34.9275,'Mahatma Gandhi'),(-56.1535,-34.9245,'Mahatma Gandhi'),(-56.1489,-34.9185,'República del Perú'),(-56.1420,-34.9115,'República del Perú'),(-56.1355,-34.9095,'Armenia'),(-56.1220,-34.9025,'Armenia')],a=210,L=4300,sig=24),
  'trescruces':dict(z='mvd',pref=['Bulevar General Artigas'],pts=[(-56.1650,-34.9120,'Artigas'),(-56.1700,-34.8720,'Artigas')],a=210,L=3650,sig=22),
  'playapascual':dict(z='sj',pref=['Ruta 1 Brigadier','Rambla'],pts=[(-56.4330,-34.7440,'Ruta 1'),(-56.4488,-34.7392,None),(-56.4560,-34.7508,None),(-56.4655,-34.7506,None),(-56.4640,-34.7390,None)],a=700,L=3700,sig=30),
  'ciudadplata':dict(z='sj',pref=['Ruta 1 Vieja','Ruta 1 Brigadier'],pts=[(-56.3660,-34.7765,'Ruta 1'),(-56.3890,-34.7690,'Ruta 1 Brig'),(-56.3990,-34.7630,'Ruta 1 Vieja'),(-56.4400,-34.7385,'Ruta 1 Vieja')],a=1750,L=3900,sig=26)}
-HITOS=('Palacio Salvo','Fortaleza General Artigas','Palacio Legislativo','Edificio Joaquín Torres García')
+HITOS=('Palacio Salvo','Fortaleza General Artigas','Palacio Legislativo','Edificio Joaquín Torres García','Faro de Punta Brava','Kibon','Edificio Panamericano','World Trade Center Torre 1','World Trade Center Torre 2','World Trade Center Torre 3','Teatro Solís','Catedral Metropolitana','Mercado del Puerto','Edificio de Aduanas')
 def load(z,t): return pq.read_table(f'uy/{z}-{t}.parquet').to_pylist()
 def b64(a): return base64.b64encode(a.tobytes()).decode()
 class Track:
@@ -28,7 +31,10 @@ class Track:
         # Persecución con curvatura acotada: sigue la calle real pero nunca dobla con menos de 46 m de radio (la calzada mide 29).
         n_-=20; H=[round(math.atan2(T[2,0]-T[0,0],-(T[2,1]-T[0,1]))*5000)]; p=T[0].copy(); Q=[p.copy()]; near_=0
         while len(Q)<n_+4:
-            w0=max(0,near_-5); near_=w0+int(((T[w0:w0+60]-p)**2).sum(1).argmin()); q=T[min(len(T)-1,near_+13)]; want=math.atan2(q[0]-p[0],-(q[1]-p[1])); h0=H[-1]/5000; dv=(want-h0+math.pi)%(2*math.pi)-math.pi; dl=max(-8/46,min(8/46,dv*.55)); H.append(round((h0+dl)*5000)); h1=H[-1]/5000
+            w0=max(0,near_-5); near_=w0+int(((T[w0:w0+60]-p)**2).sum(1).argmin()); h0=H[-1]/5000
+            if near_>=len(T)-14: dl=0.0
+            else: q=T[min(len(T)-1,near_+13)]; want=math.atan2(q[0]-p[0],-(q[1]-p[1])); dv=(want-h0+math.pi)%(2*math.pi)-math.pi; dl=max(-8/46,min(8/46,dv*.55))
+            H.append(round((h0+dl)*5000)); h1=H[-1]/5000
             for j in(1,2,3,4): hh=h0+(h1-h0)*j/4; p=p+np.array([math.sin(hh)*2,-math.cos(hh)*2]); Q.append(p.copy())
         T0=T; T=np.array(Q)[:n_]; H=np.array(H); s.H=H.astype('<i2'); assert abs(H).max()<32767; g=np.interp(np.arange(n_),np.arange(len(H))*4,H/5000); s.off=max(np.sqrt(((T[i]-T0)**2).sum(1).min()) for i in range(0,n_-60,10))
         Q=T-T[0]+np.array([0,BACK]); s.T=T; s.Q=Q; s.h=g; s.L=c['L']; s.kmax=abs(np.gradient(g)/2).max(); s.names=collections.Counter(n.seg[i][1] for _,i in path if i is not None)
@@ -48,7 +54,7 @@ def build(k,c,N,A,D):
         cross=(la.min()<-1 and la.max()>1 and np.ptp(la)>max(8,np.ptp(s_)*.7)) 
         if 'is_bridge' in fl and cross and cl in('trunk','primary','secondary','motorway','tertiary'): over.append(float(s_[abs(la).argmin()]))
         j=abs(la).argmin(); touch=abs(la[j])<11 and np.ptp(la)>10
-        if touch and cl not in('service','pedestrian') and nm and nm not in t.names: cr.append((float(s_[j]),nm))
+        if touch and cl not in('service','pedestrian') and nm and t.names[nm]<3: cr.append((float(s_[j]),nm))
         if cl in('service','pedestrian'): continue
         half={'trunk':5.2,'primary':5,'secondary':4.8,'tertiary':4.4}.get(cl,3.7); run=[]
         pts=[l.interpolate(x).coords[0] for x in np.arange(0,l.length+5.9,6)]; S_,La,_=t.sl(np.array(pts))
@@ -62,7 +68,7 @@ def build(k,c,N,A,D):
     roads=unary_union([LineString(r).buffer(h_+.6,cap_style=2) for h_,r in st]) if st else Polygon()
     pol=[]; cnt=0
     for h_,r in st:
-        g=np.round(t.game(np.array(LineString(r).simplify(.5).coords))*5).astype('<i2'); pol.append(np.concatenate([[len(g),int(h_*10)],g.ravel()]).astype('<i2')); cnt+=len(g)
+        g=np.round(t.game(np.array(LineString(r).simplify(.5).coords))*5).clip(-32000,32000).astype('<i2'); pol.append(np.concatenate([[len(g),int(h_*10)],g.ravel()]).astype('<i2')); cnt+=len(g)
     out['st']=b64(np.concatenate(pol))
     # ---- edificios
     B=[]; lots=[]; pts=[]
@@ -97,12 +103,14 @@ def build(k,c,N,A,D):
         if abs(s_)>BACK and s_<0 or s_>t.L+AHEAD: continue
         lat=sg*al; wu,wv=min(wu,120),min(wv,120); B.append((s_,lat,wu,wv,h,th)); 
         if al<60: occ.append(box(s_-wv/2-1.2,lat-wu/2-1.2,s_+wv/2+1.2,lat+wu/2+1.2))
+    sdiv=5 if t.L+AHEAD>6100 else 10
+    if sdiv!=10: out['sdiv']=sdiv
     B.sort(); q=np.zeros(len(B),dtype=[('s','<u2'),('l','<i2'),('h','<u2'),('w','u1'),('d','u1'),('y','i1'),('k','u1')]) 
-    for i,(s_,la,wu,wv,h,th) in enumerate(B): q[i]=(round((s_+300)*10),round(la*20),round(h*10),min(255,round(wu*2)),min(255,round(wv*2)),round(th/(math.pi/2)*127),rnd.randrange(256))
+    for i,(s_,la,wu,wv,h,th) in enumerate(B): q[i]=(max(0,min(65535,round((s_+300)*sdiv))),max(-32000,min(32000,round(la*20))),round(h*10),min(255,round(wu*2)),min(255,round(wv*2)),round(th/(math.pi/2)*127),rnd.randrange(256))
     out['b']=b64(q)
     # ---- cruces: semáforos reales y cebras
     P=[(float(a[0]),float(b[0]),r['class']) for r in D[z,'infrastructure'] if r['class'] in('traffic_signals','crossing') and wkb(r['geometry'])[0]==1 for a,b,_ in [t.sl(t.w(n.xy(*wkb(r['geometry'])[1][0][0])))]]
-    P=sorted(x for x in P if abs(x[1])<24); sig=[x[0] for x in P if x[2]=='traffic_signals']; zeb=[x[0] for x in P if x[2]=='crossing']; name=lambda s_,r=45:(min(((abs(a-s_),b) for a,b in cr if abs(a-s_)<r),default=(0,''))[1])
+    P=sorted(x for x in P if abs(x[1])<24); sig=[x[0] for x in P if x[2]=='traffic_signals']; zeb=[x[0] for x in P if x[2]=='crossing']; name=lambda s_:min(((abs(a-s_),b) for a,b in cr if abs(a-s_)<45),default=min(((abs(a-s_),b) for a,b in cr if abs(a-s_)<120),default=(0,'')))[1]
     cand=[]; clus=lambda L:[L[0]]+[b for a,b in zip(L,L[1:]) if b-a>30] if L else []
     for s_ in clus(sig): cand.append((s_,1))
     for s_ in clus(zeb): 
@@ -135,8 +143,10 @@ def build(k,c,N,A,D):
                 g=g.simplify(1.5 if kd!='w' else 3)
                 for x in (g.geoms if hasattr(g,'geoms') else [g]):
                     if x.geom_type=='Polygon' and x.area>(120 if kd!='w' else 300): F.append((kd,x))
-    wat=unary_union([g for a,g in F if a=='w']) if F else Polygon(); fs=[]
-    for a,g in F: q_=np.round(t.game(np.array(g.exterior.coords)[:-1])*2.5).clip(-32000,32000).astype('<i2'); fs.append([a,b64(q_)])
+    wat=unary_union([g for a,g in F if a=='w']) if F else Polygon(); fs=[]; seen_f=set()
+    for a,g in F:
+        q_=np.round(t.game(np.array(g.exterior.coords)[:-1])*2.5).clip(-32000,32000).astype('<i2'); enc=b64(q_)
+        if (a,enc) not in seen_f: seen_f.add((a,enc)); fs.append([a,enc])
     out['f']=fs
     # ---- árboles: los de OpenStreetMap y relleno verosímil, sin pisar casas, calles ni agua
     tree=STRtree(occ) if occ else None; T=[]; real=[]
@@ -149,7 +159,7 @@ def build(k,c,N,A,D):
     def ok(s_,la,r=1.5):
         if tree is not None and abs(la)>EDGE+.2 and any(occ[j].intersects(Point(s_,la)) for j in tree.query(Point(s_,la))): return False
         i=int((s_+BACK)/2); p=Point(t.T[i][0]+math.cos(t.h[i])*la,t.T[i][1]+math.sin(t.h[i])*la); return not roads.contains(p) and not wat.contains(p) and (abs(la)>15 or roads.distance(p)>2)
-    den={'centro':.4,'trescruces':.75,'pasomolino':.6,'lateja':.6,'cerro':.55,'playapascual':.8,'ciudadplata':.75}[k]
+    den={'centro':.4,'ciudadvieja':.32,'pocitos':.45,'trescruces':.75,'pasomolino':.6,'lateja':.6,'cerro':.58,'laboyada':.68,'playapascual':.8,'ciudadplata':.75}[k]
     for i in range(int(-150//step),int((t.L+AHEAD-10)//step)):
         s_=i*step+rnd.random()*4; la=None
         if byc[i]: la=min(byc[i],key=abs)
@@ -168,8 +178,15 @@ def build(k,c,N,A,D):
     out['k']=tk; out['m']={}
     for nm in HITOS:
         for r in D[z,'building']:
-            if r['names'] and r['names']['primary']==nm: g_=Polygon(W(wkb(r['geometry'])[1][:1])[0]); p=np.array(g_.centroid.coords[0]); s_,la,i=t.sl(p); g=t.game(p)[0]; m=np.array(g_.minimum_rotated_rectangle.exterior.coords)[:3]; e=m[1]-m[0]; out['m'][nm]=[round(float(x),2) for x in(*g,s_[0],la[0],np.hypot(*e),np.hypot(*(m[2]-m[1])),math.atan2(e[1],e[0]))]
-    if z=='mvd': p=t.w(n.xy(-56.16405,-34.89745)); s_,la,_=t.sl(p); out['m']['Obelisco']=[round(float(x)) for x in(*t.game(p)[0],s_[0],la[0])]
+            if r['names'] and r['names']['primary']==nm:
+                g_=Polygon(W(wkb(r['geometry'])[1][:1])[0]); p=np.array(g_.centroid.coords[0]); s_,la,i=t.sl(p)
+                if abs(la[0])<4200:
+                    g=t.game(p)[0]; m=np.array(g_.minimum_rotated_rectangle.exterior.coords)[:3]; e=m[1]-m[0]
+                    out['m'][nm]=[round(float(x),2) for x in(*g,s_[0],la[0],np.hypot(*e),np.hypot(*(m[2]-m[1])),math.atan2(e[1],e[0]))]
+    if z=='mvd':
+        for nm,(lo,la0) in (('Obelisco',(-56.16405,-34.89745)),('Letras de Montevideo',(-56.13775,-34.91085)),('Puerta de la Ciudadela',(-56.20085,-34.90655)),('Estadio Luis Tróccoli',(-56.25187,-34.86731))):
+            p=t.w(n.xy(lo,la0)); s_,la,_=t.sl(p)
+            if abs(la[0])<3600: out['m'][nm]=[round(float(x)) for x in(*t.game(p)[0],s_[0],la[0])]
     nm=collections.Counter(); 
     print(k,'largo',t.L,'datos hasta',int(t.end),'radio mín %.0f'%(1/t.kmax),'desvío máx %.1f m'%t.off,'por',[x for x,_ in t.names.most_common(6)],'edif',len(B),'alt med %.1f máx %.0f'%(np.median([b[4] for b in B]),max(b[4] for b in B)),'frente',sum(abs(b[1])-b[2]/2<18 for b in B),'calles',len(st),'cruces',len(C),'semáf',sum(x[1] for x in C),'de',tot,'suelos',collections.Counter(a for a,_ in fs),'árboles',sum(x!=0 for x in T),'reales',len(real),'tanques',len(tk),'puentes',out['o'],'hitos',{a:b[2:] for a,b in out['m'].items() if abs(b[3])<3000},'KB',len(json.dumps(out))//1024); print('   ',[(int(a),l,x) for a,l,x in C],flush=True)
     return out

@@ -84,15 +84,17 @@ class Game {
   // --------------------------------------------------------------- flujo
   load(i) {
     this.stageIndex = i; this.stage = STAGES[i]; const real = this.stage.real ? realStage(this.stage.id) : null; this.path.reset(11 + i * 37 + this.level * 5, real?.heads); setRoute(real?.crossings ?? null);
-    this.road.setStage(this.stage); this.env.setStage(this.stage); this.roadside.setStage(this.stage); this.uruguay.setStage(this.stage); this._look();
-    this.player.reset(); this.rivals.reset(this.level); this.traffic.reset(0); this.crossings.reset(); this.raceTime = 0; this.hurt = 0; this._syncMenu();
+    this.road.setStage(this.stage); this.env.setStage(this.stage); this.roadside.setStage(this.stage); this.uruguay.setStage(this.stage); this.traffic.setStage(this.stage); this._look();
+    this.player.reset(); this.rivals.reset(this.level); this.traffic.reset(0); this.crossings.reset(); this.hud.frame = 0; this.raceTime = 0; this.hurt = 0; this._syncMenu();
   }
   /** Hora y clima. En AUTO la hora sale del reloj del dispositivo y el clima se sortea antes de cada carrera. */
   _look() {
     if (!this.stage) return; const s = this.settings, h = s.get('hour'), k = s.get('sky'), hour = h === 'auto' ? hourNow() : h, sky = k === 'auto' ? this.skyRoll : k, key = this.stage.id + hour + sky;
-    if (key !== this.lookKey) { // hornear el cielo cuesta unos milisegundos: sólo si algo cambió
+    if (key !== this.lookKey) { // hornear el cielo cuesta unos milisegundos: sólo si cambió el cielo
       this.lookKey = key; const look = this.look = atmosphere(this.stage, hour, sky);
-      for (const x of [this.env, this.roadside, this.traffic, this.crossings, this.weather]) x.setLook(look);
+      const skyKey = (this.stage.hours?.[hour] ? this.stage.id : '') + hour + sky, bake = skyKey !== this.skyBakeKey; this.skyBakeKey = skyKey;
+      this.env.setLook(look, bake);
+      for (const x of [this.roadside, this.traffic, this.crossings, this.weather, this.uruguay]) x.setLook(look);
       this.road.uniforms.uWet.value = look.wet; s.factor = { rain: look.rain, puddles: look.puddles }; this._water();
     }
     this._syncMenu();
@@ -100,7 +102,7 @@ class Game {
   _water() { const r = this.settings.level('rain'); this.weather.setRain(r); this.road.uniforms.uRain.value = r; this.road.setPuddles(this.settings.level('puddles')); }
   start() {
     this.audio.start(); if (this.state === 'paused') return this.resume();
-    this.audio.raceSong(); this.load(this.stageIndex); this.state = 'count'; this.count = 3.2; this.lastCount = 4; $('menu').hidden = true; $('hud').hidden = false; this.touch.show(this.coarse); this.hud.touch = this.input.autoPush = this.coarse; document.body.classList.toggle('coarse', this.coarse); this.rig.p.lat = this.player.lat; this.hud.layout(innerWidth, innerHeight); document.activeElement?.blur();
+    this.audio.raceSong(); this.load(this.stageIndex); this.state = 'count'; this.count = 3.2; this.lastCount = 4; $('menu').hidden = true; $('hud').hidden = false; this.touch.show(this.coarse); this.hud.touch = this.input.autoPush = this.coarse; document.body.classList.toggle('coarse', this.coarse); this.rig.p.lat = this.player.lat; this.hud.frame = 0; this.hud.layout(innerWidth, innerHeight); document.activeElement?.blur();
   }
   pause() { this.state = 'paused'; this.touch.show(false); $('result').hidden = false; $('result').innerHTML = '<strong>PAUSA</strong>'; $('play').textContent = 'SEGUIR'; $('menu').hidden = false; $('play').focus(); }
   resume() { this.state = 'race'; this.touch.show(this.coarse); $('menu').hidden = true; $('result').hidden = true; $('play').textContent = 'CORRER'; }

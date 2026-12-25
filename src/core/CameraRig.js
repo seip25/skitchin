@@ -6,8 +6,8 @@ const VIEWS = [{ d: 4.7, h: 2.05, look: 1.35 }, { d: 3.3, h: 1.45, look: 1.2 }, 
 /** Cámara de persecución en coordenadas de pista: FOV dinámico, alabeo, retardo y sacudida. */
 export class CameraRig {
   constructor(path) {
-    this.path = path; this.camera = new THREE.PerspectiveCamera(62, 1, 0.12, 3200); this.view = 0; this.t = 0;
-    this.mirror = new THREE.PerspectiveCamera(46, 3.4, 0.2, 3200);
+    this.path = path; this.camera = new THREE.PerspectiveCamera(62, 1, 0.18, 7000); this.view = 0; this.t = 0;
+    this.mirror = new THREE.PerspectiveCamera(46, 3.4, 0.2, 7000);
     this.p = { d: 5, h: 2, lat: 5.25, roll: 0, fov: 62, lag: 0, y: 0, air: 0, dip: 0, dipV: 0 }; this.tgt = new THREE.Vector3(); this.orbit = 0.5;
   }
   /** Golpe de resorte al aterrizar. */

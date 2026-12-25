@@ -12,6 +12,25 @@ const PEDS = 12, GREEN = 10, AMBER = 1.8, RED = 10, STOP_LINE = 4.2;
 let route = null;
 /** Esquinas reales [s, semáforo, nombre] de un barrio, o null para los cruces procedurales. */
 export function setRoute(list) { route = list; }
+/** Acorta prefijos formales de OpenStreetMap para que el nomenclátor y el HUD se lean de un vistazo. */
+export function shortStreet(name) {
+  if (!name) return '';
+  return name
+    .replace(/^Ruta Nacional\s+/i, 'Ruta ')
+    .replace(/^Brigadier General\s+/i, 'Brig. Gral. ')
+    .replace(/^Avenida\s+/i, 'Av. ')
+    .replace(/^Bulevar\s+/i, 'Bvar. ')
+    .replace(/^Rambla\s+/i, 'Rbla. ')
+    .replace(/^Camino\s+/i, 'Cno. ')
+    .replace(/^Libertador\s+/i, 'Lib. ')
+    .replace(/\bPresidente\s+/gi, 'Pte. ')
+    .replace(/\bIngeniero\s+/gi, 'Ing. ')
+    .replace(/\bDoctora\s+/gi, 'Dra. ')
+    .replace(/\bDoctor\s+/gi, 'Dr. ')
+    .replace(/\bGeneral\s+/gi, 'Gral. ')
+    .replace(/\bCoronel\s+/gi, 'Cnel. ')
+    .replace(/^Calle\s+/i, '');
+}
 
 /** Cruce i de la ciudad: posición y tipo salen sólo del índice. Esquiva pórticos, el puente y los postes de luz. */
 export function crossingAt(i) {
@@ -90,9 +109,10 @@ export class Crossings {
 
   /** Nomenclátor con el nombre de la calle que cruza. */
   _name(c, k) {
-    const m = this.plates[k], x = m.ctx; m.visible = !!c.name; if (!c.name) return; x.fillStyle = '#123f86'; x.fillRect(0, 0, 512, 112); x.strokeStyle = '#fff'; x.lineWidth = 5; x.strokeRect(7, 7, 498, 98); x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle';
-    let px = 62; do { x.font = `700 ${px}px "Helvetica Neue", Arial, sans-serif`; px -= 3; } while (x.measureText(c.name).width > 470 && px > 20); x.fillText(c.name, 256, 60); m.material.map.needsUpdate = true;
-    const z = c.light ? 1 : 0.62; m.scale.setScalar(z); this.path.toWorld(c.s + (c.light ? 5.4 : -3.6), c.light ? 6.2 : 11.25, c.light ? 7.4 : 1.75, m.position); m.rotation.y = -this.path.heading(c.s);
+    const m = this.plates[k], x = m.ctx; const label = shortStreet(c.name); m.visible = !!label; if (!label) return;
+    x.fillStyle = '#0f3c85'; x.fillRect(0, 0, 512, 112); x.strokeStyle = '#eef4ff'; x.lineWidth = 6; x.strokeRect(8, 8, 496, 96); x.fillStyle = '#ffffff'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    let px = 64; do { x.font = `700 ${px}px "Helvetica Neue", Arial, sans-serif`; px -= 3; } while (x.measureText(label).width > 466 && px > 22); x.fillText(label, 256, 60); m.material.map.needsUpdate = true;
+    const z = c.light ? 1.08 : 0.68; m.scale.setScalar(z); this.path.toWorld(c.s + (c.light ? 5.4 : -3.6), c.light ? 6.2 : 11.25, c.light ? 7.45 : 1.78, m.position); m.rotation.y = -this.path.heading(c.s);
   }
 
   /** Metros libres hasta la línea donde este auto debe detenerse, o Infinity. */

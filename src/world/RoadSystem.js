@@ -157,10 +157,17 @@ export class RoadSystem {
     const V = VERGE.length;
     fill(seg.verge, V * 2, (c, s) => {
       // El lado izquierdo recorre el perfil al revés para mantener el mismo sentido de los triángulos.
-      const left = c < V, [l, y, nx, ny] = VERGE[left ? V - 1 - c : c - V], lat = left ? -l : l;
+      const left = c < V, idx = left ? V - 1 - c : c - V;
+      let [l, y, nx, ny] = VERGE[idx];
+      if (this.real && idx >= 4) {
+        // En barrios reales la acera termina en 15.5 m: así no tapa plazas, playas ni el río y nunca se pliega en curvas cerradas.
+        if (idx === 4) { l = 15.1; y = 0.13; }
+        else { l = 15.5; y = -0.14; }
+      }
+      const lat = left ? -l : l;
       const hill = smoothstep(24, 90, l) * this.hills * (3.2 + 4 * snoise(s * 0.006 + (left ? 40 : 0), l * 0.012));
       // La cara vertical del cordón necesita UV propia o su base tangente degenera.
-      const u = VERGE[left ? V - 1 - c : c - V] === VERGE[0] ? Math.sign(lat) * (l - CURB_H) : lat;
+      const u = idx === 0 ? Math.sign(lat) * (l - CURB_H) : lat;
       return [lat, y * (l > 20 ? this.hills : 1) + hill, left ? -nx : nx, ny, u];
     });
     const R = RAIL.length;
@@ -175,6 +182,7 @@ export class RoadSystem {
   groundHeight(s, lat) { return Math.abs(lat) > ROAD_HALF ? CURB_H : 0; }
 
   setStage(stage) {
+    this.real = !!stage.real;
     this.hills = stage.hills ?? 1 - stage.urban;
     this.uniforms.uUrban.value = stage.grass !== undefined ? 1 - stage.grass : smoothstep(0.4, 0.8, stage.urban);
     for (const s of this.segments) s.rail.visible = stage.rail ?? stage.urban < 0.5;

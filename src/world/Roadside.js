@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CURB_H, LAMP_H, LAMP_LAT, LAMP_SPACING, LAYER_NO_REFLECT, ROAD_HALF, VIEW_AHEAD, VIEW_BEHIND } from '../config.js';
-import { hash, lerp, smoothstep } from '../utils/math.js';
+import { clamp, hash, lerp, smoothstep } from '../utils/math.js';
 import { box, cyl, merge, part, rbox, rod, tube, vertexPBR } from '../utils/geometry.js';
 import { billboardTextures, canvasTexture, coniferTexture, highwaySign, leafyTexture, makeCanvas, palmTexture, tuftTexture } from './ProceduralTextures.js';
 import { nearCrossing } from './Crossings.js';
@@ -126,7 +126,7 @@ export class Roadside {
       };
       return mat;
     };
-    const leafMat = (tex) => wind(new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.55 }));
+    const leafMat = (tex) => wind(new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.92, metalness: 0 }));
     const N = 110;
     const types = { conifer: coniferTree(), leafy: leafyTree(), palm: palmTree() };
     const tex = { conifer: coniferTexture(), leafy: leafyTexture(), palm: palmTexture() };
@@ -136,7 +136,7 @@ export class Roadside {
     bark.customProgramCacheKey = () => 'bark';
     this.trees = {};
     for (const k of Object.keys(types)) this.trees[k] = [this._instanced(types[k].leaves, leafMat(tex[k]), N), this._instanced(types[k].trunk, bark, N)];
-    this.trees.leafy[0].material.roughness = 0.9; // hoja mate: con sol alto la copa no se quema
+    this.trees.leafy[0].material.roughness = 0.94;
     this.treeField = this._field(650 / (N - 1), (i, slot, s) => {
       const set = this.trees[this.stage.tree], h = hash(i, 1), side = hash(i, 2) < 0.5 ? 1 : -1, u = this.stage.urban;
       if (this.real) { // árboles del barrio: uno por casilla, ya ubicados sin pisar casas ni calles
@@ -378,18 +378,49 @@ function coniferTree() {
   return { leaves: cards(list), trunk: cyl(0.05, 0.24, H, 8, { color: 0x2b2019, rough: 0.75, pos: [0, H / 2, 0] }) };
 }
 function leafyTree(bush = false) {
-  const list = [], n = bush ? 42 : 74, cy = bush ? 1.6 : 6.4, R = bush ? [2.1, 1.7, 2.1] : [3.1, 2.8, 3.1];
-  for (let i = 0; i < n; i++) {
-    const u = hash(i, 81) * 2 - 1, a = i * 2.39996, r = 0.55 + 0.45 * Math.cbrt(hash(i, 82)), q = Math.sqrt(1 - u * u), d = new THREE.Vector3(q * Math.cos(a), u, q * Math.sin(a)), s = 2.0 + hash(i, 83) * 1.1;
-    list.push({ m: cardMatrix(d.x * R[0] * r, cy + d.y * R[1] * r, d.z * R[2] * r, Math.atan2(d.x, d.z) + (hash(i, 84) - 0.5) * 1.6, -u * 0.7).multiply(new THREE.Matrix4().makeTranslation(0, -s / 2, 0)), w: s, h: s, n: d.clone().add(new THREE.Vector3(0, 0.35, 0)).normalize(), ao: 0.45 + 0.55 * (u * 0.5 + 0.5) });
+  const list = [];
+  if (bush) {
+    for (let i = 0; i < 42; i++) {
+      const u = hash(i, 81) * 2 - 1, a = i * 2.39996, r = 0.5 + 0.5 * Math.cbrt(hash(i, 82)), q = Math.sqrt(1 - u * u), d = new THREE.Vector3(q * Math.cos(a), u, q * Math.sin(a)), s = 1.9 + hash(i, 83) * 1.0;
+      list.push({ m: cardMatrix(d.x * 2.1 * r, 1.5 + d.y * 1.5 * r, d.z * 2.1 * r, Math.atan2(d.x, d.z) + (hash(i, 84) - 0.5) * 1.6, -u * 0.6).multiply(new THREE.Matrix4().makeTranslation(0, -s / 2, 0)), w: s, h: s, n: d.clone().add(new THREE.Vector3(0, 0.55, 0)).normalize(), ao: 0.55 + 0.45 * (u * 0.5 + 0.5) });
+    }
+    return { leaves: cards(list), trunk: cyl(0.08, 0.14, 1.2, 7, { color: 0x4b4034, rough: 0.85, pos: [0, 0.6, 0] }) };
   }
-  const bark = { color: 0x2f261f, rough: 0.7 };
-  return { leaves: cards(list), trunk: merge([cyl(0.12, 0.22, 4.6, 9, { ...bark, pos: [0, 2.3, 0] }), rod([0, 4, 0], [1.4, 6.6, 0.4], 0.07, bark), rod([0, 3.8, 0], [-1.2, 6.4, 0.9], 0.07, bark), rod([0, 4.2, 0], [0.1, 7, -1.3], 0.07, bark)]) };
+  // Copa orgánica en varios lóbulos (estilo plátano montevideano), en lugar de una esfera rígida.
+  const lobes = [
+    [0.0, 7.6, 0.0, 2.5, 2.0, 2.5, 22],
+    [1.7, 6.6, 0.7, 2.1, 1.7, 2.1, 15],
+    [-1.6, 6.4, 1.1, 2.0, 1.6, 2.0, 14],
+    [0.3, 6.5, -1.7, 2.1, 1.7, 2.1, 14],
+    [-1.1, 7.1, -1.1, 1.8, 1.5, 1.8, 11],
+  ];
+  let idx = 0;
+  for (const [cx, cy, cz, rx, ry, rz, cnt] of lobes) {
+    for (let i = 0; i < cnt; i++, idx++) {
+      const u = hash(idx, 81) * 2 - 1, a = idx * 2.39996, r = 0.45 + 0.55 * Math.cbrt(hash(idx, 82)), q = Math.sqrt(1 - u * u);
+      const d = new THREE.Vector3(q * Math.cos(a), u, q * Math.sin(a)), s = 2.0 + hash(idx, 83) * 1.15;
+      const px = cx + d.x * rx * r, py = cy + d.y * ry * r, pz = cz + d.z * rz * r;
+      const nrm = new THREE.Vector3(px * 0.25 + d.x * 0.5, 0.75 + d.y * 0.45, pz * 0.25 + d.z * 0.5).normalize();
+      list.push({ m: cardMatrix(px, py, pz, Math.atan2(d.x, d.z) + (hash(idx, 84) - 0.5) * 1.8, -u * 0.65).multiply(new THREE.Matrix4().makeTranslation(0, -s / 2, 0)), w: s, h: s, n: nrm, ao: 0.56 + 0.44 * clamp((py - 4.4) / 4.8) });
+    }
+  }
+  const bark = { color: 0x625a4c, rough: 0.86 }, limb = { color: 0x524b3f, rough: 0.88 };
+  return {
+    leaves: cards(list),
+    trunk: merge([
+      cyl(0.18, 0.29, 4.4, 9, { ...bark, pos: [0, 2.2, 0] }),
+      cyl(0.27, 0.36, 0.65, 9, { ...limb, pos: [0, 0.32, 0] }),
+      rod([0, 3.9, 0], [1.6, 6.4, 0.6], 0.095, bark),
+      rod([0, 3.8, 0], [-1.5, 6.2, 1.0], 0.09, bark),
+      rod([0, 4.1, 0], [0.2, 6.4, -1.6], 0.09, bark),
+      rod([0, 4.3, 0], [-0.9, 6.8, -0.9], 0.075, limb),
+    ]),
+  };
 }
-function palmTree() {
+export function palmTree() {
   const H = 10.5, list = [], top = new THREE.Vector3(0.9, H, 0.2);
   for (let i = 0; i < 24; i++) { const a = i * 2.39996, lift = hash(i, 91); list.push({ m: cardMatrix(top.x, top.y, top.z, a, -0.45 - lift * 1.15, (hash(i, 92) - 0.5) * 0.5), w: 1.5, h: 3.4 + hash(i, 93) * 0.7, bend: 0.42, seg: 5, n: new THREE.Vector3(-Math.sin(a) * 0.5, 0.85, -Math.cos(a) * 0.5).normalize(), ao: 1 - lift * 0.45 }); }
-  return { leaves: cards(list), trunk: tube([[0, -0.2, 0], [0.12, H * 0.35, 0], [0.45, H * 0.7, 0.1], [0.9, H, 0.2]], 0.17, { color: 0x4a3c2e, rough: 0.8 }, 14, 9) };
+  return { leaves: cards(list), trunk: tube([[0, -0.2, 0], [0.12, H * 0.35, 0], [0.45, H * 0.7, 0.1], [0.9, H, 0.2]], 0.17, { color: 0x5a4c3b, rough: 0.85 }, 14, 9) };
 }
 function crossCards(w, h) {
   return cards([0, 1.05, 2.1].map((a) => ({ m: cardMatrix(0, -0.03, 0, a, 0), w, h, n: new THREE.Vector3(0, 1, 0.2).normalize() })));
