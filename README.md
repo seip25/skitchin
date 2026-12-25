@@ -38,6 +38,15 @@ El impulso es automático; se juega con dos pulgares, en vertical o apaisado.
 - **En el aire:** desliza la palanca para elegir la pirueta, o toca `TRUCO`. `AGARRE` se mantiene apretado.
 - `GOLPE` y `TURBO` aparecen únicamente cuando sirven.
 
+## Tránsito
+
+- **Autos:** en la calle hay siempre 6 rápidos cada 4 lentos en tu mano, y 4 de frente. Los rápidos llegan por detrás, te pasan y buscan carril; los lentos van casi siempre por la derecha.
+- **Cruces:** cada dos cuadras, más o menos, hay un semáforo o una cebra con baliza. Los autos frenan en rojo y cuando cruza gente. Los apurados sólo ceden si la persona les queda justo delante.
+- **La jugada:** cuélgate de un rápido, adelanta y suelta cuando avise `¡VA A FRENAR!`. Si no sueltas, sales igual `DE LARGO` con la inercia, pero con menos impulso.
+- **Peatones:** no frenan por ti. Chocar a uno te tira; pasarle al ras lo asusta y suma puntos.
+
+La frecuencia de cruces, los tiempos del semáforo y la cantidad de gente están al comienzo de `src/world/Crossings.js`.
+
 ## Música
 
 Cinco canciones originales, escritas para este juego y tocadas en vivo por el navegador: no hay grabaciones, samples ni archivos de audio, así que no dependen de licencias de terceros.
@@ -93,6 +102,7 @@ src/
   world/
     RoadPath.js               eje curvo infinito de la carretera
     RoadSystem.js             tramos reciclados y material del asfalto mojado
+    Crossings.js              semáforos, cebras y peatones
     Roadside.js               farolas, árboles, edificios, carteles, rampas, barandas, objetos
     Environment.js            cielo, PMREM, montañas, skyline, rayos, sol y sombras
     Atmosphere.js             hora x clima: una receta que leen todos los sistemas

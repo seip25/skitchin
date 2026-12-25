@@ -58,6 +58,7 @@ export class GameAudio {
   punch(hit) { this.burst('bandpass', 900, 2200, 0.1, 0.25); if (hit) { this.tone('sine', 170, 55, 0.14, 0.6, 0.08); this.burst('lowpass', 1600, 300, 0.12, 0.6, 0.08); } }
   pickup() { [660, 880, 1320].forEach((f, i) => this.tone('triangle', f, f, 0.12, 0.16, i * 0.06)); }
   beep(hi) { this.tone('square', hi ? 1040 : 520, hi ? 1040 : 520, hi ? 0.4 : 0.14, 0.12); }
+  scare() { const f = 230 + Math.random() * 190; this.tone('sawtooth', f, f * 1.7, 0.16, 0.1); this.tone('sawtooth', f * 1.7, f * 1.2, 0.2, 0.09, 0.14); }
   honk() { [392, 494].forEach((f) => this.tone('sawtooth', f, f * 0.995, 0.42, 0.09)); }
   scrape() { this.burst('bandpass', 3600, 2100, 0.28, 0.45, 0, 4); }
   thunder(delay) { this.burst('lowpass', 420, 60, 2.8, 0.9, delay); this.burst('lowpass', 1500, 130, 0.5, 0.35, delay); this.burst('lowpass', 160, 45, 4, 0.6, delay + 0.5); }

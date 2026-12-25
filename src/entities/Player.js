@@ -191,6 +191,7 @@ export class Player {
 
   // ------------------------------------------------------------------ SKITCHING
   _hitch(car) {
+    this.peak = car.v;
     if (this.mode === 'air' && this.airT > 0.3) { this.tricks.land(); this.tricks.add('ENGANCHE AÉREO', 300); this._cash('bien'); } this.roll = 0;
     this.mode = 'skitch'; this.car = car; car.hitched = true; this.hitchT = 0; this.offset = clamp(this.lat - car.lat, -car.W / 2 + 0.42, car.W / 2 - 0.42); this.vy = 0; this.spin = this.flip = 0;
     this.gap0 = car.s - car.L / 2 - this.s; this.lat0 = this.lat - car.lat - this.offset; this.y0 = this.y; this.shake = 0.8; this.on.hitch?.(car); this.on.drift?.(false);
@@ -205,26 +206,37 @@ export class Player {
     this.lean = damp(this.lean, this.steer * 0.14 + (c.tLat - c.lat) * 0.06, 7, dt);
     this.stamina -= dt * (5.2 + this.tension * 4 + this.water * 5) / R.hitch; this.boostBank = Math.min(1, this.hitchT / 3.5);
     if (Math.floor(this.hitchT * 2) > Math.floor((this.hitchT - dt) * 2)) this.score += 10;
-    const out = !input.hold('hitch') && this.hitchT > 0.25;
-    if (this.stamina <= 0) { this._release(false); this.on.toast?.('SIN AGARRE', 0, 1); } else if (out) this._release(true, input);
+    this.peak = Math.max(this.peak, c.v); const out = !input.hold('hitch') && this.hitchT > 0.25;
+    if (this.stamina <= 0) { this._release(false); this.on.toast?.('SIN AGARRE', 0, 1); } else if (out) this._release(true, input, world);
+    else if (c.stopping && this.hitchT > 0.5 && c.v < this.peak * 0.74) this._release('pasa', input, world); // el auto frena, tú sigues con la inercia
     else if (c.v < 3) this._release(false);
   }
-  _release(sling, input) {
+  _release(sling, input, world) {
     const c = this.car; if (!c) return; c.hitched = false; this.car = null; this.lastCar = c; this.relT = 1.1; this.mode = 'ride'; this.tension = 0;
     if (sling) { // honda: cuanto más aguantaste, mayor el impulso; la dirección elige por qué lado pasar
-      const b = this.boostBank ?? 0, side = Math.abs(input.steer) > 0.2 ? Math.sign(input.steer) : Math.sign(this.offset || 1);
-      this.v = c.v + 3 + b * 9; this.boost = Math.max(this.boost, 0.35 + b * 1.1); this.vl = side * 9.5; this.safe = Math.max(this.safe, 0.45); if (this.hitchT > 1) this.addScore(80 + this.hitchT * 45, 'SKITCH'); this.on.boost?.();
+      const b = this.boostBank ?? 0, side = Math.abs(input.steer) > 0.2 ? Math.sign(input.steer) : this._freeSide(c, world), v = c.stopping ? Math.max(c.v, this.peak * 0.88) : c.v;
+      if (sling === 'pasa') { this.v = Math.max(this.peak * 0.9, c.v + 3); this.passT = 0.6; this.passSide = side; this.vl = side * 9.5; this.safe = Math.max(this.safe, 0.6); this.addScore(80 + this.hitchT * 45, 'DE LARGO'); this.on.release?.(true); return; }
+      this.v = v + 3 + b * 9; if (c.stopping) { this.passT = 0.6; this.passSide = side; } this.boost = Math.max(this.boost, 0.35 + b * 1.1); this.vl = side * 9.5; this.safe = Math.max(this.safe, 0.45); if (this.hitchT > 1) this.addScore(80 + this.hitchT * 45, 'SKITCH'); this.on.boost?.();
     }
     this.on.release?.(sling);
   }
 
+  /** Lado con más lugar para pasar al auto que se deja atrás. */
+  _freeSide(c, world) {
+    const room = (k) => { const lat = c.lat + k * 1.75; if (Math.abs(lat) > ROAD_HALF + 1) return 0; let g = 60; for (const o of world?.traffic.cars ?? []) { if (o === c) continue; const d = o.s - this.s; if (d > -4 && Math.abs(o.lat - lat) < o.W / 2 + 0.4) g = Math.min(g, d); } return g - (lat < 0 ? 25 : 0); };
+    const l = room(-1), r = room(1); return Math.abs(l - r) < 6 ? Math.sign(this.offset || 1) : l > r ? -1 : 1;
+  }
+
   // ------------------------------------------------------------------ colisiones
   _collide(dt, traffic) {
+    this.passT = Math.max(0, (this.passT ?? 0) - dt);
     for (const c of traffic.cars) {
       if (c === this.car || this.mode === 'grind' || (this.mode === 'roof' && c === this.deck)) continue;
       const dl = this.lat - c.lat, ds = this.s - c.s, ox = c.W / 2 + 0.28 - Math.abs(dl), os = c.L / 2 + 0.32 - Math.abs(ds);
       if (ox > -0.75 && ox < 0 && os > 0 && !c.passed && this.y < 1 && Math.abs(this.v - c.v * c.dir) > 9 && this.mode !== 'skitch') { c.passed = true; this.addScore(70, 'POR UN PELO'); this._flow(0.07); }
-      if (ox <= 0 || os <= 0) continue;
+      if (ox <= 0 || os <= -0.6) continue;
+      if (c === this.lastCar && this.passT > 0) { this.lat += this.passSide * Math.min(ox + 0.05, 12 * dt); continue; } // se abre por el costado del auto que frena, sin perder velocidad
+      if (os <= 0) continue;
       const d = (this.s - c.s) * c.dir; if (this.y > c.veh.deck(clamp(c.L / 2 - d, 0, c.L)) - 0.5 && !(this.low && this.mode === 'air')) continue;
       if (this.mode === 'skitch') { this._release(false); this.crash(22, 'CHOQUE'); return; }
       const rel = this.v - c.v * c.dir;

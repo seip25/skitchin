@@ -3,6 +3,7 @@ import { CURB_H, LAMP_H, LAMP_LAT, LAMP_SPACING, LAYER_NO_REFLECT, ROAD_HALF, VI
 import { hash, lerp, smoothstep } from '../utils/math.js';
 import { box, cyl, merge, part, rbox, rod, tube, vertexPBR } from '../utils/geometry.js';
 import { billboardTextures, canvasTexture, coniferTexture, highwaySign, leafyTexture, makeCanvas, palmTexture, tuftTexture } from './ProceduralTextures.js';
+import { nearCrossing } from './Crossings.js';
 import { facadeMaterial } from './shaders/facade.glsl.js';
 
 const LINE_GAP = 98, LINE_VIEW = 440, RAIL_L = 17, RAIL_H = 0.68; // rampas y barandas
@@ -247,10 +248,11 @@ export class Roadside {
     // Sólo donde no circulan autos: la doble línea amarilla o la acera derecha. Tres figuras: rampa suelta, baranda suelta
     // y línea completa (rampa -> baranda -> rampa) para encadenar trucos sin tocar el piso.
     this._field(LINE_GAP, (i, slot, s) => {
-      const h = hash(i, 51), walk = hash(i, 53) < 0.55, lat = walk ? 12.35 : 0, base = walk ? CURB_H : 0, k = kinds[walk ? 1 : 0], on = s > 60, line = h > 0.55, S = s + hash(i, 52) * 28;
+      const h = hash(i, 51), walk = hash(i, 53) < 0.55, lat = walk ? 12.35 : 0, base = walk ? CURB_H : 0, k = kinds[walk ? 1 : 0], on = s > 60, line = h > 0.55, len = line ? 50 : 0, ok = (x) => { for (let q = -10; q <= len + 24; q += 8) if (nearCrossing(x + q, 9)) return false; return true; };
+      const S = [hash(i, 52) * 28, 0, 14, 28, 40].map((d) => s + d).find(ok), free = S !== undefined; // nunca encima de una cebra
       const ramp = (r, at, show) => { r.mesh.visible = show; r.s = -1e6; if (!show) return; Object.assign(r, k, { s: at, lat, base }); r.mesh.geometry = k.geo; this._place(r.mesh, at, lat, base); };
-      ramp(pool[slot * 2], S, on && (line || h < 0.33)); ramp(pool[slot * 2 + 1], S + 50, on && line);
-      const r = this.rails[slot], c = S + (line ? 22 : 0), show = on && h >= 0.33; r.mesh.visible = show; r.s0 = r.s1 = -1e6;
+      ramp(pool[slot * 2], S, free && on && (line || h < 0.33)); ramp(pool[slot * 2 + 1], S + 50, free && on && line);
+      const r = this.rails[slot], c = S + (line ? 22 : 0), show = free && on && h >= 0.33; r.mesh.visible = show; r.s0 = r.s1 = -1e6;
       if (show) { Object.assign(r, { s0: c - RAIL_L / 2, s1: c + RAIL_L / 2, lat, y: base + RAIL_H }); this._place(r.mesh, c, lat, base); }
     }, { offset: 40, ahead: LINE_VIEW - VIEW_BEHIND });
   }

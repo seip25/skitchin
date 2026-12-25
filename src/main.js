@@ -15,6 +15,7 @@ import { setAnisotropy } from './world/ProceduralTextures.js';
 import { Player } from './entities/Player.js';
 import { Rivals } from './entities/Rivals.js';
 import { RIDES } from './entities/Rider.js';
+import { Crossings } from './world/Crossings.js';
 import { TrafficSystem } from './entities/TrafficSystem.js';
 import { PlanarReflection } from './rendering/PlanarReflection.js';
 import { PostProcessing } from './rendering/PostProcessing.js';
@@ -51,7 +52,7 @@ class Game {
     const scene = this.scene = new THREE.Scene(); this.path = new RoadPath(7);
     await say('ASFALTO…'); this.road = new RoadSystem(scene, this.path);
     await say('CIUDAD…'); this.env = new Environment(scene, renderer); this.roadside = new Roadside(scene, this.path, this.env, this.road.uniforms); this.weather = new WeatherSystem(scene, scene.fog);
-    await say('TRÁFICO…'); this.traffic = new TrafficSystem(scene, this.path, this.road.uniforms);
+    await say('TRÁFICO…'); this.traffic = new TrafficSystem(scene, this.path, this.road.uniforms); this.crossings = this.traffic.crossings = new Crossings(scene, this.path, this.road.uniforms);
     await say('CORREDORES…'); this.player = new Player(scene, this.path, this._events()); await nextFrame(); this.rivals = new Rivals(scene, this.path);
     this.rig = new CameraRig(this.path); this.camera = this.rig.camera; this.camera.layers.enableAll(); scene.add(this.camera);
 
@@ -69,7 +70,7 @@ class Game {
     s.watch('reflections', (v) => this.reflection.setScale(v));
     s.watch('scale', () => { this.dyn = 1; this.ceil = 1; this.resize(); }); s.watch('adaptive', (v) => { if (!v) { this.dyn = 1; this.resize(); } });
     addEventListener('resize', () => this.resize());
-    this.env.onThunder = (d) => this.audio.thunder(d); this.traffic.onHonk = () => this.audio.honk(); this.audio.onSong = (s) => this.hud.toast(`♪ ${s.name}`, 0, 1);
+    this.env.onThunder = (d) => this.audio.thunder(d); this.traffic.onHonk = () => this.audio.honk(); this.crossings.onScare = () => this.audio.scare(); this.audio.onSong = (s) => this.hud.toast(`♪ ${s.name}`, 0, 1);
 
     this.time = 0; this.state = 'menu'; this.level = 0; this.stageIndex = +(query.get('stage') ?? 0) % STAGES.length; this.fps = 60; this.acc = { t: 0, n: 0 };
     await say('CLIMA…'); this._menu(); this.load(this.stageIndex); this.resize();
@@ -83,14 +84,14 @@ class Game {
   load(i) {
     this.stageIndex = i; this.stage = STAGES[i]; this.path.reset(11 + i * 37 + this.level * 5);
     this.road.setStage(this.stage); this.env.setStage(this.stage); this.roadside.setStage(this.stage); this._look();
-    this.player.reset(); this.rivals.reset(this.level); this.traffic.reset(0); this.raceTime = 0; this.hurt = 0; this._syncMenu();
+    this.player.reset(); this.rivals.reset(this.level); this.traffic.reset(0); this.crossings.reset(); this.raceTime = 0; this.hurt = 0; this._syncMenu();
   }
   /** Hora y clima. En AUTO la hora sale del reloj del dispositivo y el clima se sortea antes de cada carrera. */
   _look() {
     if (!this.stage) return; const s = this.settings, h = s.get('hour'), k = s.get('sky'), hour = h === 'auto' ? hourNow() : h, sky = k === 'auto' ? this.skyRoll : k, key = this.stage.id + hour + sky;
     if (key !== this.lookKey) { // hornear el cielo cuesta unos milisegundos: sólo si algo cambió
       this.lookKey = key; const look = this.look = atmosphere(this.stage, hour, sky);
-      for (const x of [this.env, this.roadside, this.traffic, this.weather]) x.setLook(look);
+      for (const x of [this.env, this.roadside, this.traffic, this.crossings, this.weather]) x.setLook(look);
       this.road.uniforms.uWet.value = look.wet; s.factor = { rain: look.rain, puddles: look.puddles }; this._water();
     }
     this._syncMenu();
@@ -171,7 +172,8 @@ class Game {
       p.update(dt, this.state === 'over' ? IDLE : i, this);
       if (this.state === 'race') { if (p.s >= this.stage.length) this.finish(false); else if (p.health <= 0) this.finish(true); }
     } else { p.v = 0; p.steer = 0; p._visual(dt, IDLE); }
-    this.rivals.update(dt, p, this.traffic, this.weather, this.settings, racing);
+    this.crossings.update(dt, p, this.traffic, this.time);
+    this.rivals.update(dt, p, this.traffic, this.weather, this.settings, racing, this.crossings.peds);
 
     if (racing && p.y < 0.05 + (Math.abs(p.lat) > 10.5 ? 0.14 : 0) && p.v > 3 && p.mode !== 'roof') { const dr = p.mode === 'drift'; this.weather.footSpray(p.pos, this.path.heading(p.s), p.v, p.water * 1.3 + 0.1 + (dr ? 1.1 : 0), dt, 0.24, dr ? -p.driftDir : 0); }
     if (p.mode === 'grind') this.weather.sparks(p.pos, this.path.heading(p.s), p.v, dt * 260); else if (p.fury > 0 && p.mode === 'ride') this.weather.sparks(p.pos, this.path.heading(p.s), p.v, dt * 70);

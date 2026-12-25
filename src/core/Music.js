@@ -81,8 +81,8 @@ export class Music {
     // Amplificador: recorte de graves, distorsión y parlante de 12 pulgadas.
     const amp = (k, p, v, bright) => chain(gain(1), filt('highpass', 130), filt('peaking', 750, 0.8, 5), drive(k, 0.18), filt('highpass', 85), filt('peaking', 420, 0.9, -4), filt('peaking', bright, 1, 5), filt('lowpass', 4700, 0.8), filt('lowpass', 5600, 0.6), pan(p), gain(v), this.mix);
     const lead = gain(0.34); lead.connect(this.mix); lead.connect(this.room); const echo = c.createDelay(1), fb = gain(0.26), ew = gain(0.3); echo.delayTime.value = 0.29; lead.connect(ew).connect(echo); echo.connect(fb).connect(echo); echo.connect(this.mix);
-    this.bus = { gL: amp(13, -0.78, 0.34, 2300), gR: amp(11, 0.78, 0.34, 2750), lead: chain(gain(1), filt('highpass', 260), filt('peaking', 1100, 0.8, 5), drive(9, 0.1), filt('peaking', 2600, 1, 3), filt('lowpass', 5200, 0.7), lead), bass: chain(gain(1), drive(2.6, 0.25), filt('lowpass', 1500), filt('peaking', 90, 0.9, 3), gain(0.55), this.mix) };
-    this.drums = chain(gain(0.95), drive(1.25, 0), this.mix); this.drums.connect(this.room); this.pans = Object.fromEntries(Object.entries(DRUM_MIX).map(([k, [, p]]) => [k, chain(pan(p), this.drums)]));
+    this.bus = { gL: amp(13, -0.78, 0.44, 2300), gR: amp(11, 0.78, 0.44, 2750), lead: chain(gain(1), filt('highpass', 260), filt('peaking', 1100, 0.8, 5), drive(9, 0.1), filt('peaking', 2600, 1, 3), filt('lowpass', 5200, 0.7), lead), bass: chain(gain(1), drive(2.6, 0.25), filt('lowpass', 1500), filt('peaking', 90, 0.9, 3), gain(0.55), this.mix) };
+    this.drums = chain(gain(0.95), drive(1.25, 0), gain(1.35), this.mix); this.drums.connect(this.room); this.pans = Object.fromEntries(Object.entries(DRUM_MIX).map(([k, [, p]]) => [k, chain(pan(p), this.drums)]));
   }
 
   _buf(key, make, sr = SR) { let b = this.bufs.get(key); if (!b) { const d = make(); b = this.ctx.createBuffer(1, d.length, sr); b.getChannelData(0).set(d); this.bufs.set(key, b); } return b; }

@@ -3,6 +3,7 @@ import { CURB_H, LAYER_NO_REFLECT, MAX_ROAD_CARS, ROAD_HALF, VIEW_AHEAD, VIEW_BE
 import { lerp, puddleThreshold, smoothstep, snoise } from '../utils/math.js';
 import { asphaltTextures, concreteTextures, grassTextures, roadMacroTexture } from './ProceduralTextures.js';
 import * as G from './shaders/road.glsl.js';
+import { CROSS_SLOTS } from './Crossings.js';
 
 const SEG = 48, ROWS = 24;
 const COUNT = Math.ceil((VIEW_AHEAD + VIEW_BEHIND) / SEG) + 1;
@@ -31,6 +32,7 @@ export class RoadSystem {
       uCars: { value: Array.from({ length: MAX_ROAD_CARS }, () => new THREE.Vector4()) },
       uCarFx: { value: Array.from({ length: MAX_ROAD_CARS }, () => new THREE.Vector4()) },
       uRiders: { value: Array.from({ length: 6 }, () => new THREE.Vector3(0, -1e5, 0)) },
+      uCross: { value: Array.from({ length: CROSS_SLOTS }, () => new THREE.Vector2(-1e5, 0)) }, // cruces: s de cada cebra
       uLampColor: { value: new THREE.Color() }, uUrban: { value: 0 },
     };
     this.roadMaterial = this._roadMaterial();
