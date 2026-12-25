@@ -58,7 +58,7 @@ export class Rivals {
         }
         // De vez en cuando se lucen con una pirueta.
         r.tHop -= dt; if (r.tHop < 0 && !r.car && !r.hop && Math.abs(rel) > 3 && Math.abs(rel) < 70) { r.hop = { t: 0, k: Math.floor(Math.random() * 4), d: Math.random() < 0.5 ? -1 : 1 }; r.tHop = 6 + Math.random() * 12; }
-        if (r.hop) { const h = r.hop; h.t += dt / 0.95; const u = Math.min(1, h.t), e = clamp((u - 0.12) / 0.74), a = e * e * (3 - 2 * e) * 6.2832; r.y = 6 * u * (1 - u); r.flip = h.k === 0 ? a : h.k === 1 ? -a : 0; r.spin = h.k === 2 ? a * h.d : 0; r.roll = h.k === 3 ? a * h.d : 0; if (u >= 1) { r.hop = null; r.y = r.flip = r.spin = r.roll = 0; } }
+        if (r.hop) { const h = r.hop; h.t += dt / 0.95; const u = Math.min(1, h.t), e = clamp((u - 0.12) / 0.74), a = e * e * (3 - 2 * e) * 6.2832; r.y = 4.2 * u * (1 - u); r.flip = h.k === 0 ? a : h.k === 1 ? -a : 0; r.spin = h.k === 2 ? a * h.d : 0; r.roll = h.k === 3 ? a * h.d : 0; if (u >= 1) { r.hop = null; r.y = r.flip = r.spin = r.roll = 0; } }
         // Pelea: si te tiene al lado, te busca.
         if (Math.abs(rel) < 1.9 && Math.abs(p.lat - r.lat) < 1.7 && p.mode !== 'crash' && p.y < 0.9 && !r.hop && r.cd <= 0) { r.cd = 2.8 + Math.random() * 3 - this.level * 0.4; st.hit = 1; st.hitSide = Math.sign(p.lat - r.lat) || 1; r.strike = 0.22; }
         if (r.strike > 0) { r.strike -= dt; if (r.strike <= 0 && Math.abs(r.s - p.s) < 2.1 && Math.abs(p.lat - r.lat) < 1.9 && p.safe <= 0 && p.mode !== 'crash') { p._damage(6 + this.level * 2); p.vl += st.hitSide * 4; p.shake = 0.8; p.on.punched?.(); } }

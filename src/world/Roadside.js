@@ -249,8 +249,8 @@ export class Roadside {
     this._field(LINE_GAP, (i, slot, s) => {
       const h = hash(i, 51), walk = hash(i, 53) < 0.55, lat = walk ? 12.35 : 0, base = walk ? CURB_H : 0, k = kinds[walk ? 1 : 0], on = s > 60, line = h > 0.55, S = s + hash(i, 52) * 28;
       const ramp = (r, at, show) => { r.mesh.visible = show; r.s = -1e6; if (!show) return; Object.assign(r, k, { s: at, lat, base }); r.mesh.geometry = k.geo; this._place(r.mesh, at, lat, base); };
-      ramp(pool[slot * 2], S, on && (line || h < 0.33)); ramp(pool[slot * 2 + 1], S + 47, on && line);
-      const r = this.rails[slot], c = S + (line ? 25 : 0), show = on && h >= 0.33; r.mesh.visible = show; r.s0 = r.s1 = -1e6;
+      ramp(pool[slot * 2], S, on && (line || h < 0.33)); ramp(pool[slot * 2 + 1], S + 50, on && line);
+      const r = this.rails[slot], c = S + (line ? 22 : 0), show = on && h >= 0.33; r.mesh.visible = show; r.s0 = r.s1 = -1e6;
       if (show) { Object.assign(r, { s0: c - RAIL_L / 2, s1: c + RAIL_L / 2, lat, y: base + RAIL_H }); this._place(r.mesh, c, lat, base); }
     }, { offset: 40, ahead: LINE_VIEW - VIEW_BEHIND });
   }

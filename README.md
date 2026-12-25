@@ -49,7 +49,8 @@ El impulso es automático; se juega con dos pulgares, en vertical o apaisado.
 - **Botón de truco:** elige solo, según el tiempo de vuelo y el vehículo. Suma 720, doble mortal, águila, zancada, bala y superman; tailwhip en el monopatín; kickflip, heelflip y 360 flip en el skate; sin manos en la moto.
 - **Agarre:** safety, mute, indy, método o superman según la dirección. Se combina con cualquier giro y paga por tiempo.
 - **Barandas:** se suben solas al ir de frente o al caer cerca (la moto no). Rampa, baranda y rampa forman una línea: la cadena de trucos sigue viva hasta que tocas el suelo. El techo de un auto también la mantiene.
-- **Catapulta:** saltar justo después de soltarte de un auto da un salto más alto.
+- **Salto común:** es bajo (menos de un metro) y da para un truco rápido. No pasa por encima de los autos: si saltas contra uno, chocas. Un truco suelto en el piso suma puntos, pero no turbo.
+- **Volar sobre el tráfico:** sólo con una rampa o con la catapulta, que es saltar justo después de soltarte de un auto.
 - **Aterrizaje:** terminar el truco justo antes de tocar el suelo es `¡PERFECTO!` (×1,5). Empezarlo muy tarde paga la mitad, o te tira.
 - **Flujo:** trucos, enganches y pasadas al ras llenan la barra azul y dan velocidad. Llena, desata la furia: 7 segundos con puntos dobles y más velocidad máxima.
 
