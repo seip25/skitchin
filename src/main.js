@@ -69,7 +69,7 @@ class Game {
     s.watch('reflections', (v) => this.reflection.setScale(v));
     s.watch('scale', () => { this.dyn = 1; this.ceil = 1; this.resize(); }); s.watch('adaptive', (v) => { if (!v) { this.dyn = 1; this.resize(); } });
     addEventListener('resize', () => this.resize());
-    this.env.onThunder = (d) => this.audio.thunder(d); this.traffic.onHonk = () => this.audio.honk();
+    this.env.onThunder = (d) => this.audio.thunder(d); this.traffic.onHonk = () => this.audio.honk(); this.audio.onSong = (s) => this.hud.toast(`♪ ${s.name}`, 0, 1);
 
     this.time = 0; this.state = 'menu'; this.level = 0; this.stageIndex = +(query.get('stage') ?? 0) % STAGES.length; this.fps = 60; this.acc = { t: 0, n: 0 };
     await say('CLIMA…'); this._menu(); this.load(this.stageIndex); this.resize();
@@ -98,7 +98,7 @@ class Game {
   _water() { const r = this.settings.level('rain'); this.weather.setRain(r); this.road.uniforms.uRain.value = r; this.road.setPuddles(this.settings.level('puddles')); }
   start() {
     this.audio.start(); if (this.state === 'paused') return this.resume();
-    this.load(this.stageIndex); this.state = 'count'; this.count = 3.2; this.lastCount = 4; $('menu').hidden = true; $('hud').hidden = false; this.touch.show(this.coarse); this.hud.touch = this.input.autoPush = this.coarse; document.body.classList.toggle('coarse', this.coarse); this.rig.p.lat = this.player.lat; this.hud.layout(innerWidth, innerHeight); document.activeElement?.blur();
+    this.audio.raceSong(); this.load(this.stageIndex); this.state = 'count'; this.count = 3.2; this.lastCount = 4; $('menu').hidden = true; $('hud').hidden = false; this.touch.show(this.coarse); this.hud.touch = this.input.autoPush = this.coarse; document.body.classList.toggle('coarse', this.coarse); this.rig.p.lat = this.player.lat; this.hud.layout(innerWidth, innerHeight); document.activeElement?.blur();
   }
   pause() { this.state = 'paused'; this.touch.show(false); $('result').hidden = false; $('result').innerHTML = '<strong>PAUSA</strong>'; $('play').textContent = 'SEGUIR'; $('menu').hidden = false; $('play').focus(); }
   resume() { this.state = 'race'; this.touch.show(this.coarse); $('menu').hidden = true; $('result').hidden = true; $('play').textContent = 'CORRER'; }
@@ -157,7 +157,7 @@ class Game {
 
   step(dt) {
     const { player: p, input: i } = this; i.poll();
-    if (i.pressed('settings')) this.panel.toggle(); if (i.pressed('camera')) this.rig.next(); if (i.pressed('mute')) this.audio.toggleMute();
+    if (i.pressed('settings')) this.panel.toggle(); if (i.pressed('camera')) this.rig.next(); if (i.pressed('mute')) this.audio.toggleMute(); if (i.pressed('song')) this.audio.skipSong();
     if (i.pressed('confirm') && (this.state === 'menu' || this.state === 'paused') && !$('play').disabled) { this.start(); i.endFrame(); return; }
     if (i.pressed('pause')) { if (this.state === 'race') this.pause(); else if (this.state === 'paused') this.resume(); }
     if (this.state === 'paused') { i.endFrame(); return; }
@@ -199,6 +199,7 @@ class Game {
   loop(t) {
     const raw = (t - this.last) / 1000; this.last = t; const dt = clamp(raw, 0.001, 0.05);
     this.step(this._tempo(dt)); this.render(dt); this._adapt(raw);
+    const p = this.player; this.audio.mix(this.state === 'menu' || this.state === 'paused' ? this.state : 'race', this.slowT > 0 || (p.mode === 'crash' && p.crashT < 0.9)); // también en pausa, cuando step() no corre
   }
 
   /** Resolución dinámica: baja rápido si no llega a 60, sube despacio y recuerda el techo que falló. */

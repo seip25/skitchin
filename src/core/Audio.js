@@ -1,6 +1,7 @@
 import { clamp } from '../utils/math.js';
+import { Music } from './Music.js';
 
-/** Sonido 100 % sintetizado con WebAudio: lluvia, viento, ruedas, motor del auto enganchado y efectos. */
+/** Sonido 100 % sintetizado con WebAudio: música (Music.js), lluvia, viento, ruedas, motor del auto enganchado y efectos. */
 export class GameAudio {
   constructor(settings) { this.settings = settings; this.muted = false; }
 
@@ -14,8 +15,25 @@ export class GameAudio {
     this.rain = loop('highpass', 2600, 0.3); this.rainLow = loop('bandpass', 520, 0.5); this.wind = loop('bandpass', 320, 1.1); this.wheels = loop('bandpass', 900, 0.8); this.hiss = loop('highpass', 4200, 0.4); this.slide = loop('bandpass', 1700, 2.4);
     this.eng = [52, 104.6, 157].map((f, i) => { const o = c.createOscillator(); o.type = i ? 'sawtooth' : 'square'; o.frequency.value = f; const g = c.createGain(); g.gain.value = [0.5, 0.3, 0.14][i]; o.connect(g); return { o, g, f }; });
     this.engF = c.createBiquadFilter(); this.engF.type = 'lowpass'; this.engF.frequency.value = 420; this.engG = c.createGain(); this.engG.gain.value = 0; this.eng.forEach((e) => { e.g.connect(this.engF); e.o.start(); }); this.engF.connect(this.engG).connect(this.master);
+    this.music = new Music(c, this.master); this.settings.watch('music', (v) => { this._mvol(); if (v > 0 && !this.music.ev && this.next !== undefined) this.song(this.next); else if (!v) this.music.stop(); });
+    this.settings.watch('song', (v) => { if (v !== 'auto' && this.next !== undefined) this.song(+v); });
+    setInterval(() => { if (c.state === 'running' && this.music.tick()) this.song(this._after()); }, 60);
+    document.addEventListener('visibilitychange', () => (document.hidden ? c.suspend() : c.resume())); // nada de música con el teléfono en el bolsillo
   }
   _vol() { this.master?.gain.setTargetAtTime(this.muted ? 0 : this.settings.get('volume') * 0.8, this.ctx.currentTime, 0.05); }
+  // ---------------------------------------------------------------- música
+  _after() { const s = this.settings.get('song'); return s === 'auto' ? (this.next ?? Math.floor(Math.random() * 5)) + 1 : +s; }
+  /** Pone una canción. onSong(canción) avisa para mostrar el nombre. */
+  song(i) { this.next = i; if (!this.music || !this.settings.get('music')) return; this.music.play(i).then((s) => { if (this.music.ev && this.music.song === s) this.onSong?.(s); }); }
+  /** Al largar: arranca la lista, o cambia de tema si ya venía sonando. */
+  raceSong() { if (this.music) this.song(this._after()); }
+  skipSong() { if (this.music) { if (this.settings.get('song') !== 'auto') this.settings.set('song', 'auto'); this.song((this.next ?? 0) + 1); } }
+  _mvol() { this.music?.vol.gain.setTargetAtTime(this.settings.get('music') * (this.mood === 'race' ? 1 : 0.6), this.ctx.currentTime, 0.12); }
+  /** Menú y pausa suenan lejos; una caída o la cámara lenta apagan los agudos un instante. */
+  mix(mood, dull) {
+    if (!this.music) return; if (mood !== this.mood) { this.mood = mood; this._mvol(); }
+    this.music.tone.frequency.setTargetAtTime(mood !== 'race' ? 750 : dull ? 900 : 18000, this.ctx.currentTime, dull ? 0.05 : 0.14);
+  }
   toggleMute() { this.muted = !this.muted; this._vol(); return this.muted; }
 
   update(p, traffic, rain, active) {

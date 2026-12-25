@@ -1,7 +1,7 @@
 const KEYS = {
   ArrowUp: ['push'], KeyW: ['push'], ArrowDown: ['brake'], KeyS: ['brake'], ArrowLeft: ['left'], KeyA: ['left'], ArrowRight: ['right'], KeyD: ['right'],
   Space: ['hitch', 'jump'], KeyE: ['hitch', 'star'], KeyJ: ['jump'], ShiftLeft: ['drift'], ShiftRight: ['drift'], KeyF: ['punch'], KeyQ: ['turbo'],
-  KeyH: ['settings'], KeyV: ['camera'], KeyM: ['mute'], KeyP: ['pause'], Escape: ['pause'], Enter: ['confirm'], Digit1: ['w1'], Digit2: ['w2'], Digit3: ['turbo'], KeyR: ['restart'],
+  KeyH: ['settings'], KeyV: ['camera'], KeyM: ['mute'], KeyN: ['song'], KeyP: ['pause'], Escape: ['pause'], Enter: ['confirm'], Digit1: ['w1'], Digit2: ['w2'], Digit3: ['turbo'], KeyR: ['restart'],
 };
 const PAD = { 0: ['jump', 'confirm'], 1: ['punch'], 2: ['hitch', 'star'], 3: ['turbo'], 5: ['drift'], 6: ['brake'], 7: ['push'], 9: ['pause'], 14: ['left'], 15: ['right'] };
 

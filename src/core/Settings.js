@@ -24,6 +24,8 @@ export class Settings {
       smaa: true,
       slowmo: true, // cámara lenta breve al despegar de una rampa
       volume: 0.7,
+      music: 0.6, // 0 la apaga
+      song: 'auto', // auto (van pasando) o el número de canción
     };
     this.listeners = new Map();
   }

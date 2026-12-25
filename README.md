@@ -24,7 +24,8 @@ Requiere Node 20.19 o superior y un navegador con WebGL2 y aceleración por hard
 | `F` · `1` `2` | golpe · elegir bate o cadena |
 | `Q` | turbo |
 | En el aire | Flechas o `WASD` eligen la pirueta, `Espacio`/`E` hace una distinta cada vez, `F` mantiene un agarre |
-| `H` `V` `M` `P` | ajustes, cámara, sonido, pausa |
+| `H` `V` `P` | ajustes, cámara, pausa |
+| `M` `N` | silencio, otra canción |
 
 También funciona con gamepad.
 
@@ -36,6 +37,20 @@ El impulso es automático; se juega con dos pulgares, en vertical o apaisado.
 - **Derecha, botón grande:** cambia solo entre `SALTAR`, `ENGANCHAR` (mantén apretado), `SOLTAR` y `TRUCO`.
 - **En el aire:** desliza la palanca para elegir la pirueta, o toca `TRUCO`. `AGARRE` se mantiene apretado.
 - `GOLPE` y `TURBO` aparecen únicamente cuando sirven.
+
+## Música
+
+Cinco canciones originales, escritas para este juego y tocadas en vivo por el navegador: no hay grabaciones, samples ni archivos de audio, así que no dependen de licencias de terceros.
+
+| Canción | Estilo | BPM |
+| --- | --- | --- |
+| Asfalto caliente | punk rock | 184 |
+| Paragolpes | rock | 138 |
+| Sin frenos | hardcore | 206 |
+| Cadena oxidada | metal callejero | 116 |
+| Marea negra | surf punk | 172 |
+
+Van pasando solas. En los ajustes (`H` o el engranaje) se elige una fija o se baja la música sin tocar los efectos. Las partituras están en `src/core/Songs.js`, escritas como texto (`E` acorde abierto, `e` apagado con la palma, `-` deja sonar), y los instrumentos en `src/core/Music.js`.
 
 ## Piruetas y flujo
 
@@ -73,7 +88,7 @@ Cuanto más tiempo sigas enganchado, mayor será el impulso, pero el agarre se g
 src/
   main.js                     clase Game: carga, estados, bucle, resolución dinámica
   config.js                   carriles, capas de render y las tres ciudades
-  core/                       ajustes, entrada, audio sintetizado, cámaras
+  core/                       ajustes, entrada, audio sintetizado, música (Music.js, Songs.js), cámaras
   assets/AssetLoader.js       ÚNICO punto para conectar .glb y .hdr propios
   world/
     RoadPath.js               eje curvo infinito de la carretera
@@ -111,7 +126,7 @@ export const ASSETS = {
 
 ## Ajustes
 
-`H` abre el panel: hora, clima, sombras, oclusión ambiental, reflejos, lluvia, charcos, bloom, gotas en el lente, resolución, SMAA y volumen, todo en tiempo real. Con *Resolución dinámica* activa, el juego baja la resolución interna si no llega a 60 FPS y la recupera cuando sobra margen.
+`H` abre el panel: hora, clima, sombras, oclusión ambiental, reflejos, lluvia, charcos, bloom, gotas en el lente, resolución, SMAA, volumen, música y canción, todo en tiempo real. Con *Resolución dinámica* activa, el juego baja la resolución interna si no llega a 60 FPS y la recupera cuando sobra margen.
 
 Parámetros de URL: `?q=baja|media|alta|ultra` (calidad inicial), `?stage=0|1|2` (ciudad), `?hora=amanecer|dia|atardecer|noche`, `?clima=despejado|nublado|lluvia|tormenta`, `?manual` (sin bucle, para depurar con `__game.step(dt)` y `__game.render(dt)`).
 
