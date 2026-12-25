@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="theme-color" content="#0b0f13" />
+  <title>Skitch Storm</title>
+  <script type="module" crossorigin src="./assets/index-BsOXwcyF.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CH6JDqe6.css">
+</head>
+<body>
+  <canvas id="view"></canvas>
+
+  <div id="hud" hidden>
+    <div id="mirror" class="plate-frame" aria-label="Retrovisor"></div>
+    <div id="toasts" aria-live="polite"></div>
+    <div id="bank"><i></i></div>
+    <div id="prompt"></div>
+
+    <section class="plate left">
+      <div class="names"><span id="rname"></span><div class="bar foe" id="rhp"><i></i></div><span>TÚ</span><div class="bar" id="hpwrap"><i id="hp"></i></div><span class="dim">AGARRE</span><div class="bar grip" id="stwrap"><i id="st"></i></div></div>
+      <div class="slots"><div class="slot" id="slot0"></div><div class="slot" id="slot1"></div><div class="slot" id="slot2"></div></div>
+    </section>
+    <section class="plate right">
+      <div class="lcd pos"><b id="pos">10</b><sup>º</sup></div>
+      <div class="lcd time" id="time">00:00</div>
+      <div class="lcd spd"><b id="speed">0</b><small id="unit">km/h</small></div>
+      <div class="lcd city"><b id="dist"></b><span id="city"></span><div class="prog" id="prog"><i></i></div></div>
+      <div class="score" id="score">000000</div>
+    </section>
+  </div>
+  <div id="big" aria-live="assertive"></div>
+
+  <div id="touch" hidden>
+    <div id="steer" aria-label="Palanca: arrastra para girar, hacia abajo para frenar"><div id="stick"><i id="knob"></i><span>ARRASTRA PARA GIRAR</span></div></div>
+    <button id="tturbo" class="small off">TURBO</button><button id="tpunch" class="small off">GOLPE</button><button id="tmain">SALTAR</button>
+    <button id="tpause" aria-label="Pausa">❚❚</button>
+  </div>
+
+  <main id="menu">
+    <h1>SKITCH<br /><em>STORM</em></h1>
+    <p class="sub">Engánchate a los autos, suelta a tiempo y llega primero.</p>
+    <div id="result" hidden></div>
+    <div class="opts">
+      <span>Vehículo</span><div class="pick" id="rides" role="radiogroup" aria-label="Vehículo"></div>
+      <span>Ciudad</span><div class="pick" id="cities" role="radiogroup" aria-label="Ciudad"></div>
+      <span>Hora</span><div class="pick" id="hours" role="radiogroup" aria-label="Hora del día"></div>
+      <span>Clima</span><div class="pick" id="skies" role="radiogroup" aria-label="Clima"></div>
+    </div>
+    <p id="ridedesc"></p>
+    <button id="play" disabled>CARGANDO…</button>
+    <dl class="keys">
+      <dt>W A S D / flechas</dt><dd>impulso, dirección, freno</dd>
+      <dt>Espacio</dt><dd>engancharse (mantener) o saltar</dd>
+      <dt>Shift</dt><dd>derrape con mini-turbo</dd>
+      <dt>F · 1 2</dt><dd>golpe · elegir arma</dd>
+      <dt>Q</dt><dd>turbo</dd>
+      <dt>En el aire</dt><dd>A/D giro, W/S mortal (volver a pulsar), E estrella, F agarre</dd>
+      <dt>H · V · M · P</dt><dd>ajustes, cámara, sonido, pausa</dd>
+    </dl>
+  </main>
+  <aside id="settings" hidden></aside>
+  <button id="gear" aria-label="Ajustes">⚙</button>
+</body>
+</html>
