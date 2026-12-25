@@ -1,0 +1,64 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+
+/*
+ * ===========================  PUNTO ÚNICO PARA TUS MODELOS REALES  ===========================
+ * Todo el juego funciona sin archivos externos. Para usar modelos propios:
+ *   1. Copia los archivos a /public/models y /public/hdr.
+ *   2. Cambia el `null` correspondiente por la ruta, p. ej.  sedan: 'models/sedan.glb'
+ * Si un archivo falta o falla, se avisa por consola y se mantiene la malla procedural.
+ *
+ * CONVENCIONES DE LOS .GLB
+ *   - Unidades en metros, Y arriba, el frente mirando a -Z, origen en el suelo y centrado.
+ *   - Autos: se escalan al largo del tipo (VEHICLES en VehicleFactory.js). Si el material de la
+ *     carrocería se llama "paint" (o contiene esa palabra) recibe el color aleatorio del tráfico.
+ *     Las luces de freno/faros y las ruedas procedurales se ocultan: usa las del modelo.
+ *   - Patinador: si el .glb trae animaciones se reproducen por nombre: "skate", "skitch", "air",
+ *     "crash" (ver Player.useModel). Con un solo clip, se usa siempre ese.
+ */
+export const ASSETS = {
+  hdr: null, //      'hdr/storm_2k.hdr'  -> reemplaza el IBL del cielo procedural
+  skater: null, //   'models/skater.glb'
+  sedan: null, //    'models/sedan.glb'
+  suv: null,
+  van: null,
+  taxi: null,
+  sport: null,
+  pickup: null,
+  bus: null,
+  truck: null,
+};
+
+const base = import.meta.env?.BASE_URL ?? './';
+const cache = new Map();
+
+/** Devuelve el gltf (compartido) o null si no hay ruta configurada / no se pudo cargar. */
+export function loadModel(name) {
+  const url = ASSETS[name];
+  if (!url) return Promise.resolve(null);
+  if (!cache.has(name)) {
+    cache.set(name, new GLTFLoader().loadAsync(base + url).then((gltf) => {
+      gltf.scene.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } });
+      return gltf;
+    }).catch((e) => { console.warn(`[assets] No se pudo cargar "${url}", sigue la malla procedural.`, e); return null; }));
+  }
+  return cache.get(name);
+}
+
+/** Escala un modelo para que mida `length` metros en Z y lo apoya en el suelo. */
+export function fitToLength(object, length) {
+  const box = new THREE.Box3().setFromObject(object), size = box.getSize(new THREE.Vector3());
+  object.scale.multiplyScalar(length / size.z);
+  box.setFromObject(object); const c = box.getCenter(new THREE.Vector3());
+  object.position.x -= c.x; object.position.z -= c.z; object.position.y -= box.min.y;
+  return object;
+}
+
+let hdr;
+export function loadHDR(pmrem) {
+  if (!ASSETS.hdr) return Promise.resolve(null);
+  hdr ??= new HDRLoader().loadAsync(base + ASSETS.hdr).then((t) => { const e = pmrem.fromEquirectangular(t).texture; t.dispose(); return e; })
+    .catch((e) => { console.warn('[assets] HDR no disponible, sigue el cielo procedural.', e); return null; });
+  return hdr;
+}

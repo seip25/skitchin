@@ -1,0 +1,214 @@
+import * as THREE from 'three';
+import { STAGES } from './config.js';
+import { clamp } from './utils/math.js';
+import { Settings } from './core/Settings.js';
+import { Input } from './core/Input.js';
+import { GameAudio } from './core/Audio.js';
+import { CameraRig } from './core/CameraRig.js';
+import { RoadPath } from './world/RoadPath.js';
+import { RoadSystem } from './world/RoadSystem.js';
+import { Roadside } from './world/Roadside.js';
+import { Environment } from './world/Environment.js';
+import { atmosphere, hourNow, HOUR_NAMES, rollSky, SKY_NAMES } from './world/Atmosphere.js';
+import { WeatherSystem } from './world/WeatherSystem.js';
+import { setAnisotropy } from './world/ProceduralTextures.js';
+import { Player } from './entities/Player.js';
+import { Rivals } from './entities/Rivals.js';
+import { RIDES } from './entities/Rider.js';
+import { TrafficSystem } from './entities/TrafficSystem.js';
+import { PlanarReflection } from './rendering/PlanarReflection.js';
+import { PostProcessing } from './rendering/PostProcessing.js';
+import { HUD } from './ui/HUD.js';
+import { HOUR_LABEL, SettingsPanel, SKY_LABEL } from './ui/SettingsPanel.js';
+import { TouchControls } from './ui/TouchControls.js';
+
+const $ = (id) => document.getElementById(id);
+const query = new URLSearchParams(location.search);
+const nextFrame = () => new Promise((r) => setTimeout(r, 0)); // cede el hilo para que la pantalla de carga se pinte
+
+class Game {
+  async init() {
+    const say = async (t) => { $('play').textContent = t; await nextFrame(); };
+    // ------------------------------------------------------------- renderer
+    const renderer = this.renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, stencil: false, powerPreference: 'high-performance' });
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping; // lo aplica la escena si se dibuja directo; con post lo hace ToneMappingEffect
+    renderer.toneMappingExposure = 1.3;
+    renderer.shadowMap.enabled = true;
+    // En three r182+ PCFSoftShadowMap se fusionó con PCFShadowMap (que ahora es suave y usa shadow.radius).
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.shadowMap.autoUpdate = false; // una sola actualización por frame aunque haya 3 pases de escena
+    renderer.info.autoReset = false;
+    setAnisotropy(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+
+    this.settings = new Settings(); this.input = new Input(); this.audio = new GameAudio(this.settings);
+    this.coarse = matchMedia('(pointer: coarse)').matches; if (this.coarse) this.settings.preset('baja');
+    if (query.has('q')) this.settings.preset(query.get('q'));
+    if (HOUR_NAMES.includes(query.get('hora'))) this.settings.set('hour', query.get('hora')); if (SKY_NAMES.includes(query.get('clima'))) this.settings.set('sky', query.get('clima'));
+    this.skyRoll = rollSky();
+
+    // ------------------------------------------------------------- mundo
+    const scene = this.scene = new THREE.Scene(); this.path = new RoadPath(7);
+    await say('ASFALTO…'); this.road = new RoadSystem(scene, this.path);
+    await say('CIUDAD…'); this.env = new Environment(scene, renderer); this.roadside = new Roadside(scene, this.path, this.env, this.road.uniforms); this.weather = new WeatherSystem(scene, scene.fog);
+    await say('TRÁFICO…'); this.traffic = new TrafficSystem(scene, this.path, this.road.uniforms);
+    await say('CORREDORES…'); this.player = new Player(scene, this.path, this._events()); await nextFrame(); this.rivals = new Rivals(scene, this.path);
+    this.rig = new CameraRig(this.path); this.camera = this.rig.camera; this.camera.layers.enableAll(); scene.add(this.camera);
+
+    this.reflection = new PlanarReflection(renderer, scene, this.road.uniforms);
+    this.post = new PostProcessing(renderer, scene, this.camera, this.settings);
+    this.hud = new HUD(renderer, scene, this.rig.mirror, this.road.uniforms); this.panel = new SettingsPanel(this.settings);
+    this.touch = new TouchControls(this.input); addEventListener('touchstart', () => { this.coarse = true; }, { once: true, passive: true, capture: true }); // portátiles con pantalla táctil
+
+    // Los SpotLight/PointLight deben iluminar todas las capas.
+    scene.traverse((o) => { if (o.isLight) o.layers.enableAll(); });
+
+    const s = this.settings;
+    s.watch('shadows', (n) => { const l = this.env.sun; l.castShadow = n > 0; if (n) { l.shadow.mapSize.set(n, n); l.shadow.map?.dispose(); l.shadow.map = null; } });
+    s.watch('rain', () => this._water()); s.watch('puddles', () => this._water()); s.watch('hour', () => this._look()); s.watch('sky', () => this._look());
+    s.watch('reflections', (v) => this.reflection.setScale(v));
+    s.watch('scale', () => { this.dyn = 1; this.ceil = 1; this.resize(); }); s.watch('adaptive', (v) => { if (!v) { this.dyn = 1; this.resize(); } });
+    addEventListener('resize', () => this.resize());
+    this.env.onThunder = (d) => this.audio.thunder(d); this.traffic.onHonk = () => this.audio.honk();
+
+    this.time = 0; this.state = 'menu'; this.level = 0; this.stageIndex = +(query.get('stage') ?? 0) % STAGES.length; this.fps = 60; this.acc = { t: 0, n: 0 };
+    await say('CLIMA…'); this._menu(); this.load(this.stageIndex); this.resize();
+    this.step(0.016); this.render(0.016);
+    $('play').disabled = false; $('play').textContent = 'CORRER'; $('play').focus();
+    document.addEventListener('visibilitychange', () => { if (document.hidden && this.state === 'race') this.pause(); });
+    this.last = performance.now(); if (!query.has('manual')) renderer.setAnimationLoop((t) => this.loop(t));
+  }
+
+  // --------------------------------------------------------------- flujo
+  load(i) {
+    this.stageIndex = i; this.stage = STAGES[i]; this.path.reset(11 + i * 37 + this.level * 5);
+    this.road.setStage(this.stage); this.env.setStage(this.stage); this.roadside.setStage(this.stage); this._look();
+    this.player.reset(); this.rivals.reset(this.level); this.traffic.reset(0); this.raceTime = 0; this.hurt = 0; this._syncMenu();
+  }
+  /** Hora y clima. En AUTO la hora sale del reloj del dispositivo y el clima se sortea antes de cada carrera. */
+  _look() {
+    if (!this.stage) return; const s = this.settings, h = s.get('hour'), k = s.get('sky'), hour = h === 'auto' ? hourNow() : h, sky = k === 'auto' ? this.skyRoll : k, key = this.stage.id + hour + sky;
+    if (key !== this.lookKey) { // hornear el cielo cuesta unos milisegundos: sólo si algo cambió
+      this.lookKey = key; const look = this.look = atmosphere(this.stage, hour, sky);
+      for (const x of [this.env, this.roadside, this.traffic, this.weather]) x.setLook(look);
+      this.road.uniforms.uWet.value = look.wet; s.factor = { rain: look.rain, puddles: look.puddles }; this._water();
+    }
+    this._syncMenu();
+  }
+  _water() { const r = this.settings.level('rain'); this.weather.setRain(r); this.road.uniforms.uRain.value = r; this.road.setPuddles(this.settings.level('puddles')); }
+  start() {
+    this.audio.start(); if (this.state === 'paused') return this.resume();
+    this.load(this.stageIndex); this.state = 'count'; this.count = 3.2; this.lastCount = 4; $('menu').hidden = true; $('hud').hidden = false; this.touch.show(this.coarse); this.hud.touch = this.input.autoPush = this.coarse; document.body.classList.toggle('coarse', this.coarse); this.rig.p.lat = this.player.lat; this.hud.layout(innerWidth, innerHeight); document.activeElement?.blur();
+  }
+  pause() { this.state = 'paused'; this.touch.show(false); $('result').hidden = false; $('result').innerHTML = '<strong>PAUSA</strong>'; $('play').textContent = 'SEGUIR'; $('menu').hidden = false; $('play').focus(); }
+  resume() { this.state = 'race'; this.touch.show(this.coarse); $('menu').hidden = true; $('result').hidden = true; $('play').textContent = 'CORRER'; }
+  finish(ko) {
+    this.state = 'over'; const rank = this.finalRank = this.rivals.rankOf(this.player.s), t = this.raceTime, m = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+    this.hud.big(ko ? 'K.O.' : rank === 1 ? '¡1º!' : `${rank}º`, 2200); if (this.player.car) this.player._release(false);
+    setTimeout(() => {
+      const won = !ko && rank <= 3, name = this.stage.name; if (won) { const n = (this.stageIndex + 1) % STAGES.length; if (n === 0) this.level++; this.stageIndex = n; }
+      $('result').innerHTML = `<strong>${ko ? 'FUERA DE CARRERA' : `${rank}º EN ${name}`}</strong>${m} · ${this.player.score} puntos<br>${won ? `Siguiente: ${STAGES[this.stageIndex].name}` : 'Termina entre los tres primeros para avanzar'}`;
+      $('result').hidden = false; $('play').textContent = won ? 'SIGUIENTE CIUDAD' : 'REINTENTAR'; $('menu').hidden = false; $('hud').hidden = true; this.touch.show(false); this.skyRoll = rollSky(); this.state = 'menu'; this.load(this.stageIndex); $('play').focus();
+    }, 2400);
+  }
+
+  _menu() {
+    const group = (el, items, get, pick) => { for (const [k, label] of items) { const b = document.createElement('button'); b.type = 'button'; b.role = 'radio'; b.textContent = label; b.dataset.k = k; b.onclick = () => { pick(k); this._syncMenu(); }; el.append(b); } el.sync = () => [...el.children].forEach((b) => b.setAttribute('aria-checked', b.dataset.k === String(get()))); };
+    group($('rides'), ['inline', 'scooter', 'eskate', 'moto'].map((k) => [k, RIDES[k].short]), () => this.player.rider.kind, (k) => this.player.setRide(k));
+    group($('cities'), STAGES.map((s, i) => [i, s.name]), () => this.stageIndex, (i) => { if (+i !== this.stageIndex || this.state === 'menu') { if (this.state === 'paused') { $('result').hidden = true; $('play').textContent = 'CORRER'; $('hud').hidden = true; this.state = 'menu'; } this.load(+i); } });
+    const names = (l) => [['auto', 'AUTO'], ...Object.entries(l).map(([k, t]) => [k, t.toUpperCase()])], s = this.settings;
+    group($('hours'), names(HOUR_LABEL), () => s.get('hour'), (k) => s.set('hour', k)); group($('skies'), names(SKY_LABEL), () => s.get('sky'), (k) => { if (k === 'auto') this.skyRoll = rollSky(); s.set('sky', k); this._look(); });
+    $('play').onclick = () => this.start(); $('gear').onclick = () => this.panel.toggle();
+  }
+  _syncMenu() {
+    for (const id of ['rides', 'cities', 'hours', 'skies']) $(id).sync?.(); if (!$('hours').sync) return;
+    if (this.look) { $('hours').firstChild.textContent = `AUTO · ${HOUR_LABEL[hourNow()].toUpperCase()}`; $('skies').firstChild.textContent = `AUTO · ${SKY_LABEL[this.skyRoll].toUpperCase()}`; }
+    $('ridedesc').textContent = this.player.ride.desc;
+  }
+
+  _events() {
+    const a = this.audio; return {
+      toast: (t, p, c) => this.hud.toast(t, p, c), hitch: () => { a.hitch(); this.hud.toast('¡ENGANCHADO!', 0, 1); }, release: (s) => s && a.whoosh(), boost: () => a.whoosh(), drift: () => {}, jump: () => a.jump(),
+      land: (v, w) => { a.land(v, w); this.weather.burst(this.player.pos, 10 + Math.round(w * 34 + v * 2), 0.7 + v * 0.05); }, crash: (why) => { a.crash(); this.hud.toast(why, 0, 1); this.weather.burst(this.player.pos, 60, 1.3); }, damage: (n) => { this.hurt = Math.min(1, this.hurt + n / 28); }, scrape: () => a.scrape(), punched: () => a.punch(true),
+    };
+  }
+
+  // --------------------------------------------------------------- simulación
+  _combat() {
+    const p = this.player, i = this.input; if (i.pressed('w1')) p.weapon = p.weapon === 'bate' || !p.items.bate ? null : 'bate'; if (i.pressed('w2')) p.weapon = p.weapon === 'cadena' || !p.items.cadena ? null : 'cadena';
+    if (!i.pressed('punch') || p.punch > 0.25 || p.mode === 'crash' || p.mode === 'air') return;
+    const reach = p.weapon === 'cadena' ? 3 : 2.1, r = this.rivals.list.filter((x) => x.mode !== 'crash' && Math.abs(x.s - p.s) < reach && Math.abs(x.lat - p.lat) < reach).sort((x, y) => Math.abs(x.s - p.s) - Math.abs(y.s - p.s))[0];
+    p.punch = 1; p.rider.st.hit = 1; p.rider.st.hitSide = r ? Math.sign(r.lat - p.lat) || 1 : p.steer < -0.1 ? -1 : 1; this.audio.punch(!!r);
+    if (!r) return; const dmg = { bate: 48, cadena: 36 }[p.weapon] ?? 22, ko = this.rivals.hit(r, dmg, Math.sign(r.lat - p.lat) || 1); p.shake = 0.5; p.addScore(ko ? 500 : 60, ko ? `¡${r.name} AL PISO!` : 'GOLPE');
+    if (p.weapon && --p.items[p.weapon] <= 0) p.weapon = null;
+  }
+  _pickups() {
+    const p = this.player; for (const k of this.roadside.pickups) {
+      if (k.taken || Math.abs(k.s - p.s) > 1.3 || Math.abs(k.lat - p.lat) > 1.15 || p.y > 1.8) continue;
+      k.taken = true; k.group.visible = false; this.audio.pickup();
+      if (k.type === 'vida') { p.health = Math.min(100, p.health + 35); this.hud.toast('+35 VIDA', 0, 1); } else if (k.type === 'turbo') { p.items.turbo = Math.min(3, p.items.turbo + 1); this.hud.toast('TURBO', 0, 1); } else { p.items[k.type] = Math.min(9, p.items[k.type] + 3); p.weapon = k.type; this.hud.toast(k.type.toUpperCase(), 0, 1); }
+    }
+  }
+
+  step(dt) {
+    const { player: p, input: i } = this; i.poll();
+    if (i.pressed('settings')) this.panel.toggle(); if (i.pressed('camera')) this.rig.next(); if (i.pressed('mute')) this.audio.toggleMute();
+    if (i.pressed('confirm') && (this.state === 'menu' || this.state === 'paused') && !$('play').disabled) { this.start(); i.endFrame(); return; }
+    if (i.pressed('pause')) { if (this.state === 'race') this.pause(); else if (this.state === 'paused') this.resume(); }
+    if (this.state === 'paused') { i.endFrame(); return; }
+    this.time += dt;
+    const racing = this.state === 'race' || this.state === 'over';
+    if (this.state === 'count') { this.count -= dt; const n = Math.ceil(this.count); if (n !== this.lastCount) { this.lastCount = n; if (n > 0) { this.hud.big(String(n)); this.audio.beep(false); } else { this.state = 'race'; this.hud.big('¡YA!'); this.audio.beep(true); } } }
+
+    this.traffic.update(dt, p, this.weather, this.settings); // antes que el jugador: enganchado, copia la posición ya actualizada
+    if (racing) {
+      if (this.state === 'race') { this.raceTime += dt; this._combat(); this._pickups(); }
+      p.update(dt, this.state === 'over' ? IDLE : i, this);
+      if (this.state === 'race') { if (p.s >= this.stage.length) this.finish(false); else if (p.health <= 0) this.finish(true); }
+    } else { p.v = 0; p.steer = 0; p._visual(dt, IDLE); }
+    this.rivals.update(dt, p, this.traffic, this.weather, this.settings, racing);
+
+    if (racing && p.y < 0.05 + (Math.abs(p.lat) > 10.5 ? 0.14 : 0) && p.v > 3 && p.mode !== 'roof') { const dr = p.mode === 'drift'; this.weather.footSpray(p.pos, this.path.heading(p.s), p.v, p.water * 1.3 + 0.1 + (dr ? 1.1 : 0), dt, 0.24, dr ? -p.driftDir : 0); }
+    this.hurt = Math.max(0, this.hurt - dt * 1.3);
+
+    // Sombras de contacto de los 6 corredores más cercanos
+    const u = this.road.uniforms.uRiders.value; u[0].set(p.lat, p.s, Math.max(0, 1 - p.y * 0.6)); [...this.rivals.list].sort((a, b) => Math.abs(a.s - p.s) - Math.abs(b.s - p.s)).slice(0, 5).forEach((r, k) => u[k + 1].set(r.lat, r.s, 1));
+    this.road.update(p.s, this.time); this.roadside.update(p.s, this.time);
+    this.rig.update(dt, p, this.state === 'menu' || (this.state === 'paused' && this.raceTime === 0) ? 'menu' : 'chase', innerWidth / innerHeight);
+    this.env.update(dt, this.time, this.focus.copy(p.pos).addScaledVector(this.camera.getWorldDirection(this.dir), 14), this.camera.position, clamp(p.s / this.stage.length));
+    this.weather.update(dt, this.time, this.camera, this.roadside.spots, this.env.flash, this.stage);
+    this.audio.update(p, this.traffic, this.settings.level('rain'), racing);
+    if (this.state !== 'menu') this.hud.update(p, this.rivals.nearest(p), this.state === 'over' ? this.finalRank : this.rivals.rankOf(p.s), this.raceTime, this.stage);
+    if (this.coarse && this.state !== 'menu') this.touch.update(p, this.rivals.nearest(p));
+    const boost = clamp((p.v - 15) / 24); this.post.update(dt, this.time, { speed: racing ? boost : 0, hitched: p.mode === 'skitch', hurt: this.hurt, rain: this.settings.level('rain'), wetBase: this.settings.get('lens') });
+    i.endFrame();
+  }
+
+  render(dt) {
+    const r = this.renderer; r.info.reset(); r.shadowMap.needsUpdate = this.settings.get('shadows') > 0; // la consume el primer pase
+    this.reflection.render(this.camera); this.post.render(dt);
+    if (this.state !== 'menu' && !$('hud').hidden) this.hud.renderMirror();
+  }
+
+  loop(t) {
+    const raw = (t - this.last) / 1000; this.last = t; const dt = clamp(raw, 0.001, 0.05);
+    this.step(dt); this.render(dt); this._adapt(raw);
+  }
+
+  /** Resolución dinámica: baja rápido si no llega a 60, sube despacio y recuerda el techo que falló. */
+  _adapt(raw) {
+    if (raw > 0.25) return; const a = this.acc; a.t += raw; a.n++; if (a.t < 1) return; const ms = (a.t / a.n) * 1000; this.fps = Math.round(1000 / ms); a.t = a.n = 0; this.panel.stats(this.fps, this.pr / Math.min(devicePixelRatio, 2), this.renderer.info.render);
+    if (!this.settings.get('adaptive') || this.state === 'paused') return;
+    if (ms > 18.6 && this.dyn > 0.42) { this.ceil = this.dyn * 0.97; this.dyn = Math.max(0.42, this.dyn * clamp(17 / ms, 0.72, 0.94)); this.good = 0; this.resize(); } else if (ms < 17.4) { this.good = (this.good ?? 0) + 1; if (this.good > 7 && this.dyn < this.ceil * 0.96) { this.dyn = Math.min(this.ceil, this.dyn * 1.07); this.good = 0; this.resize(); } if (this.good > 45) { this.ceil = 1; this.good = 0; } }
+  }
+  resize() {
+    if (!this.post || !this.stage) return; const w = innerWidth, h = innerHeight; this.pr = Math.min(devicePixelRatio, 2, Math.max(0.35, this.settings.get('scale') * (this.dyn ?? 1)));
+    this.renderer.setPixelRatio(this.pr); this.renderer.setSize(w, h, false); this.post.setSize(w, h); this.reflection.setSize(w * this.pr, h * this.pr);
+    this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.hud.layout(w, h);
+  }
+}
+const IDLE = { hold: () => false, pressed: () => false, steer: 0 };
+Game.prototype.focus = new THREE.Vector3(); Game.prototype.dir = new THREE.Vector3();
+
+const game = new Game(); window.__game = game; // útil para depurar desde la consola
+game.init().catch((e) => { console.error(e); $('play').textContent = 'ERROR AL INICIAR'; $('ridedesc').textContent = `Este juego necesita WebGL2 con aceleración por hardware. ${e.message}`; });

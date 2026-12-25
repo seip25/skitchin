@@ -1,0 +1,129 @@
+import * as THREE from 'three';
+import { clamp, damp, lerp } from '../utils/math.js';
+import { merge, box, cyl, part, vertexPBR } from '../utils/geometry.js';
+import { CharacterRig, buildCharacterGeometry, pose } from './CharacterRig.js';
+import { buildRide } from './VehicleFactory.js';
+
+const geos = {}; // geometrías compartidas entre corredores
+const bodyGeo = (foot, hi) => (geos[foot + hi] ??= buildCharacterGeometry({ footwear: foot, cell: hi ? 0.0155 : 0.026 }));
+let rideMat, weaponGeo;
+
+export const RIDES = {
+  inline: { name: 'PATINES', short: 'PATINES', desc: 'El clásico. Mejor enganche, trucos y derrape.', max: 15.5, accel: 5.2, grip: 1, hitch: 1, jump: 1, foot: 'inline' },
+  scooter: { name: 'MONOPATÍN ELÉCTRICO', short: 'MONOPATÍN', desc: 'Eléctrico. Aceleración constante, gira fino, salta menos.', max: 17.5, accel: 6.2, grip: 1.08, hitch: 0.85, jump: 0.82, foot: 'shoe' },
+  eskate: { name: 'SKATE ELÉCTRICO', short: 'SKATE', desc: 'Eléctrico. Gran salto y el mini-turbo de derrape más fuerte.', max: 16.5, accel: 5.6, grip: 0.9, hitch: 0.95, jump: 1.14, foot: 'shoe' },
+  moto: { name: 'MOTO ELÉCTRICA', short: 'MOTO', desc: 'Eléctrica. La más veloz por sí sola, pero pesada y torpe al engancharse.', max: 23, accel: 7.2, grip: 0.85, hitch: 0.55, jump: 0.66, foot: 'shoe' },
+  bmx: { name: 'E-BIKE', desc: 'Reparto exprés.', max: 17, accel: 5.5, grip: 1, hitch: 0.8, jump: 1, foot: 'shoe' },
+};
+
+// ------------------------------------------------------------------ poses base
+const HANDS = { lhX: -0.3, lhY: 0.92, lhZ: -0.3, rhX: 0.3, rhY: 0.92, rhZ: -0.3 };
+const POSES = {
+  inline: pose({ hipY: 0.82, hipZ: 0.13, hipP: 0.5, chP: 0.66, hdP: 0.12, lfX: -0.14, lfZ: -0.1, rfX: 0.14, rfZ: 0.12, ...HANDS }),
+  scooter: pose({ hipY: 1.08, hipZ: 0.1, hipP: 0.2, chP: 0.3, hdP: 0.05, lfX: -0.03, lfY: 0.12, lfZ: 0.2, lfYaw: 0.35, rfX: 0.03, rfY: 0.12, rfZ: -0.14, rfYaw: -0.1 }),
+  eskate: pose({ hipY: 0.86, hipYaw: 1.15, hipP: 0.3, chP: 0.35, chYaw: 0.85, hdYaw: 0.15, hdP: 0.05, lfX: 0.0, lfY: 0.07, lfZ: 0.24, lfYaw: 1.4, rfX: 0.0, rfY: 0.07, rfZ: -0.25, rfYaw: 1.05, lhX: -0.42, lhY: 0.98, lhZ: 0.3, rhX: 0.15, rhY: 1.02, rhZ: -0.56, knee: 0.1 }),
+  moto: pose({ hipY: 0.99, hipZ: 0.32, hipP: 0.5, chP: 0.72, hdP: 0.1, lfX: -0.22, lfY: 0.34, lfZ: 0.14, rfX: 0.22, rfY: 0.34, rfZ: 0.14, elbow: 0.4, knee: 0.15 }),
+  bmx: pose({ hipY: 1.03, hipZ: 0.22, hipP: 0.45, chP: 0.6, hdP: 0.1, lfX: -0.12, rfX: 0.12, elbow: 0.3 }),
+};
+const SKITCH = pose({ hipY: 0.66, hipZ: 0.42, hipP: 0.92, chP: 1.0, hdP: 0.18, lfX: -0.2, lfZ: 0.02, rfX: 0.2, rfZ: 0.26, lhX: -0.27, lhY: 0.6, lhZ: -0.4, rhX: 0.27, rhY: 0.6, rhZ: -0.4, elbow: 0.2, knee: 0.05 });
+const AIR = {
+  tuck: pose({ hipY: 1.05, hipZ: 0.1, hipP: 0.6, chP: 0.6, hdP: 0.1, lfX: -0.16, lfY: 0.42, lfZ: 0.0, rfX: 0.16, rfY: 0.42, rfZ: 0.1, lhX: -0.45, lhY: 1.35, lhZ: -0.2, rhX: 0.45, rhY: 1.35, rhZ: -0.2, knee: 0.3 }),
+  star: pose({ hipY: 1.1, chP: -0.12, hipP: -0.1, lfX: -0.62, lfY: 0.38, lfR: -0.4, rfX: 0.62, rfY: 0.38, rfR: 0.4, lhX: -0.62, lhY: 1.85, rhX: 0.62, rhY: 1.85, elbow: 0.6 }),
+  grab: pose({ hipY: 1.05, hipZ: 0.12, hipP: 0.9, chP: 0.95, chR: 0.25, hdP: 0.2, lfX: -0.1, lfY: 0.5, lfZ: -0.1, rfX: 0.14, rfY: 0.52, rfZ: 0.05, rhX: 0.26, rhY: 0.62, rhZ: 0.0, lhX: -0.6, lhY: 1.5, lhZ: 0.15, knee: 0.3 }),
+};
+const CRASH = pose({ hipY: 0.5, hipP: 1.2, chP: 1.0, hdP: 0.7, lfX: -0.4, lfY: 0.35, lfZ: 0.6, rfX: 0.35, rfY: 0.15, rfZ: 0.75, lhX: -0.6, lhY: 0.75, lhZ: -0.45, rhX: 0.6, rhY: 0.95, rhZ: -0.25, elbow: 0.5, knee: 0.4 });
+const HIT = { hipR: 0, chP: 0.45 };
+
+const _t = pose({});
+
+/** Cuerpo + vehículo personal + animación. Lo comparten el jugador y los rivales. */
+export class Rider {
+  constructor({ ride = 'inline', palette, tint, hi = false }) {
+    this.root = new THREE.Group(); // posición y rumbo
+    this.pivot = new THREE.Group(); this.root.add(this.pivot); // inclinación / trucos alrededor del centro
+    this.inner = new THREE.Group(); this.pivot.add(this.inner);
+    this.hi = hi; this.palette = palette; this.tint = tint;
+    this.phase = Math.random() * 6; this.seed = Math.random() * 100;
+    this.st = { v: 0, steer: 0, lean: 0, mode: 'ride', push: false, brake: false, air: 'tuck', t: 0, spin: 0, flip: 0, tumble: 0, hit: 0, hitSide: 1, shake: 0, weapon: null, handY: 0.6 };
+    rideMat ??= vertexPBR({ envMapIntensity: 1.1 });
+    this._weapons();
+    this.setRide(ride);
+  }
+
+  setRide(kind) {
+    this.kind = kind; this.spec = RIDES[kind];
+    if (this.rideGroup) this.inner.remove(this.rideGroup);
+    if (this.rig) { this.inner.remove(this.rig.root); this.rig.mesh.skeleton.dispose(); }
+    this.rig = new CharacterRig(bodyGeo(this.spec.foot, this.hi), this.palette); this.inner.add(this.rig.root);
+    this.ride = buildRide(kind, this.tint); this.wheels = [];
+    if (this.ride) {
+      const g = this.rideGroup = new THREE.Group(), add = (geo) => { const m = new THREE.Mesh(geo, rideMat); m.castShadow = m.receiveShadow = true; g.add(m); return m; };
+      add(this.ride.geo); for (const w of this.ride.wheels) { const m = add(w.geo); m.position.fromArray(w.pos); this.wheels.push(m); }
+      this.inner.add(g);
+    } else this.rideGroup = null;
+    this.rig.root.visible = !this.model; // con un .glb propio se oculta el cuerpo, pero se conserva el monopatín / la moto
+    this.rig.b.haR.add(this.bat, this.chain);
+    this.rig.blend(POSES[kind], 1); this.rig.solve();
+    if (this.layer !== undefined) this.setLayer(this.layer);
+  }
+  setLayer(l) { this.layer = l; this.root.traverse((o) => o.layers.set(l)); }
+
+  _weapons() {
+    weaponGeo ??= {
+      bate: merge([cyl(0.034, 0.016, 0.5, 14, { color: 0xb07a3c, rough: 0.35, pos: [0, 0.32, 0] }), cyl(0.014, 0.013, 0.26, 12, { color: 0x15171a, pos: [0, -0.02, 0] })]),
+      cadena: merge(Array.from({ length: 13 }, (_, i) => part(new THREE.TorusGeometry(0.026, 0.0075, 6, 12), { color: 0xc4ccd2, metal: 1, rough: 0.2, scale: [0.7, 1.2, 1], rot: [0, i % 2 ? 1.57 : 0, 0], pos: [Math.sin(i * 0.4) * 0.03, i * 0.045 - 0.04, 0] }))),
+    };
+    const mk = (g) => { const m = new THREE.Mesh(g, rideMat); m.position.set(0.045, -0.115, -0.01); m.rotation.x = -1.35; m.castShadow = true; m.visible = false; return m; };
+    this.bat = mk(weaponGeo.bate); this.chain = mk(weaponGeo.cadena);
+  }
+
+  update(dt) {
+    const s = this.st, T = Object.assign(_t, POSES[this.kind]), inline = this.kind === 'inline', sp = clamp(s.v / 24);
+    s.t += dt; s.hit = Math.max(0, s.hit - dt * 2.6);
+    this.bat.visible = s.weapon === 'bate'; this.chain.visible = s.weapon === 'cadena';
+    let k = 11;
+    const bars = this.ride?.hands;
+    if (bars) { T.lhX = bars[0][0]; T.lhY = bars[0][1]; T.lhZ = bars[0][2]; T.rhX = bars[1][0]; T.rhY = bars[1][1]; T.rhZ = bars[1][2]; }
+
+    if (s.mode === 'ride' || s.mode === 'drift') {
+      if (inline) {
+        if (s.push && s.mode === 'ride') {
+          this.phase += dt * lerp(5.2, 7.4, sp);
+          const a = Math.sin(this.phase), c = Math.cos(this.phase), l = Math.max(0, a), r = Math.max(0, -a);
+          T.hipX = -a * 0.1 * -1; T.hipY -= 0.05; T.hipR = a * 0.06; T.chR = -a * 0.12; T.chYaw = -a * 0.24; T.hipYaw = a * 0.12;
+          T.lfX = -0.11 - l * 0.38; T.lfZ = -0.12 + l * 0.42; T.lfYaw = l * 0.55; T.lfY = Math.max(0, c) * l * 0.3; T.lfR = l * 0.32;
+          T.rfX = 0.11 + r * 0.38; T.rfZ = -0.12 + r * 0.42; T.rfYaw = -r * 0.55; T.rfY = Math.max(0, -c) * r * 0.3; T.rfR = -r * 0.32;
+          T.lhX = -0.36 + a * 0.12; T.lhZ = 0.02 - a * 0.42; T.lhY = 0.95 + Math.abs(a) * 0.06; T.rhX = 0.36 + a * 0.12; T.rhZ = 0.02 + a * 0.42; T.rhY = 0.95 + Math.abs(a) * 0.06; k = 16;
+        } else {
+          const b = Math.sin(s.t * 1.7 + this.seed) * 0.012; T.hipY += b - sp * 0.07; T.chP += sp * 0.16; T.lfZ -= s.steer * 0.08; T.rfZ += s.steer * 0.08; T.lhY += b * 2; T.lhX -= Math.abs(s.steer) * 0.16; T.rhX += Math.abs(s.steer) * 0.16; T.lhY += s.steer * 0.12; T.rhY -= s.steer * 0.12;
+        }
+        T.chYaw -= s.steer * 0.25; T.hdYaw -= s.steer * 0.35; T.hdR -= s.lean * 0.6;
+        if (s.brake) { T.hipY -= 0.12; T.hipZ += 0.12; T.lfYaw = -0.75; T.rfYaw = 0.75; T.lfX = -0.3; T.rfX = 0.3; T.chP -= 0.35; T.lhZ -= 0.2; T.rhZ -= 0.2; }
+        if (s.mode === 'drift') { const d = s.driftDir; T.hipY = 0.68; T.lfYaw = T.rfYaw = -d * 1.05; T.lfX = -0.2 + d * 0.1; T.rfX = 0.2 + d * 0.1; T.lfZ = -0.18 * d; T.rfZ = 0.2 * d; T.hipYaw = -d * 0.75; T.chYaw = -d * 0.2; T.chR = -d * 0.18; T.lhX = -0.62; T.rhX = 0.62; T.lhY = 0.85 + d * 0.28; T.rhY = 0.85 - d * 0.28; T.lhZ = T.rhZ = -0.12; }
+      } else {
+        T.hipX -= s.lean * 0.14; T.chR += s.lean * 0.2; T.hdYaw -= s.steer * 0.3; T.chP += sp * 0.18; T.hipY += Math.sin(s.t * 9) * 0.006 * sp;
+        if (this.kind === 'eskate') { T.hipY -= Math.abs(s.lean) * 0.2; T.lhY += s.steer * 0.2; T.rhY -= s.steer * 0.2; }
+        if (this.kind === 'bmx') { if (s.push) this.phase += dt * 8; const a = this.phase; T.lfY = 0.27 + Math.sin(a) * 0.15; T.lfZ = 0.02 + Math.cos(a) * 0.15; T.rfY = 0.27 - Math.sin(a) * 0.15; T.rfZ = 0.02 - Math.cos(a) * 0.15; }
+      }
+      if (this.rideGroup) { const f = s.steer * 0.12; this.rideGroup.rotation.y = -f * 0.4; }
+    } else if (s.mode === 'skitch') {
+      if (inline || this.kind === 'eskate') { Object.assign(T, SKITCH); if (!inline) { T.lfX = 0.02; T.lfY = 0.07; T.lfZ = 0.62; T.rfX = 0; T.rfY = 0.07; T.rfZ = 0.12; T.lfYaw = T.rfYaw = 0.6; T.hipZ = 0.5; } T.lhY = T.rhY = s.handY; } else { T.rhX = 0.1; T.rhY = s.handY + 0.12; T.rhZ = -0.78; T.chP += 0.25; T.hipZ -= 0.05; }
+      const n = (f, a) => Math.sin(s.t * f + this.seed) * a * s.shake; T.hipY += n(31, 0.022) + n(47, 0.012); T.hipX += n(23, 0.02); T.chP += n(37, 0.03); T.hdR += n(19, 0.05) + s.steer * 0.12; T.hipX += s.steer * 0.16; T.hipR = -s.steer * 0.16; T.lfX += s.steer * 0.1; T.rfX += s.steer * 0.1; k = 14;
+    } else if (s.mode === 'air') {
+      if (inline) Object.assign(T, AIR[s.air]); else { T.hipY += 0.12; T.chP += 0.1; if (s.air !== 'tuck' && !bars) { T.lhY = 1.6; T.rhY = 0.5; } else if (s.air !== 'tuck') { T.lhX = -0.75; T.lhY = 1.6; T.lhZ = 0; } }
+      k = 9;
+    } else if (s.mode === 'crash') { Object.assign(T, CRASH); T.lhY += Math.sin(s.t * 13) * 0.14; T.rfY += Math.sin(s.t * 11) * 0.14; k = 9; }
+
+    if (s.hit > 0 && s.mode !== 'crash') { // golpe: anticipación y latigazo hacia el lado del rival
+      const a = 1 - s.hit, w = a < 0.3 ? a / 0.3 : 1 - (a - 0.3) / 0.7, d = s.hitSide, h = d > 0 ? 'rh' : 'lh';
+      T[h + 'X'] = d * lerp(0.2, 0.86, w); T[h + 'Y'] = lerp(1.5, 1.22, w); T[h + 'Z'] = lerp(0.22, -0.3, w); T.chYaw = -d * lerp(-0.4, 0.55, w); T.chR = -d * 0.16 * w; T.chP = HIT.chP; k = 26;
+    }
+    this.rig.blend(T, 1 - Math.exp(-k * dt)); this.rig.solve();
+
+    const air = s.mode === 'air' || s.mode === 'crash', py = air ? 0.95 : 0;
+    this.pivot.position.y = damp(this.pivot.position.y, py, 18, dt); this.inner.position.y = -this.pivot.position.y;
+    this.pivot.rotation.set(-s.flip - s.tumble, s.spin, 0, 'YXZ');
+    this.inner.rotation.z = -s.lean * (air ? 0.2 : 1);
+    for (const w of this.wheels) w.rotation.x -= (s.v * dt) / this.ride.r;
+  }
+}

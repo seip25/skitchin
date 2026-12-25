@@ -1,0 +1,174 @@
+import { LAMP_H, LAMP_LAT, LAMP_SPACING, MAX_ROAD_CARS } from '../../config.js';
+import { NOISE_GLSL, PUDDLE_GLSL } from './noise.glsl.js';
+
+const f = (x) => x.toFixed(4);
+
+/** Iluminación analítica de TODAS las farolas (no sólo las cercanas): están en posiciones conocidas de la pista. */
+export const LAMPS_GLSL = /* glsl */ `
+uniform vec3 uLampColor;
+vec3 lampPools(vec2 p){
+  float k0 = floor(p.y / ${f(LAMP_SPACING)}), sum = 0.0;
+  for (int i = -1; i <= 2; i++) {
+    float k = k0 + float(i);
+    float side = mod(k, 2.0) < 0.5 ? 1.0 : -1.0;
+    vec2 d = vec2(p.x - side * ${f(LAMP_LAT)}, p.y - k * ${f(LAMP_SPACING)});
+    float c = ${f(LAMP_H * LAMP_H)} / (dot(d, d) + ${f(LAMP_H * LAMP_H)});
+    sum += c * c * c;
+  }
+  return uLampColor * sum;
+}
+`;
+
+export const ROAD_VERT_PARS = /* glsl */ `
+varying vec2 vRoad;
+varying vec4 vPlanarPos;
+uniform mat4 uPlanarMatrix;
+`;
+export const ROAD_VERT_MAIN = /* glsl */ `
+vRoad = uv;
+vPlanarPos = uPlanarMatrix * modelMatrix * vec4(transformed, 1.0);
+`;
+
+export const ROAD_FRAG_PARS = /* glsl */ `
+varying vec2 vRoad;
+varying vec4 vPlanarPos;
+uniform sampler2D uMacro, uPlanarTex;
+uniform float uTime, uRain, uPuddleTh, uPlanarOn, uFlash, uWet; // uWet: 0 seco, 1 empapado
+uniform vec2 uTile, uFocal;
+uniform vec4 uCars[${MAX_ROAD_CARS}];   // lat, s, semiancho, semilargo
+uniform vec3 uRiders[6];                 // lat, s, opacidad de la sombra de contacto
+uniform vec4 uCarFx[${MAX_ROAD_CARS}];  // sentido, luz trasera, faros, -
+${NOISE_GLSL}
+${PUDDLE_GLSL}
+${LAMPS_GLSL}
+
+float band(float d, float w, float fw){ return clamp((w + fw * 0.5 - abs(d)) / fw, 0.0, 1.0) * min(1.0, 2.0 * w / fw); }
+
+// Una gota por celda y ciclo: anillo que se expande, con tren de ondas y amortiguación.
+vec2 rippleLayer(vec2 p, float t, float seed){
+  vec2 c = floor(p), g = fract(p) - 0.5;
+  float phase = t + hash12(c + seed);
+  float cyc = floor(phase), ph = phase - cyc;
+  vec2 rnd = hash22(c + seed * 7.0 + mod(cyc, 61.0) * 3.17);
+  if (rnd.x > uRain) return vec2(0.0);           // con menos lluvia caen menos gotas
+  vec2 d = g - (rnd - 0.5) * 0.42;
+  float r = length(d) + 1e-4, x = (r - ph * 0.34) * 34.0;
+  float wave = cos(x * 1.35) * exp(-x * x * 0.16);
+  float fade = (1.0 - ph) * (1.0 - ph) * (1.0 - smoothstep(0.36, 0.5, max(abs(g.x), abs(g.y))));
+  return d / r * wave * fade;
+}
+vec2 rainRipples(vec2 p){
+  vec2 n = rippleLayer(p * 1.7, uTime * 1.15, 1.0);
+  n += rippleLayer(p * 2.3 + 5.3, uTime * 1.35 + 0.37, 2.0);
+  n += rippleLayer(p * 3.1 + 9.1, uTime * 1.6 + 0.71, 3.0) * 0.8;
+  n += rippleLayer(p * 4.3 + 2.7, uTime * 1.9 + 0.13, 4.0) * 0.6;
+  return n;
+}
+
+vec3 planarTap(vec2 uv, float lod){ return textureLod(uPlanarTex, clamp(uv, 0.002, 0.998), lod).rgb; }
+`;
+
+// Reemplaza map_fragment: albedo, agua, pintura vial. Deja variables para los chunks siguientes.
+export const ROAD_ALBEDO = /* glsl */ `
+vec2 rp = vRoad;
+float camDist = length(vViewPosition);
+vec4 macro = texture2D(uMacro, vec2(rp.x / 21.0 + 0.5, rp.y / 42.0));
+vec2 tuv = rp * uTile;
+vec4 orm = texture2D(roughnessMap, tuv);
+vec3 alb = texture2D(map, tuv).rgb;
+float big = texture2D(map, tuv * 0.171 + 0.37).g;       // segunda escala: rompe la repetición
+alb *= 0.55 + big * 9.0;
+alb = mix(alb, alb * 0.5, macro.g * 0.75);              // parches nuevos, más oscuros
+alb *= 1.0 - 0.5 * macro.a;                             // aceite en el centro del carril
+alb = mix(alb, vec3(0.006), macro.r * 0.75);            // brea en las grietas
+
+// --- agua ---
+float field = puddleField(rp) + (0.5 - orm.b) * 0.12 + macro.r * 0.12;
+float water = smoothstep(uPuddleTh, uPuddleTh + 0.24, field) * smoothstep(0.0, 0.2, uWet);
+float film = clamp(0.25 + smoothstep(uPuddleTh - 1.1, uPuddleTh + 0.1, field) * 0.75, 0.0, 1.0) * uWet;
+
+// --- pintura vial gastada, con antialiasing analítico ---
+float fwx = max(fwidth(rp.x), 1e-4), fwy = max(fwidth(rp.y), 1e-4), ax = abs(rp.x);
+float dash = clamp((2.0 + fwy * 0.5 - abs(mod(rp.y, 12.0) - 6.0)) / fwy, 0.0, 1.0);
+dash = mix(dash, 0.333, clamp(fwy / 6.0, 0.0, 1.0));
+float white = band(ax - 10.12, 0.07, fwx) + (band(ax - 3.5, 0.065, fwx) + band(ax - 7.0, 0.065, fwx)) * dash;
+float yellow = band(ax - 0.15, 0.06, fwx);
+float worn = smoothstep(0.12, 0.6, macro.b * 0.75 + orm.b * 0.4) * (1.0 - macro.r * 0.8) * 0.88;
+white *= worn; yellow *= worn;
+alb = mix(alb, vec3(0.55, 0.56, 0.54), white);
+alb = mix(alb, vec3(0.58, 0.34, 0.035), yellow);
+float paint = max(white, yellow);
+
+alb *= mix(1.0, 0.5, film) * mix(1.0, 0.55, water);     // el agua oscurece el poro y absorbe luz
+diffuseColor.rgb = alb * mix(1.45, 1.0, uWet); // seco: gris más claro
+`;
+export const ROAD_ROUGHNESS = /* glsl */ `
+float roughnessFactor = mix(orm.g, 0.45 + 0.2 * orm.g, film);
+roughnessFactor = mix(roughnessFactor, 0.38, paint * 0.7);
+roughnessFactor = mix(roughnessFactor, 0.3, water);
+`;
+export const ROAD_NORMAL = /* glsl */ `
+vec3 nb = texture2D(normalMap, tuv).xyz * 2.0 - 1.0;
+nb.xy *= 1.0 - water * 0.9;
+normal = normalize(tbn * vec3(nb.xy * 0.9, nb.z));
+`;
+export const ROAD_CC_NORMAL = /* glsl */ `
+float near = 1.0 - smoothstep(16.0, 48.0, camDist);
+vec2 wn = vec2(0.0);
+if (near > 0.0 && uRain > 0.0) wn += rainRipples(rp) * near * 0.42;
+float wt = uTime * 1.3;
+wn += vec2(snoise(rp * vec2(1.3, 0.7) + vec2(wt * 0.5, wt)), snoise(rp * vec2(0.9, 0.8) + vec2(-wt * 0.7, wt * 0.6) + 31.0)) * 0.012;
+wn = wn * (0.12 + 0.88 * water) + nb.xy * (1.0 - water) * 0.34;
+clearcoatNormal = normalize(tbn * vec3(wn, 1.0));
+`;
+export const ROAD_PHYSICAL = /* glsl */ `
+float farBlur = smoothstep(14.0, 120.0, camDist);
+material.clearcoat = mix((0.35 + 0.65 * film) * smoothstep(0.0, 0.6, uWet), 1.0, water); // seco: sin barniz
+material.clearcoatRoughness = clamp(mix(0.4 - 0.2 * film + 0.08 * orm.g, 0.02 + 0.07 * farBlur * uRain, water), 0.02, 1.0);
+material.clearcoatF0 = vec3(0.03); // agua: IOR 1.33 da 0.02, algo exagerado a propósito
+`;
+export const ROAD_REFLECTION = /* glsl */ `
+if (uPlanarOn > 0.5) {
+  vec3 vd = -geometryViewDir;
+  vec3 r0 = reflect(vd, nonPerturbedNormal), r1 = reflect(vd, clearcoatNormal);
+  vec2 off = clamp(-(r1.xy - r0.xy) * uFocal * 0.36, -0.3, 0.3);
+  vec2 puv = vPlanarPos.xy / vPlanarPos.w;
+  float rr = material.clearcoatRoughness;
+  // Lóbulo especular a ras de suelo: se estira en vertical -> estelas de luz típicas del asfalto mojado.
+  float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+  float spread = rr * 0.34, lod = rr * 9.0;
+  vec3 acc = vec3(0.0); float wsum = 0.0;
+  for (int i = -2; i <= 2; i++) {
+    float k = (float(i) + jitter) / 2.5, w = 1.0 - abs(k) * 0.6;
+    acc += planarTap(puv + off + vec2(0.0, k * spread), lod) * w; wsum += w;
+  }
+  clearcoatRadiance = acc / wsum * 1.2;
+  radiance = mix(radiance, planarTap(puv + off * 0.5, 5.5), 0.55 * uWet);
+}
+`;
+export const ROAD_LIGHTS_END = /* glsl */ `
+float occ = 1.0;
+vec3 E = lampPools(rp);
+for (int i = 0; i < ${MAX_ROAD_CARS}; i++) {
+  vec4 c = uCars[i], fx = uCarFx[i];
+  if (c.w <= 0.0) continue;
+  vec2 d = rp - c.xy; d.y *= fx.x;
+  vec2 q = abs(d) - c.zw + 0.3;
+  float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+  occ *= 1.0 - 0.9 * (1.0 - smoothstep(-0.4, 0.65, sd));           // sombra de contacto bajo el auto
+  float back = -d.y - c.w, front = d.y - c.w;
+  if (back > -0.3 && back < 16.0) {
+    float s = d.x / (0.95 + back * 0.42);
+    E += vec3(1.0, 0.035, 0.015) * fx.y * exp(-s * s) * exp(-back * 0.3) * smoothstep(-0.3, 0.6, back);
+  }
+  if (front > -0.2 && front < 60.0) {
+    float s = d.x / (1.05 + front * 0.15);
+    E += vec3(1.0, 0.93, 0.8) * fx.z * exp(-s * s) * exp(-front * 0.06) * smoothstep(0.0, 5.0, front);
+  }
+}
+for (int i = 0; i < 6; i++) { vec2 d = (rp - uRiders[i].xy) * vec2(2.6, 1.9); occ *= 1.0 - uRiders[i].z * 0.72 * exp(-dot(d, d)); }
+reflectedLight.directDiffuse = reflectedLight.directDiffuse * occ + BRDF_Lambert(material.diffuseColor) * E;
+reflectedLight.indirectDiffuse *= occ;
+reflectedLight.indirectSpecular *= mix(occ, 1.0, 0.25);
+clearcoatSpecularDirect *= occ;
+`;

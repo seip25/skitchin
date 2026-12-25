@@ -1,0 +1,192 @@
+import * as THREE from 'three';
+import { CURB_H, LAYER_NO_REFLECT, MAX_ROAD_CARS, ROAD_HALF, VIEW_AHEAD, VIEW_BEHIND, WALK_END } from '../config.js';
+import { lerp, puddleThreshold, smoothstep, snoise } from '../utils/math.js';
+import { asphaltTextures, concreteTextures, grassTextures, roadMacroTexture } from './ProceduralTextures.js';
+import * as G from './shaders/road.glsl.js';
+
+const SEG = 48, ROWS = 24;
+const COUNT = Math.ceil((VIEW_AHEAD + VIEW_BEHIND) / SEG) + 1;
+
+// Sección transversal del borde derecho: [lat, altura, nx, ny]. Se espeja para el lado izquierdo.
+const VERGE = [
+  [ROAD_HALF, 0, -1, 0], [ROAD_HALF, CURB_H, -1, 0],
+  [ROAD_HALF, CURB_H, 0, 1], [WALK_END, CURB_H, 0, 1], [15.4, 0.12, 0, 1], [19, 0.02, 0, 1], [27, 0.1, 0, 1], [42, 0.4, 0, 1], [80, 1.5, 0, 1], [150, 4, 0, 1],
+];
+// Perfil W del guardarraíl.
+const RAIL = [[15.16, 0.86], [15.08, 0.8], [15.08, 0.74], [15.19, 0.68], [15.19, 0.63], [15.08, 0.57], [15.08, 0.51], [15.16, 0.45]];
+
+/** Calzada infinita: un pool de segmentos cuyos vértices se reescriben al reciclarse. */
+export class RoadSystem {
+  constructor(scene, path) {
+    this.path = path;
+    this.group = new THREE.Group();
+    scene.add(this.group);
+    this.hills = 1;
+
+    this.uniforms = {
+      uTime: { value: 0 }, uRain: { value: 1 }, uFlash: { value: 0 },
+      uPuddleTh: { value: 0.4 }, uWet: { value: 1 }, uTile: { value: new THREE.Vector2() }, uMacro: { value: roadMacroTexture() },
+      uPlanarTex: { value: null }, uPlanarMatrix: { value: new THREE.Matrix4() }, uPlanarOn: { value: 0 },
+      uFocal: { value: new THREE.Vector2(1, 1) },
+      uCars: { value: Array.from({ length: MAX_ROAD_CARS }, () => new THREE.Vector4()) },
+      uCarFx: { value: Array.from({ length: MAX_ROAD_CARS }, () => new THREE.Vector4()) },
+      uRiders: { value: Array.from({ length: 6 }, () => new THREE.Vector3(0, -1e5, 0)) },
+      uLampColor: { value: new THREE.Color() }, uUrban: { value: 0 },
+    };
+    this.roadMaterial = this._roadMaterial();
+    this.vergeMaterial = this._vergeMaterial();
+    this.railMaterial = new THREE.MeshStandardMaterial({ color: 0x8b949b, metalness: 0.85, roughness: 0.34, side: THREE.DoubleSide });
+
+    this.segments = Array.from({ length: COUNT }, () => this._createSegment());
+    this.reset();
+  }
+
+  // ---------------------------------------------------------------- materiales
+  _roadMaterial() {
+    const t = asphaltTextures();
+    this.uniforms.uTile.value.copy(t.map.repeat);
+    const m = new THREE.MeshPhysicalMaterial({
+      map: t.map, normalMap: t.normalMap, roughnessMap: t.ormMap, aoMap: t.ormMap,
+      roughness: 1, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.05,
+    });
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, this.uniforms);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', `#include <common>\n${G.ROAD_VERT_PARS}`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\n${G.ROAD_VERT_MAIN}`);
+      // Las farolas llegan por lampPools(); quitar los SpotLight reales del asfalto ahorra mucho en fragment.
+      const lights = THREE.ShaderChunk.lights_fragment_begin.replace('#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )', '#if 0');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <clearcoat_pars_fragment>', `#include <clearcoat_pars_fragment>\n${G.ROAD_FRAG_PARS}`)
+        .replace('#include <map_fragment>', G.ROAD_ALBEDO)
+        .replace('#include <roughnessmap_fragment>', G.ROAD_ROUGHNESS)
+        .replace('#include <normal_fragment_maps>', G.ROAD_NORMAL)
+        .replace('#include <clearcoat_normal_fragment_maps>', G.ROAD_CC_NORMAL)
+        .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${G.ROAD_PHYSICAL}`)
+        .replace('#include <lights_fragment_begin>', lights)
+        .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>\n${G.ROAD_REFLECTION}`)
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${G.ROAD_LIGHTS_END}`);
+    };
+    return m;
+  }
+
+  _vergeMaterial() {
+    const c = concreteTextures(), g = grassTextures();
+    const m = new THREE.MeshStandardMaterial({ map: c.map, normalMap: c.normalMap, roughness: 0.5, metalness: 0, side: THREE.DoubleSide });
+    const extra = { uGrass: { value: g.map }, uGrassN: { value: g.normalMap }, uGTile: { value: g.map.repeat } };
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, extra, { uLampColor: this.uniforms.uLampColor, uUrban: this.uniforms.uUrban, uWet: this.uniforms.uWet });
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vRoad;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = uv;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <normalmap_pars_fragment>', `#include <normalmap_pars_fragment>
+          varying vec2 vRoad; uniform sampler2D uGrass, uGrassN; uniform vec2 uGTile; uniform float uUrban, uWet;
+          ${G.LAMPS_GLSL}`)
+        .replace('#include <map_fragment>', `
+          float ax = abs(vRoad.x);
+          float grass = smoothstep(${WALK_END.toFixed(2)}, ${(WALK_END + 0.25).toFixed(2)}, ax) * (1.0 - uUrban);
+          vec3 con = texture2D(map, vMapUv).rgb * mix(0.62, 0.45, smoothstep(14.0, 30.0, ax));
+          con *= 1.0 - 0.35 * step(ax, 10.72); // cordón más sucio
+          vec3 gr = texture2D(uGrass, vRoad * uGTile).rgb * (0.7 + 1.1 * texture2D(uGrass, vRoad * uGTile * 0.13).g * 4.0);
+          diffuseColor.rgb = mix(con * mix(1.5, 1.0, uWet), gr * mix(1.7, 1.0, uWet), grass); // seco: más claro`)
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(0.8, 0.24, uWet) + 0.5 * texture2D(map, vMapUv * 0.31).g * uWet, mix(0.95, 0.72, uWet), grass);')
+        .replace('#include <normal_fragment_maps>', `
+          vec3 mapN = mix(texture2D(normalMap, vNormalMapUv).xyz, texture2D(uGrassN, vRoad * uGTile).xyz, grass) * 2.0 - 1.0;
+          normal = normalize(tbn * mapN);`)
+        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse += BRDF_Lambert(material.diffuseColor) * lampPools(vRoad);')
+        .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )', '#if 0'));
+    };
+    return m;
+  }
+
+  // ---------------------------------------------------------------- geometría
+  _grid(cols, material, receive = true) {
+    const n = cols * (ROWS + 1), g = new THREE.BufferGeometry();
+    for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2]]) g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(n * size), size).setUsage(THREE.DynamicDrawUsage));
+    const mesh = new THREE.Mesh(g, material);
+    mesh.receiveShadow = receive;
+    mesh.frustumCulled = true;
+    this.group.add(mesh);
+    return mesh;
+  }
+  static _index(cols, skip) {
+    const idx = [];
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < cols - 1; c++) {
+      if (skip?.(c)) continue;
+      const a = r * cols + c;
+      idx.push(a, a + 1, a + cols, a + 1, a + cols + 1, a + cols);
+    }
+    return idx;
+  }
+
+  _createSegment() {
+    const roadCols = 9, vergeCols = VERGE.length * 2, railCols = RAIL.length * 2;
+    const road = this._grid(roadCols, this.roadMaterial);
+    road.geometry.setIndex(RoadSystem._index(roadCols));
+    road.layers.set(LAYER_NO_REFLECT);
+    const verge = this._grid(vergeCols, this.vergeMaterial);
+    verge.geometry.setIndex(RoadSystem._index(vergeCols, (c) => c === VERGE.length - 1 || c === VERGE.length - 3 || c === VERGE.length + 1));
+    verge.layers.set(LAYER_NO_REFLECT);
+    const rail = this._grid(railCols, this.railMaterial);
+    rail.geometry.setIndex(RoadSystem._index(railCols, (c) => c === RAIL.length - 1));
+    return { index: -999, road, verge, rail };
+  }
+
+  _build(seg, index) {
+    seg.index = index;
+    const s0 = index * SEG, o = new THREE.Vector3(), p = new THREE.Vector3();
+    this.path.toWorld(s0 + SEG / 2, 0, 0, o);
+    const fill = (mesh, cols, fn) => {
+      const pos = mesh.geometry.attributes.position, nor = mesh.geometry.attributes.normal, uv = mesh.geometry.attributes.uv;
+      for (let r = 0; r <= ROWS; r++) {
+        const s = s0 + (r / ROWS) * SEG, h = this.path.heading(s), ch = Math.cos(h), sh = Math.sin(h);
+        for (let c = 0; c < cols; c++) {
+          const [lat, y, nx, ny, u = lat] = fn(c, s), i = r * cols + c;
+          this.path.toWorld(s, lat, y, p);
+          pos.setXYZ(i, p.x - o.x, p.y, p.z - o.z);
+          nor.setXYZ(i, nx * ch, ny, nx * sh);
+          uv.setXY(i, u, s);
+        }
+      }
+      pos.needsUpdate = nor.needsUpdate = uv.needsUpdate = true;
+      mesh.geometry.computeBoundingSphere();
+      mesh.position.copy(o); mesh.updateMatrixWorld();
+    };
+    fill(seg.road, 9, (c) => [lerp(-ROAD_HALF, ROAD_HALF, c / 8), 0, 0, 1]);
+    const V = VERGE.length;
+    fill(seg.verge, V * 2, (c, s) => {
+      // El lado izquierdo recorre el perfil al revés para mantener el mismo sentido de los triángulos.
+      const left = c < V, [l, y, nx, ny] = VERGE[left ? V - 1 - c : c - V], lat = left ? -l : l;
+      const hill = smoothstep(24, 90, l) * this.hills * (3.2 + 4 * snoise(s * 0.006 + (left ? 40 : 0), l * 0.012));
+      // La cara vertical del cordón necesita UV propia o su base tangente degenera.
+      const u = VERGE[left ? V - 1 - c : c - V] === VERGE[0] ? Math.sign(lat) * (l - CURB_H) : lat;
+      return [lat, y * (l > 20 ? this.hills : 1) + hill, left ? -nx : nx, ny, u];
+    });
+    const R = RAIL.length;
+    fill(seg.rail, R * 2, (c) => {
+      const left = c < R, i = left ? c : c - R, [l, y] = RAIL[i];
+      const a = RAIL[Math.max(0, i - 1)], b = RAIL[Math.min(R - 1, i + 1)], dl = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dl, dy) || 1;
+      return [left ? -l : l, y, (left ? -1 : 1) * (dy / len), -dl / len];
+    });
+  }
+
+  reset() { for (const s of this.segments) s.index = -999; }
+  groundHeight(s, lat) { return Math.abs(lat) > ROAD_HALF ? CURB_H : 0; }
+
+  setStage(stage) {
+    this.hills = 1 - stage.urban;
+    this.uniforms.uUrban.value = smoothstep(0.4, 0.8, stage.urban);
+    for (const s of this.segments) s.rail.visible = stage.urban < 0.5;
+    this.reset();
+  }
+  setPuddles(level) { this.uniforms.uPuddleTh.value = puddleThreshold(level); }
+
+  update(playerS, time) {
+    this.uniforms.uTime.value = time % 600;
+    const first = Math.floor((playerS - VIEW_BEHIND) / SEG);
+    let budget = this.segments.some((x) => x.index === -999) ? 99 : 1; // en marcha, a lo sumo un segmento por frame
+    for (let i = first; i < first + COUNT && budget > 0; i++) {
+      const slot = this.segments[((i % COUNT) + COUNT) % COUNT];
+      if (slot.index !== i) { this._build(slot, i); budget--; }
+    }
+  }
+}
