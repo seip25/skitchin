@@ -44,6 +44,14 @@ export const ASSETS = {
   bldg_classic: 'models/bldg_classic.glb',
   bldg_modern: 'models/bldg_modern.glb',
   bldg_uy: 'models/bldg_uy.glb',
+  pickup_vida: 'models/pickup_vida.glb',
+  pickup_turbo: 'models/pickup_turbo.glb',
+  pickup_bate: 'models/pickup_bate.glb',
+  pickup_cadena: 'models/pickup_cadena.glb',
+  roof_gable: 'models/roof_gable.glb',
+  lifeguard: 'models/lifeguard.glb',
+  boat: 'models/boat.glb',
+  parador: 'models/parador.glb',
 };
 
 const base = import.meta.env?.BASE_URL ?? './';

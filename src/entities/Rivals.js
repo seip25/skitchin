@@ -30,7 +30,7 @@ export class Rivals {
     return false;
   }
 
-  update(dt, p, traffic, weather, settings, running, people = []) {
+  update(dt, p, traffic, weather, settings, running, people = [], roadside = null) {
     const obs = traffic.cars.concat(people.filter((q) => q.cr && q.walk));
     for (const r of this.list) {
       const st = r.rider.st, rel = r.s - p.s; r.t += dt; r.cd -= dt;
@@ -67,7 +67,9 @@ export class Rivals {
       } else { r.v = 0; }
 
       const near = Math.abs(r.s - p.s) < 330; r.rider.root.visible = near; if (!near) continue;
-      this.path.toWorld(r.s, r.lat, r.y + (Math.abs(r.lat) > ROAD_HALF ? 0.14 : 0), r.rider.root.position);
+      const ramp = !r.hop && roadside ? roadside.rampAt(r.s, r.lat) : null;
+      const baseY = ramp ? Math.max(Math.abs(r.lat) > ROAD_HALF ? 0.14 : 0, ramp.y) : Math.abs(r.lat) > ROAD_HALF ? 0.14 : 0;
+      this.path.toWorld(r.s, r.lat, r.y + baseY, r.rider.root.position);
       r.rider.root.rotation.y = -this.path.heading(r.s) - Math.atan2(r.vl, Math.max(r.v, 6)) * 0.8;
       Object.assign(st, { v: r.v, steer: clamp(r.vl / 6, -1, 1), lean: r.lean, mode: r.mode === 'crash' ? 'crash' : r.car ? 'skitch' : r.hop ? 'air' : 'ride', air: r.hop ? ['ball', 'layout', 'tight', 'layout'][r.hop.k] : 'tuck', spin: r.spin, roll: r.roll, push: running && r.v < r.base * 1.05, flip: r.flip, handY: r.car ? (r.car.veh.spec.H ? 0.68 : r.car.veh.spec.yb + 0.36) : 0.6, shake: r.car ? 0.7 : 0 });
       r.rider.update(dt);

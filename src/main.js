@@ -90,6 +90,7 @@ class Game {
   // --------------------------------------------------------------- flujo
   load(i) {
     this.stageIndex = i; this.stage = STAGES[i]; const real = this.stage.real ? realStage(this.stage.id) : null; this.path.reset(11 + i * 37 + this.level * 5, real?.heads); setRoute(real?.crossings ?? null);
+    this.slowT = 0; this.tempo = 1;
     this.road.setStage(this.stage); this.env.setStage(this.stage); this.roadside.setStage(this.stage); this.uruguay.setStage(this.stage); this.traffic.setStage(this.stage); this._look();
     this.player.reset(); this.rivals.reset(this.level); this.traffic.reset(0); this.crossings.reset(); this.hud.frame = 0; this.raceTime = 0; this.hurt = 0; this._syncMenu();
   }
@@ -108,7 +109,7 @@ class Game {
   _water() { const r = this.settings.level('rain'); this.weather.setRain(r); this.road.uniforms.uRain.value = r; this.road.setPuddles(this.settings.level('puddles')); }
   start() {
     this.audio.start(); if (this.state === 'paused') return this.resume();
-    this.audio.raceSong(); this.load(this.stageIndex); this.state = 'count'; this.count = 3.2; this.lastCount = 4; $('menu').hidden = true; $('hud').hidden = false; this.touch.show(this.coarse); this.hud.touch = this.input.autoPush = this.coarse; document.body.classList.toggle('coarse', this.coarse); this.rig.p.lat = this.player.lat; this.hud.frame = 0; this.hud.layout(innerWidth, innerHeight); document.activeElement?.blur();
+    this.audio.raceSong(); this.slowT = 0; this.tempo = 1; this.load(this.stageIndex); this.state = 'count'; this.count = 3.2; this.lastCount = 4; $('menu').hidden = true; $('hud').hidden = false; this.touch.show(this.coarse); this.hud.touch = this.input.autoPush = this.coarse; document.body.classList.toggle('coarse', this.coarse); this.rig.p.lat = this.player.lat; this.hud.frame = 0; this.hud.layout(innerWidth, innerHeight); document.activeElement?.blur();
   }
   pause() { this.state = 'paused'; this.touch.show(false); $('result').hidden = false; $('result').innerHTML = '<strong>PAUSA</strong>'; $('play').textContent = 'SEGUIR'; $('menu').hidden = false; $('play').focus(); }
   resume() { this.state = 'race'; this.touch.show(this.coarse); $('menu').hidden = true; $('result').hidden = true; $('play').textContent = 'CORRER'; }
@@ -183,7 +184,7 @@ class Game {
       if (this.state === 'race') { if (p.s >= this.stage.length) this.finish(false); else if (p.health <= 0) this.finish(true); }
     } else { p.v = 0; p.steer = 0; p._visual(dt, IDLE); }
     this.crossings.update(dt, p, this.traffic, this.time);
-    this.rivals.update(dt, p, this.traffic, this.weather, this.settings, racing, this.crossings.peds);
+    this.rivals.update(dt, p, this.traffic, this.weather, this.settings, racing, this.crossings.peds, this.roadside);
 
     if (racing && p.y < 0.05 + (Math.abs(p.lat) > 10.5 ? 0.14 : 0) && p.v > 3 && p.mode !== 'roof') { const dr = p.mode === 'drift'; this.weather.footSpray(p.pos, this.path.heading(p.s), p.v, p.water * 1.3 + 0.1 + (dr ? 1.1 : 0), dt, 0.24, dr ? -p.driftDir : 0); }
     if (p.mode === 'grind') this.weather.sparks(p.pos, this.path.heading(p.s), p.v, dt * 260); else if (p.fury > 0 && p.mode === 'ride') this.weather.sparks(p.pos, this.path.heading(p.s), p.v, dt * 70);

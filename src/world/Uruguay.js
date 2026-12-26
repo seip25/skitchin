@@ -4,11 +4,10 @@ import { box, cyl, merge, part, rbox, rod, tube, vertexPBR } from '../utils/geom
 import { clamp, hash } from '../utils/math.js';
 import { NOISE_GLSL } from './shaders/noise.glsl.js';
 import { facadeMaterial } from './shaders/facade.glsl.js';
-import { palmTexture } from './ProceduralTextures.js';
+import { palmTexture, canvasTexture, makeCanvas } from './ProceduralTextures.js';
 import { loadModel } from '../assets/AssetLoader.js';
 import ciudadvieja from '../data/ciudadvieja.json';
 import cerro from '../data/cerro.json';
-import laboyada from '../data/laboyada.json';
 import lateja from '../data/lateja.json';
 import pasomolino from '../data/pasomolino.json';
 import centro from '../data/centro.json';
@@ -24,7 +23,7 @@ import ciudadplata from '../data/ciudadplata.json';
  *   alturas: Google Open Buildings 2.5D Temporal (CC BY 4.0)
  * La mención en el menú es obligatoria: no la quites si publicas el juego.
  */
-export const DATA = { ciudadvieja, cerro, laboyada, lateja, pasomolino, centro, pocitos, trescruces, playapascual, ciudadplata };
+export const DATA = { ciudadvieja, cerro, lateja, pasomolino, centro, pocitos, trescruces, playapascual, ciudadplata };
 
 const bytes = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0)), i16 = (b) => new Int16Array(bytes(b).buffer);
 const cache = {};
@@ -36,8 +35,10 @@ export function realStage(id) {
   return (cache[id] = { heads: Float32Array.from(i16(d.h), (x) => x / 5000), buildings, streets, floors: d.f.map(([k, b]) => { const a = i16(b), p = []; for (let i = 0; i < a.length; i += 2) p.push(new THREE.Vector2(a[i] / 2.5, a[i + 1] / 2.5)); return { kind: k, p }; }), crossings: d.c, names: d.n, treeFirst: d.t[0], trees: i16(d.t[1]), tanks: d.k, marks: d.m });
 }
 
-const MAXB = 6400, MAXT = 1800, MAXP = 260, _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
+const MAXB = 6400, MAXT = 1800, MAXP = 260, MAXR = 1600, _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
 const FLOOR = { a: [0xc4a774, 0.96], v: [0x46662c, 0.94] };
+const ROOF_COLORS = [0x8e422e, 0x7c3827, 0x6f7479, 0x565b61, 0x9b5a3c, 0x45494e];
+const ROOF_STAGES = new Set(['playapascual', 'cerro', 'lateja', 'ciudadplata', 'pasomolino']);
 
 /** Edificios, bocacalles, agua, playas e hitos del barrio elegido. Todo es estático: se arma una vez al cargar. */
 export class RealCity {
@@ -51,15 +52,31 @@ export class RealCity {
       if (geo) this.blocks.geometry = geo;
     });
     this.tanksOnRoof = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.62, 0.68, 1.35, 12).translate(0, 0.95, 0), new THREE.MeshStandardMaterial({ roughness: 0.6 }), MAXT);
+    this.roofs = new THREE.InstancedMesh(new THREE.ConeGeometry(0.75, 1, 4).rotateY(Math.PI / 4).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ roughness: 0.78, metalness: 0.08 }), MAXR);
+    this.roofs.castShadow = this.roofs.receiveShadow = true;
+    this.coastGLB = { lifeguard: null, boat: null, parador: null };
+    this.coastProps = [];
+    loadModel('roof_gable').then((g) => {
+      if (!g) return;
+      let geo = null; g.scene.traverse((o) => { if (o.isMesh && !geo) geo = o.geometry; });
+      if (geo) { this.roofs.geometry = geo; this.roofs.material.vertexColors = !!geo.attributes.color; this.roofs.material.needsUpdate = true; }
+    });
+    for (const k of ['lifeguard', 'boat', 'parador']) loadModel(k).then((g) => {
+      if (!g) return;
+      this.coastGLB[k] = g;
+      if (this.currentStage && (this.currentStage.id === 'playapascual' || this.currentStage.id === 'cerro')) this._placeCoast(this.currentStage);
+    });
     const pm = phoenixPalm();
     this.palmLeaves = new THREE.InstancedMesh(pm.leaves, new THREE.MeshStandardMaterial({ map: palmTexture(), alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.92, metalness: 0 }), MAXP);
     this.palmTrunks = new THREE.InstancedMesh(pm.trunk, vertexPBR(), MAXP);
-    for (const m of [this.blocks, this.tanksOnRoof, this.palmLeaves, this.palmTrunks]) { m.frustumCulled = false; this.group.add(m); }
+    for (const m of [this.blocks, this.tanksOnRoof, this.roofs, this.palmLeaves, this.palmTrunks]) { m.frustumCulled = false; this.group.add(m); }
     this.palmLeaves.count = this.palmTrunks.count = 0;
     this.time = { value: 0 }; this.wet = { value: 0 }; this.night = { value: 0 };
     this.asphalt = this._asphalt();
     this.floor = this._floorMat();
     this.plain = new THREE.Mesh(new THREE.CircleGeometry(4200, 48).rotateX(-Math.PI / 2), this._plainMat()); this.plain.position.y = -0.05; this.plain.layers.set(LAYER_NO_REFLECT); this.group.add(this.plain);
+    this.time = { value: 0 }; this.wet = { value: 0 }; this.night = { value: 0 };
+    this.horizonCol = { value: new THREE.Color(0x9ab0c4) };
     this.water = this._water(); this.pbr = vertexPBR();
     this.farU = { uSun: env.mtnUniforms.uSun, uSunCol: env.mtnUniforms.uSunCol, uHaze: env.mtnUniforms.uHaze, uHazeAmt: env.hazeAmt, uFlash: env.mtnUniforms.uFlash, uNight: this.night };
     this.far = new THREE.ShaderMaterial({ // hitos lejanos: calima propia para que El Cerro y el Palacio Legislativo se vean desde la largada
@@ -112,27 +129,37 @@ export class RealCity {
     m.customProgramCacheKey = () => 'uy-plain';
     return m;
   }
-  _water() { // el Río de la Plata: ámbar-marrón rioplatense con oleaje multicapa y reflejo rasante del cielo
-    const m = new THREE.MeshStandardMaterial({ color: 0x625039, roughness: 0.11, metalness: 0.08, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, side: THREE.DoubleSide });
+  _water() { // el Río de la Plata: ámbar-marrón rioplatense con oleaje multicapa, Fresnel de cielo y destello solar/lunar
+    const m = new THREE.MeshStandardMaterial({ color: 0x625039, roughness: 0.09, metalness: 0.14, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, side: THREE.DoubleSide });
     m.onBeforeCompile = (sh) => {
       sh.uniforms.uTime = this.time;
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = (modelMatrix * vec4(transformed, 1.0)).xz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vW; uniform float uTime;\n${NOISE_GLSL}`)
+      sh.uniforms.uHorizon = this.horizonCol;
+      sh.uniforms.uSunDirW = this.env.mtnUniforms.uSun;
+      sh.uniforms.uSunColW = this.env.mtnUniforms.uSunCol;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vW; varying vec3 vWPos;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vW = vWPos.xz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vW; varying vec3 vWPos; uniform float uTime; uniform vec3 uHorizon, uSunDirW, uSunColW;\n${NOISE_GLSL}`)
         .replace('#include <color_fragment>', `#include <color_fragment>
-          float swell = snoise(vW * 0.045 + vec2(uTime * 0.08, -uTime * 0.05));
-          float chop = snoise(vW * 0.24 - vec2(uTime * 0.22, uTime * 0.16));
-          diffuseColor.rgb = mix(vec3(0.24, 0.19, 0.13), vec3(0.42, 0.34, 0.23), 0.5 + 0.35 * swell + 0.15 * chop);
-          float crest = smoothstep(0.76, 0.94, chop * 0.65 + snoise(vW * 0.75 + uTime * 0.4) * 0.45);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.71, 0.64), crest * 0.26);`)
-        .replace('#include <normal_fragment_maps>', `
           float wf = exp(-length(vViewPosition) * 0.0028);
           vec2 wq = vec2(
             snoise(vW * 0.14 + vec2(uTime * 0.22, uTime * 0.14)) * 0.9 + snoise(vW * 0.42 - vec2(uTime * 0.38, -uTime * 0.24)) * 0.65 + snoise(vW * 1.15 + uTime * 0.6) * 0.35,
             snoise(vW * 0.13 + vec2(40.0, -uTime * 0.26)) * 0.9 + snoise(vW * 0.39 + vec2(-uTime * 0.31, uTime * 0.34)) * 0.65 + snoise(vW * 1.08 - uTime * 0.55) * 0.35
           );
-          normal = normalize(normal + (viewMatrix * vec4(wq.x, 0.0, wq.y, 0.0)).xyz * 0.12 * (0.25 + 0.75 * wf));`);
+          float swell = snoise(vW * 0.045 + vec2(uTime * 0.08, -uTime * 0.05));
+          float chop = snoise(vW * 0.24 - vec2(uTime * 0.22, uTime * 0.16));
+          vec3 baseWater = mix(vec3(0.22, 0.18, 0.12), vec3(0.39, 0.32, 0.21), 0.5 + 0.35 * swell + 0.15 * chop);
+          float crest = smoothstep(0.74, 0.92, chop * 0.65 + snoise(vW * 0.75 + uTime * 0.4) * 0.45);
+          baseWater = mix(baseWater, vec3(0.78, 0.75, 0.69), crest * 0.30);
+          vec3 vd = normalize(cameraPosition - vWPos);
+          float fres = pow(1.0 - max(vd.y, 0.0), 3.2);
+          diffuseColor.rgb = mix(baseWater, uHorizon * 0.85, fres * 0.62);`)
+        .replace('#include <normal_fragment_maps>', `
+          normal = normalize(normal + (viewMatrix * vec4(wq.x, 0.0, wq.y, 0.0)).xyz * 0.12 * (0.25 + 0.75 * wf));`)
+        .replace('#include <emissivemap_fragment>', `
+          vec3 rDir = reflect(-normalize(cameraPosition - vWPos), normalize(vec3(wq.x * 0.14, 1.0, wq.y * 0.14)));
+          float glint = pow(max(dot(rDir, normalize(uSunDirW)), 0.0), 90.0);
+          totalEmissiveRadiance += uSunColW * glint * 0.85;`);
     };
-    m.customProgramCacheKey = () => 'uy-water';
+    m.customProgramCacheKey = () => 'uy-water-v2';
     return m;
   }
 
@@ -140,16 +167,27 @@ export class RealCity {
   _block(i, x, y, z, yaw, w, h, d) { this.blocks.setMatrixAt(i, _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(0, yaw, 0)), _s.set(w, h, d))); }
 
   setStage(stage) {
-    for (const m of this.temp) { this.group.remove(m); m.geometry.dispose(); } this.temp = []; this.group.visible = !!stage.real; if (!stage.real) return;
-    const R = realStage(stage.id), P = this.path; this.shop.value = stage.shops; this.plain.material.color.set(stage.ground ?? 0x4b4f45); let n = 0, t = 0;
+    for (const m of this.temp) { this.group.remove(m); m.geometry.dispose(); } this.temp = [];
+    for (const p of this.coastProps) this.group.remove(p); this.coastProps = [];
+    this.lighthouseBeam = null; this.currentStage = stage;
+    this.group.visible = !!stage.real; if (!stage.real) return;
+    const R = realStage(stage.id), P = this.path; this.shop.value = stage.shops; this.plain.material.color.set(stage.ground ?? 0x4b4f45);
+    let n = 0, t = 0, rc = 0; const wantRoofs = ROOF_STAGES.has(stage.id);
     for (const [i, b] of R.buildings.entries()) {
       if (n > MAXB - 60) break; P.toWorld(b.s, b.lat, 0, _p); const yaw = -P.heading(b.s) - b.yaw, x = _p.x, z = _p.z; this._block(n++, x, 0, z, yaw, b.w, b.h, b.d);
-      if (Math.abs(b.lat) < 48 && b.h < 16 && b.w > 5 && b.d > 5 && t < MAXT && hash(i, 91) < 0.34) { // tanque de agua en la azotea
+      if (wantRoofs && rc < MAXR && b.h < 6.8 && b.w >= 4 && b.w <= 18 && b.d >= 4 && b.d <= 18 && hash(i, 44) < 0.68) {
+        const rh = 1.45 + hash(i, 45) * 1.35;
+        this.roofs.setMatrixAt(rc, _m.compose(_p.set(x, b.h - 0.05, z), _q.setFromEuler(_e.set(0, yaw + (b.w > b.d ? Math.PI / 2 : 0), 0)), _s.set(b.w > b.d ? b.d : b.w, rh, b.w > b.d ? b.w : b.d)));
+        this.roofs.setColorAt(rc++, _c.set(ROOF_COLORS[Math.floor(hash(i, 46) * ROOF_COLORS.length)]));
+      } else if (Math.abs(b.lat) < 48 && b.h < 16 && b.w > 5 && b.d > 5 && t < MAXT && hash(i, 91) < 0.34) { // tanque de agua en la azotea
         const k = 0.8 + hash(i, 92) * 0.35, u = (hash(i, 93) - 0.5) * (b.w - 3), v = (hash(i, 94) - 0.5) * (b.d - 3), c = Math.cos(yaw), q = Math.sin(yaw); this.tanksOnRoof.setMatrixAt(t, _m.compose(_p.set(x + u * c + v * q, b.h, z - u * q + v * c), _q.identity(), _s.setScalar(k))); this.tanksOnRoof.setColorAt(t++, _c.set(hash(i, 95) < 0.55 ? 0x9a968c : hash(i, 95) < 0.8 ? 0x3d6ea3 : 0x2a2c2e));
       }
     }
-    n = this._landmarks(R, n, stage); this.blocks.count = n; this.blocks.instanceMatrix.needsUpdate = true; this.tanksOnRoof.count = t; this.tanksOnRoof.instanceMatrix.needsUpdate = true; if (this.tanksOnRoof.instanceColor) this.tanksOnRoof.instanceColor.needsUpdate = true;
+    n = this._landmarks(R, n, stage); this.blocks.count = n; this.blocks.instanceMatrix.needsUpdate = true;
+    this.tanksOnRoof.count = t; this.tanksOnRoof.instanceMatrix.needsUpdate = true; if (this.tanksOnRoof.instanceColor) this.tanksOnRoof.instanceColor.needsUpdate = true;
+    this.roofs.count = rc; this.roofs.instanceMatrix.needsUpdate = true; if (this.roofs.instanceColor) this.roofs.instanceColor.needsUpdate = true;
     this._streets(R, stage); this._floors(R); this._industry(R); this._palms(R, stage); this._furniture(R, stage); this._rambla(stage);
+    this._extraLandmarks(stage); this._placeCoast(stage);
   }
 
   /** Bocacalles: cintas de asfalto que siguen la calle real, y su paso a través de la acera. */
@@ -346,12 +384,26 @@ export class RealCity {
         ...[[-30, -30], [30, -30], [-30, 30], [30, 30]].map(([bx, bz]) => box(18, 11, 18, { ...wall, rot: [0, Math.PI / 4, 0], pos: [bx, 205.5, bz] })),
         box(34, 6, 34, { ...white, pos: [0, 212, 0] }),
         box(36, 1.5, 36, { ...roof, pos: [0, 215.6, 0] }),
+        // Mástil con Bandera de Uruguay sobre la Fortaleza
+        cyl(0.32, 0.48, 22, 8, { color: 0xd8dce0, pos: [18, 220, 14] }),
+        box(10.5, 6.2, 0.35, { color: 0xf4f6f8, pos: [23.4, 227.5, 14] }),
+        box(10.5, 1.2, 0.42, { color: 0x0b4ea2, pos: [23.4, 229.4, 14] }),
+        box(10.5, 1.2, 0.42, { color: 0x0b4ea2, pos: [23.4, 226.4, 14] }),
+        box(3.4, 3.0, 0.46, { color: 0xf8c21c, glow: 0.4, pos: [19.9, 229.0, 14] }),
         cyl(3.4, 4.3, 15, 14, { ...white, pos: [0, 222, 0] }),
         cyl(4.4, 4.4, 1.2, 14, { color: 0x3c4348, pos: [0, 229.5, 0] }),
         cyl(2.8, 2.8, 3.8, 12, { color: 0xffebb0, glow: 4.5, pos: [0, 232, 0] }),
         part(new THREE.ConeGeometry(3.5, 3.2, 12), { color: 0x9a2f22, pos: [0, 235.4, 0] }),
       ];
       put(f, fort, this.far);
+      // Haz volumétrico rotatorio del Faro del Cerro
+      const beamGeo = new THREE.ConeGeometry(34, 420, 18, 1, true).rotateZ(-Math.PI / 2).translate(210, 0, 0);
+      const beamMat = new THREE.MeshBasicMaterial({ color: 0xffe4a0, transparent: true, opacity: 0.24, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+      const beam = new THREE.Mesh(beamGeo, beamMat);
+      beam.position.set(f[0], 232, f[1]);
+      beam.frustumCulled = false;
+      this.group.add(beam); this.temp.push(beam);
+      this.lighthouseBeam = beam;
     }
 
     // --- Pocitos: Faro de Punta Brava (faro blanco sobre rocas con baliza nocturna)
@@ -543,7 +595,7 @@ export class RealCity {
       if (cranes.length) this._add(merge(cranes), this.far);
     }
 
-    // --- La Boyada / Cerro Norte: Estadio Luis Tróccoli (cancha y tribunas celestes y blancas de Cerro)
+    // --- Cerro Norte: Estadio Luis Tróccoli (cancha y tribunas celestes y blancas de Cerro)
     const tr = M['Estadio Luis Tróccoli'];
     if (tr && Math.abs(tr[3]) < 1200 && tr[2] > -200 && tr[2] < stage.length + 700) {
       const con = { color: 0xb6b2aa, rough: 0.8 }, cel = { color: 0x4ca6e0, rough: 0.65 }, wh = { color: 0xf0eee8, rough: 0.65 };
@@ -693,14 +745,139 @@ export class RealCity {
     if (parts.length) this._add(merge(parts), this.pbr, { cast: true });
   }
 
+  /** Elementos icónicos extra para Playa Pascual y Villa del Cerro. */
+  _extraLandmarks(stage) {
+    const P = this.path;
+    const gantry = (s, title, sub, bg = '#0f5c35') => {
+      const [c, x] = makeCanvas(1024, 256);
+      x.fillStyle = bg; x.fillRect(0, 0, 1024, 256);
+      x.strokeStyle = '#f2f5f2'; x.lineWidth = 10; x.strokeRect(14, 14, 996, 228);
+      x.fillStyle = '#ffffff'; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.font = '900 84px Arial Black, Arial'; x.fillText(title, 512, 98);
+      x.font = '700 44px Arial, sans-serif'; x.fillStyle = '#ffe29c'; x.fillText(sub, 512, 178);
+      const tex = canvasTexture(c, { srgb: true, repeat: false });
+      const metal = { color: 0x67727a, rough: 0.4, metal: 0.85 }, pX = 12.6;
+      const frame = merge([
+        cyl(0.22, 0.26, 9.2, 10, { ...metal, pos: [-pX, 4.6, 0] }),
+        cyl(0.22, 0.26, 9.2, 10, { ...metal, pos: [pX, 4.6, 0] }),
+        box(pX * 2 + 0.5, 0.45, 0.45, { ...metal, pos: [0, 8.6, 0] }),
+        box(pX * 2 + 0.5, 0.45, 0.45, { ...metal, pos: [0, 6.2, 0] }),
+      ]);
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(11.6, 2.9), new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 0.38 }));
+      sign.position.set(0, 7.4, 0.28);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(11.6, 2.9, 0.1), new THREE.MeshStandardMaterial({ color: 0x454d54, metalness: 0.7, roughness: 0.5 }));
+      back.position.set(0, 7.4, 0.22);
+      const g = new THREE.Group(); g.add(new THREE.Mesh(frame, this.pbr), sign, back);
+      P.toWorld(s, 0, 0, g.position); g.rotation.y = -P.heading(s);
+      this.group.add(g); this.coastProps.push(g);
+    };
+
+    if (stage.id === 'playapascual') {
+      gantry(180, 'PLAYA PASCUAL', 'RUTA 1 · KM 32 · SAN JOSÉ', '#0e5b34');
+      // Franja de arena dorada y dunas bajas costeras a lo largo de la Rambla (lado -lat)
+      const sandMat = new THREE.MeshStandardMaterial({ color: 0xcab07d, roughness: 0.96, metalness: 0 });
+      const sandParts = [];
+      for (let s = 2820; s <= 3720; s += 38) {
+        P.toWorld(s, -34, -0.02, _p);
+        const g = new THREE.BoxGeometry(36, 0.22, 44).rotateY(-P.heading(s)).translate(_p.x, 0.04, _p.z);
+        sandParts.push(g);
+      }
+      this._add(merge(sandParts.map((x) => part(x, { color: 0xcab07d, rough: 0.96 }))), sandMat);
+
+      // Cartel monumental 3D "PLAYA PASCUAL" en la Rambla mirando a la pista
+      P.toWorld(2940, -21, 0, _p);
+      const h = -P.heading(2940);
+      const signParts = [
+        box(28.5, 1.0, 4.0, { color: 0x7b6346, rough: 0.85, pos: [0, 0.5, 0] }),
+        box(26.0, 0.16, 0.4, { color: 0xffd796, glow: 2.2, pos: [0, 1.05, 1.4] }),
+        ...letters3d('PLAYA PASCUAL', 2.05, 0.48, { color: 0xf7f5ef, rough: 0.34, glow: 0.25 }, 1.0),
+      ];
+      const lm = this._add(merge(signParts), this.pbr, { cast: true });
+      lm.position.set(_p.x, 0, _p.z); lm.rotation.y = h + Math.PI * 0.42;
+
+      // Muelle artesanal de madera adentrándose en el Río de la Plata
+      P.toWorld(3260, -28, 0, _p);
+      const deck = { color: 0x6f5336, rough: 0.84 }, post = { color: 0x4c3723, rough: 0.88 };
+      const pier = [
+        box(5.2, 0.35, 76, { ...deck, pos: [0, 1.45, -36] }),
+        box(10.5, 0.38, 12, { ...deck, pos: [0, 1.45, -76] }), // cabeza del muelle
+        ...Array.from({ length: 12 }, (_, i) => i * -6.5 - 2).flatMap((z, i) => [
+          cyl(0.22, 0.24, 3.2, 8, { ...post, pos: [-2.2, 0.4, z] }),
+          cyl(0.22, 0.24, 3.2, 8, { ...post, pos: [2.2, 0.4, z] }),
+          ...(i % 3 === 0 ? [
+            cyl(0.08, 0.10, 2.8, 8, { color: 0x353b42, pos: [2.2, 2.9, z] }),
+            part(new THREE.SphereGeometry(0.24, 8, 8), { color: 0xffd58a, glow: 4.5, pos: [2.2, 4.35, z] }),
+          ] : []),
+        ]),
+      ];
+      const pierMesh = this._add(merge(pier), this.pbr, { cast: true });
+      pierMesh.position.set(_p.x, 0, _p.z); pierMesh.rotation.y = -P.heading(3260) - Math.PI / 2;
+    }
+
+    if (stage.id === 'cerro') {
+      gantry(720, 'VILLA DEL CERRO', 'AV. CARLOS MARÍA RAMÍREZ · GRECIA', '#13427a');
+      // Teatro Florencio Sánchez (fachada neoclásica crema/ocre con arcadas y marquesina cálida sobre Grecia)
+      P.toWorld(1620, 24.5, 0, _p);
+      const cream = { color: 0xe3d4b8, rough: 0.68 }, ochre = { color: 0xc29e68, rough: 0.7 }, dk = { color: 0x3a322b, rough: 0.85 };
+      const tParts = [
+        box(18, 12.5, 28, { ...cream, pos: [0, 6.25, 0] }),
+        box(19.2, 1.4, 29.2, { ...ochre, pos: [0, 12.6, 0] }),
+        part(new THREE.ConeGeometry(10.5, 4.2, 3), { ...ochre, scale: [0.35, 1, 1.2], rot: [0, Math.PI / 2, 0], pos: [-8.8, 15.2, 0] }),
+        box(2.2, 0.7, 16, { color: 0x26292e, pos: [-9.8, 4.2, 0] }),
+        box(0.6, 0.55, 14.5, { color: 0xffd588, glow: 2.8, pos: [-10.7, 4.2, 0] }),
+        ...[-8, -4, 0, 4, 8].map((z) => box(1.2, 3.6, 2.2, { ...dk, pos: [-8.8, 1.8, z] })),
+      ];
+      const th = this._add(merge(tParts), this.pbr, { cast: true });
+      th.position.set(_p.x, 0, _p.z); th.rotation.y = -P.heading(1620);
+    }
+  }
+
+  /** Ubica los .glb costeros (guardavidas, parador, botes) en Playa Pascual y Playa del Cerro. */
+  _placeCoast(stage) {
+    for (const p of this.coastProps) if (p.userData.isCoast) this.group.remove(p);
+    this.coastProps = this.coastProps.filter((p) => !p.userData.isCoast);
+    const P = this.path;
+    const putGLB = (key, s, lat, y, yawOff = 0, scale = 1) => {
+      const g = this.coastGLB[key]; if (!g) return;
+      const o = g.scene.clone(true);
+      P.toWorld(s, lat, y, o.position);
+      o.rotation.y = -P.heading(s) + yawOff;
+      o.scale.setScalar(scale);
+      o.userData.isCoast = true;
+      this.group.add(o); this.coastProps.push(o);
+    };
+    if (stage.id === 'playapascual') {
+      putGLB('lifeguard', 3060, -24.5, 0, Math.PI * 0.5, 1.05);
+      putGLB('lifeguard', 3520, -25.0, 0, Math.PI * 0.5, 1.05);
+      putGLB('parador',   3165, -24.0, 0, Math.PI * 0.5, 1.05);
+      putGLB('parador',   3445, -23.5, 0, Math.PI * 0.5, 1.0);
+      putGLB('boat',      3315, -42.0, 0.04, 0.4, 1.1);
+      putGLB('boat',      3365, -52.0, 0.02, -0.35, 1.05);
+      putGLB('boat',      3580, -34.0, 0.04, 0.9, 1.0);
+    } else if (stage.id === 'cerro') {
+      putGLB('lifeguard', 4420, -22.5, 0, Math.PI * 0.5, 1.0);
+      putGLB('lifeguard', 4980, -23.0, 0, Math.PI * 0.5, 1.0);
+      putGLB('parador',   4680, -24.0, 0, Math.PI * 0.5, 1.0);
+      putGLB('boat',      4560, -40.0, 0.04, 0.5, 1.1);
+      putGLB('boat',      4880, -46.0, 0.02, -0.4, 1.1);
+    }
+  }
+
   /** Nombre de la próxima esquina. */
   corner(id, s) { const n = realStage(id).names; let r = ''; for (const [at, name] of n) if (at > s - 8) { if (at - s < 260) r = name; break; } return r; }
   setLook(look) {
     this.wet.value = look.wet;
     this.night.value = look.lamps;
+    this.horizonCol.value.copy(look.horizon);
     this.pbr.userData.glow.value = 0.22 + 1.15 * look.lamps;
+    if (this.lighthouseBeam) this.lighthouseBeam.material.opacity = 0.06 + 0.28 * look.lamps;
   }
-  update(cam, time) { if (!this.group.visible) return; this.time.value = time % 900; this.plain.position.x = cam.x; this.plain.position.z = cam.z; }
+  update(cam, time) {
+    if (!this.group.visible) return;
+    this.time.value = time % 900;
+    this.plain.position.x = cam.x; this.plain.position.z = cam.z;
+    if (this.lighthouseBeam) this.lighthouseBeam.rotation.y = time * 0.65;
+  }
 }
 
 /** Letras 3D monumentales (para el cartel "MONTEVIDEO" de Kibón en Pocitos). */
@@ -718,6 +895,13 @@ function letters3d(text, h, d, mat, y0 = 0) {
     else if (ch === 'V') { diag(lx, h - t * 0.2, cx, t * 0.45); diag(rx, h - t * 0.2, cx, t * 0.45); }
     else if (ch === 'I') { bar(cx, h / 2, t * 1.1, h); }
     else if (ch === 'D') { bar(lx, h / 2, t, h); bar(cx - t * 0.15, h - t / 2, w * 0.86, t); bar(cx - t * 0.15, t / 2, w * 0.86, t); bar(rx, h / 2, t, h - t); }
+    else if (ch === 'P') { bar(lx, h / 2, t, h); bar(cx, h - t / 2, w, t); bar(cx, h * 0.52, w, t); bar(rx, h * 0.76, t, h * 0.48); }
+    else if (ch === 'L') { bar(lx, h / 2, t, h); bar(cx, t / 2, w, t); }
+    else if (ch === 'A') { diag(lx, t / 2, cx, h - t / 2); diag(rx, t / 2, cx, h - t / 2); bar(cx, h * 0.36, w * 0.62, t); }
+    else if (ch === 'Y') { diag(lx, h - t / 2, cx, h * 0.46); diag(rx, h - t / 2, cx, h * 0.46); bar(cx, h * 0.24, t, h * 0.50); }
+    else if (ch === 'S') { bar(cx, h - t / 2, w, t); bar(lx, h * 0.74, t, h * 0.48); bar(cx, h * 0.5, w, t); bar(rx, h * 0.26, t, h * 0.48); bar(cx, t / 2, w, t); }
+    else if (ch === 'C') { bar(lx, h / 2, t, h); bar(cx, h - t / 2, w, t); bar(cx, t / 2, w, t); }
+    else if (ch === 'U') { bar(lx, h / 2, t, h); bar(rx, h / 2, t, h); bar(cx, t / 2, w, t); }
   }
   return parts;
 }

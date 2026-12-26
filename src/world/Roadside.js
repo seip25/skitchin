@@ -322,16 +322,31 @@ export class Roadside {
     };
     const mat = vertexPBR(), names = Object.keys(defs), tint = { vida: 0x22ff88, bate: 0xffb040, cadena: 0xcfe3ff, turbo: 0x30b0ff };
     const ring = new THREE.RingGeometry(0.5, 0.58, 40).rotateX(-Math.PI / 2);
+    const glbPickups = {};
     this.pickups = Array.from({ length: 8 }, () => {
       const g = new THREE.Group(), it = new THREE.Mesh(defs.vida, mat), r = new THREE.Mesh(ring, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
       it.position.y = 0.85; it.scale.setScalar(1.35); it.castShadow = true; r.position.y = 0.03; g.add(it, r); this.group.add(g);
-      return { group: g, item: it, ring: r, s: -1e6, lat: 0, type: 'vida', taken: false };
+      return { group: g, item: it, ring: r, s: -1e6, lat: 0, type: 'vida', taken: false, glbNode: null };
     });
+    const swapPickup = (p) => {
+      if (p.glbNode) { p.group.remove(p.glbNode); p.glbNode = null; }
+      const proto = glbPickups[p.type];
+      if (proto) {
+        const node = proto.scene.clone(true);
+        node.position.y = 0.85; node.scale.setScalar(1.35);
+        p.group.add(node); p.glbNode = node; p.item.visible = false;
+      } else p.item.visible = true;
+    };
+    names.forEach((t) => loadModel(`pickup_${t}`).then((g) => {
+      if (!g) return;
+      glbPickups[t] = g;
+      for (const p of this.pickups) if (p.type === t) swapPickup(p);
+    }));
     const lanes = [1.75, 3.5, 5.25, 7, 8.75, 12.3, -1.75, 0];
     this._field(88, (i, slot, s) => {
       const p = this.pickups[slot % 8], t = names[[0, 3, 1, 3, 0, 2, 3][Math.floor(hash(i, 61) * 7)]];
       p.s = s > 50 ? s + hash(i, 62) * 40 : -1e6; p.lat = lanes[Math.floor(hash(i, 63) * lanes.length)]; p.type = t; p.taken = false;
-      p.item.geometry = defs[t]; p.ring.material.color.set(tint[t]).multiplyScalar(2.5); p.group.visible = s > 50;
+      p.item.geometry = defs[t]; swapPickup(p); p.ring.material.color.set(tint[t]).multiplyScalar(2.5); p.group.visible = s > 50;
       if (s > 50) this._place(p.group, p.s, p.lat, Math.abs(p.lat) > ROAD_HALF ? CURB_H : 0);
     }, { offset: 60 });
   }
@@ -423,7 +438,11 @@ export class Roadside {
     for (const f of this.fields) f.update(s);
     this._updateSpots(s);
     this.finish.visible = Math.abs(this.stage.length - s) < 620;
-    for (const p of this.pickups) if (p.group.visible) { p.item.rotation.set(0.25, time * 2.2, 0.2); p.item.position.y = 0.85 + Math.sin(time * 3 + p.s) * 0.08; }
+    for (const p of this.pickups) if (p.group.visible) {
+      const target = p.glbNode ?? p.item;
+      target.rotation.set(0.25, time * 2.2, 0.2);
+      target.position.y = 0.85 + Math.sin(time * 3 + p.s) * 0.08;
+    }
   }
 }
 

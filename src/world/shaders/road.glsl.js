@@ -80,6 +80,10 @@ float big = texture2D(map, tuv * 0.171 + 0.37).g;       // segunda escala: rompe
 alb *= 0.55 + big * 9.0;
 alb = mix(alb, alb * 0.5, macro.g * 0.75);              // parches nuevos, más oscuros
 alb *= 1.0 - 0.5 * macro.a;                             // aceite en el centro del carril
+// Huellas sutiles de rodadura por carril (dos bandas más oscuras/gastadas donde pasan los neumáticos)
+float laneOff = abs(mod(abs(rp.x), 3.5) - 1.75);
+float ruts = exp(-pow((laneOff - 0.82) * 3.6, 2.0)) * smoothstep(0.15, 0.45, abs(rp.x)) * (1.0 - smoothstep(9.9, 10.4, abs(rp.x)));
+alb *= 1.0 - ruts * 0.14;
 alb = mix(alb, vec3(0.006), macro.r * 0.75);            // brea en las grietas
 
 // --- agua ---
@@ -111,6 +115,7 @@ diffuseColor.rgb = alb * mix(1.45, 1.0, uWet); // seco: gris más claro
 `;
 export const ROAD_ROUGHNESS = /* glsl */ `
 float roughnessFactor = mix(orm.g, 0.45 + 0.2 * orm.g, film);
+roughnessFactor -= ruts * 0.10;
 roughnessFactor = mix(roughnessFactor, 0.38, paint * 0.7);
 roughnessFactor = mix(roughnessFactor, 0.3, water);
 `;
@@ -175,6 +180,8 @@ for (int i = 0; i < ${MAX_ROAD_CARS}; i++) {
   }
 }
 for (int i = 0; i < 6; i++) { vec2 d = (rp - uRiders[i].xy) * vec2(2.6, 1.9); occ *= 1.0 - uRiders[i].z * 0.78 * exp(-dot(d, d)); }
+// Oclusión ambiental realista en la cuneta/encuentro con el cordón
+occ *= 1.0 - 0.42 * smoothstep(9.35, 10.5, abs(rp.x));
 reflectedLight.directDiffuse = reflectedLight.directDiffuse * occ + BRDF_Lambert(material.diffuseColor) * E;
 reflectedLight.indirectDiffuse *= occ;
 reflectedLight.indirectSpecular *= mix(occ, 1.0, 0.25);

@@ -44,7 +44,7 @@ export class Player {
       steer: 0, water: 0, hitchT: 0, tension: 0, shake: 0, punch: 0, air: 'tuck', score: 0, combo: 1, comboT: 0,
       lastCar: null, relT: 0, deck: null, rail: null, flow: 0, fury: 0, jumps: 0, holdT: 0,
       onRamp: false, lastSlope: 0, lastY: 0, lastRamp: null, lastLaunchRamp: null, lastU: 0, rampCool: 0,
-      railCool: 0, lastRail: null, passT: 0, calm: 0, yaw: 0, roofLat: undefined, big: false, low: false,
+      railCool: 0, lastRail: null, passT: 0, calm: 0, yaw: 0, roofLat: undefined, big: false, low: false, landCool: 0,
     });
     this.tricks.reset();
     this.items = { bate: 0, cadena: 0, turbo: 1 }; this.weapon = null;
@@ -60,6 +60,7 @@ export class Player {
     this.safe = Math.max(0, this.safe - dt); this.comboT -= dt; this.punch = Math.max(0, this.punch - dt * 2.6); this.relT -= dt; this.calm = (this.calm ?? 0) + dt;
     this.rampCool = Math.max(0, (this.rampCool ?? 0) - dt); if (this.rampCool <= 0) this.lastLaunchRamp = null;
     this.railCool = Math.max(0, (this.railCool ?? 0) - dt); if (this.railCool <= 0) this.lastRail = null;
+    this.landCool = Math.max(0, (this.landCool ?? 0) - dt);
     if (this.calm > 4 && this.mode !== 'crash') this.health = Math.min(100, this.health + dt * 2); // te repones si llevas un rato sin golpes
     this.shake = damp(this.shake, 0, 5, dt); this.holdT = input.hold('hitch') ? this.holdT + dt : 0;
     if (this.fury > 0) { this.fury -= dt; this.flow = this.fury > 0 ? this.fury / 7 : 0.2; } else this.flow = Math.max(0, this.flow - dt * (this.mode === 'skitch' ? -0.05 : 0.022));
@@ -133,6 +134,7 @@ export class Player {
         this._jump(vy, true, false);
         return;
       }
+      if (this.landCool > 0) return;
       const sling = this.relT > 0.35 && this.boostBank > 0.25; this._jump((sling ? 7.4 : 4.6) * (1 + (R.jump - 1) * 0.5), false, !sling); if (sling) { this.relT = 0; this.tricks.add('CATAPULTA', 260); }
     }
   }
@@ -167,7 +169,7 @@ export class Player {
   }
 
   _air(dt, input, world) {
-    this.airT += dt; const lift = input.hold('jump') && this.vy > 0 && this.airT < 0.14 ? 0.5 : 1; // mantener el salto = un poco más alto
+    this.airT += dt; const prevY = this.y, lift = input.hold('jump') && this.vy > 0 && this.airT < 0.14 ? 0.5 : 1; // mantener el salto = un poco más alto
     this.vy -= G * lift * dt; this.y += this.vy * dt; this.s += this.v * dt; this.v = Math.max(0, this.v - (this.low ? this.v * 0.045 : 0.4) * dt); this.acc = 0;
     this.vl = damp(this.vl, this.steer * 4.5, 2.2, dt); this.lat += this.vl * dt; this.lean = damp(this.lean, 0, 5, dt);
     let g = this._ground(world);
@@ -177,10 +179,20 @@ export class Player {
     T.update(dt, input, this.rider.kind, left); this.flip = T.flip; this.spin = T.spin; this.roll = T.roll; this.air = T.pose;
 
     const deck = world.traffic.deckAt(this.s, this.lat);
-    if (deck && !this.low && this.vy <= 0 && this.y <= deck.y && this.y > deck.y - 0.55) { this.y = deck.y; return this._land(deck.car); }
-    if (this.vy <= 0 && this.rider.kind !== 'moto') { // imán suave hacia la baranda
+    if (deck && !this.low && this.vy <= 0 && prevY >= deck.y - 0.28 && this.y <= deck.y + 0.10) {
+      this.y = deck.y;
+      if (deck.car.dir < 0) { // auto en contra: rebote limpio hacia adelante sin arrastrar velocidad negativa
+        this.v = Math.max(this.v, 10);
+        this.tricks.add('REBOTE FRONTAL', 340);
+        this._jump(5.8, false, false);
+        this.on.land?.(-this.vy, 0);
+        return;
+      }
+      return this._land(deck.car);
+    }
+    if (this.vy <= 0 && this.rider.kind !== 'moto') { // imán suave hacia la baranda con chequeo barrido antitúnel
       const r = world.roadside.railAt(this.s + 2, this.lat, 1) ?? world.roadside.railAt(this.s, this.lat, 1);
-      if (r) { this.lat = damp(this.lat, r.lat, 9, dt); if (this.s > r.s0 && this.s < r.s1 && this.y <= r.y + 0.06 && this.y > r.y - 0.5 && Math.abs(this.lat - r.lat) < 0.6) return this._grindOn(r); }
+      if (r) { this.lat = damp(this.lat, r.lat, 9, dt); if (this.s > r.s0 && this.s < r.s1 && prevY >= r.y - 0.25 && this.y <= r.y + 0.14 && Math.abs(this.lat - r.lat) < 0.6) return this._grindOn(r); }
     }
     if (this.y <= g.y && this.vy <= 0) { this.y = g.y; this._land(null); }
   }
@@ -203,6 +215,7 @@ export class Player {
     this.onRamp = false; this.lastRamp = null; this.lastU = 0;
     const q = this._touch(); if (!q) return; this.vy = 0;
     if (car) { this.mode = 'roof'; this.deck = car; this.roofT = 0; this.tricks.add('TECHO', 250); return; } // la cadena sigue
+    this.landCool = 0.09;
     this.mode = 'ride'; this._cash(q);
   }
 
@@ -219,7 +232,9 @@ export class Player {
   }
 
   _roof(dt, input, world, R) { // surf sobre el techo de un vehículo
-    const c = this.deck; this.roofT += dt; this.v = damp(this.v, c.v * c.dir, 9, dt); this.lat += (c.lat - (this.roofLat ?? c.lat)) + this.steer * 2.2 * dt; this.roofLat = c.lat; this.s += this.v * dt;
+    const c = this.deck; this.roofT += dt;
+    if (!c || c.dir < 0) { this.roofLat = undefined; this.v = Math.max(this.v, 10); this.tricks.add('REBOTE FRONTAL', 340); this._jump(5.8, false, false); return; }
+    this.v = damp(this.v, c.v * c.dir, 9, dt); this.lat += (c.lat - (this.roofLat ?? c.lat)) + this.steer * 2.2 * dt; this.roofLat = c.lat; this.s += this.v * dt;
     if (input.hold('push')) this.s += 2 * dt; if (input.hold('brake')) this.s -= 2 * dt;
     this.lean = damp(this.lean, this.steer * 0.16, 6, dt); const d = world.traffic.deckAt(this.s, this.lat); this.acc = 0;
     this.tricks.pts += 110 * dt;
@@ -263,7 +278,7 @@ export class Player {
 
   /** Lado con más lugar para pasar al auto que se deja atrás. */
   _freeSide(c, world) {
-    const room = (k) => { const lat = c.lat + k * 1.75; if (Math.abs(lat) > ROAD_HALF + 1) return 0; let g = 60; for (const o of world?.traffic.cars ?? []) { if (o === c) continue; const d = o.s - this.s; if (d > -4 && Math.abs(o.lat - lat) < o.W / 2 + 0.4) g = Math.min(g, d); } return g - (lat < 0 ? 25 : 0); };
+    const room = (k) => { const lat = c.lat + k * 1.75; if (Math.abs(lat) > ROAD_HALF - 0.5) return -5; let g = 60; for (const o of world?.traffic.cars ?? []) { if (o === c) continue; const d = o.s - this.s; if (d > -4 && Math.abs(o.lat - lat) < o.W / 2 + 0.4) g = Math.min(g, d); } return g - (lat < 0 ? 25 : 0); };
     const l = room(-1), r = room(1); return Math.abs(l - r) < 6 ? Math.sign(this.offset || 1) : l > r ? -1 : 1;
   }
 
@@ -277,6 +292,7 @@ export class Player {
       if (ox <= 0 || os <= -0.6) continue;
       if (c === this.lastCar && this.passT > 0) { this.lat += this.passSide * Math.min(ox + 0.05, 12 * dt); continue; } // se abre por el costado del auto que frena, sin perder velocidad
       if (os <= 0) continue;
+      if (this.mode === 'air' && this.y > c.veh.height + 0.15) continue;
       const d = (this.s - c.s) * c.dir; if (this.y > c.veh.deck(clamp(c.L / 2 - d, 0, c.L)) - 0.5 && !(this.low && this.mode === 'air')) continue;
       if (this.mode === 'skitch') { this._release(false); this.crash(22, 'CHOQUE'); return; }
       const rel = this.v - c.v * c.dir;

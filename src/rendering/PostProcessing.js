@@ -31,6 +31,10 @@ class LensEffect extends Effect {
           col /= 6.0;
         } else col = texture2D(inputBuffer, q).rgb;
         col = mix(col, vec3(0.5, 0.0, 0.0), uHurt * smoothstep(0.08, 0.5, r2) * 0.75);
+        // Sutil curva S cinematográfica de contraste sin quemar altas luces (0 pases extra).
+        col = max(col, vec3(0.0));
+        vec3 sc = col / (col + vec3(1.0));
+        col = mix(col, col * (0.94 + 0.14 * sc), 0.55);
         outputColor = vec4(col, inputColor.a);
       }`, { blendFunction: BlendFunction.SRC, uniforms: new Map([['uT', new THREE.Uniform(0)], ['uWet', new THREE.Uniform(0.6)], ['uSpeed', new THREE.Uniform(0)], ['uChroma', new THREE.Uniform(0)], ['uHurt', new THREE.Uniform(0)]]) });
   }

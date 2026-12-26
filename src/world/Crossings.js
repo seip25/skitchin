@@ -181,9 +181,9 @@ export class Crossings {
     p.lat += p.go * v * dt; p.v = 0; p.pv = damp(p.pv ?? 0, v, 8, dt);
 
     // --- contra el jugador
-    const dl = Math.abs(player.lat - p.lat), ds = Math.abs(ahead);
-    if (ds < 0.75 && player.y < 1.5 && player.v > 2.5 && player.mode !== 'crash' && p.scare <= 0) {
-      if (dl < 0.55 && player.safe <= 0) { p.scare = 1.6; player.crash(12, '¡PEATÓN!'); this.onScare?.(p); }
+    const dl = Math.abs(player.lat - p.lat), ds = Math.abs(ahead), hitR = Math.abs(p.lat) > ROAD_HALF ? 0.38 : 0.52;
+    if (ds < 0.75 && player.y < 1.5 && player.v > 2.5 && player.mode !== 'crash' && player.mode !== 'grind' && player.mode !== 'roof' && p.scare <= 0) {
+      if (dl < hitR && player.safe <= 0) { p.scare = 1.6; player.crash(12, '¡PEATÓN!'); this.onScare?.(p); }
       else if (dl < 1.35 && !p.near && Math.abs(p.lat) < ROAD_HALF) { p.near = true; p.scare = 0.9; player.addScore(90, 'POR UN PELO'); player._flow(0.07); this.onScare?.(p); }
     }
 

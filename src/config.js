@@ -51,8 +51,7 @@ export const STAGES = [
     { id: 'pasomolino', name: 'PASO MOLINO', length: 4800, fogScale: 0.75, urban: 1, shops: 0.5, ground: 0x4b4c48 },
     { id: 'lateja', name: 'LA TEJA', length: 2900, fogScale: 0.65, urban: 0.9, grass: 0.2, shops: 0.22, ground: 0x4a4c43 },
     { id: 'cerro', name: 'CERRO', length: 7400, fogScale: 0.62, urban: 0.9, grass: 0.35, shops: 0.18, ground: 0x4a4c43 },
-    { id: 'laboyada', name: 'LA BOYADA', length: 4650, fogScale: 0.65, urban: 0.8, grass: 0.55, shops: 0.14, ground: 0x464e3d },
     { id: 'ciudadplata', name: 'CIUDAD DEL PLATA', length: 3900, fogScale: 0.7, urban: 0.6, grass: 1, wild: true, shops: 0.08, ground: 0x3f4d2c },
-    { id: 'playapascual', name: 'PLAYA PASCUAL', length: 3700, fogScale: 0.65, urban: 0.6, grass: 1, wild: true, shops: 0.06, ground: 0x44502f },
-  ].map((s) => ({ ...s, real: true, unit: 'KM', mountains: null, tree: 'leafy', towers: 0, density: 0, hills: 0, rail: false, exits: ['Centro'] })),
+    { id: 'playapascual', name: 'PLAYA PASCUAL', length: 3700, fogScale: 0.65, urban: 0.6, grass: 1, wild: true, shops: 0.06, ground: 0x44502f, tree: 'conifer' },
+  ].map((s) => ({ ...s, real: true, unit: 'KM', mountains: null, tree: s.tree ?? 'leafy', towers: 0, density: 0, hills: 0, rail: false, exits: ['Centro'] })),
 ];

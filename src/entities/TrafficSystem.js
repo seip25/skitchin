@@ -69,7 +69,7 @@ export class TrafficSystem {
       const behind = c.fast && (at === null || Math.random() < 0.6);
       c.s = behind ? ps - 52 - Math.random() * 58 : at !== null ? ps + at + Math.random() * 20 : ps + 260 + Math.random() * 240;
       if (this.cars.every((o) => o === c || Math.abs(o.lat - c.lat) > 2 || Math.abs(o.s - c.s) > 12 + (o.L + c.L) / 2)) break;
-      if (n === 11) { if (behind) { c.s = -1e6; c.cool = 0.6 + Math.random(); } else c.s += 160; } // sin lugar atrás: prueba en un rato
+      if (n === 11) { c.s = -1e6; c.cool = 0.8 + Math.random(); break; } // sin lugar libre: espera a poder reaparecer sin superponerse
     }
     c.v = c.v0; c.tLat = c.lat;
     if (c.fast) { const l = this._leader(c, c.lat, { s: -1e6, lat: 0, y: 0, v: 0 }); if (l.gap < 90) c.v = Math.min(c.v, Math.sqrt(l.v * l.v + 5 * Math.max(0, l.gap - 8))); const st = this.crossings?.stopFor(c) ?? 1e9; if (st < 60) c.v = Math.min(c.v, Math.sqrt(6 * Math.max(0, st))); } // no aparecer lanzado contra una fila

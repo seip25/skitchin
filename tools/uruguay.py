@@ -7,7 +7,6 @@ from shapely.strtree import STRtree
 EDGE=15.1; BACK=200; AHEAD=620
 S={ # zona, calles preferidas, puntos del trazado, inicio, meta, suavizado
  'cerro':dict(z='mvd',pref=['Avenida Carlos María Ramírez','Grecia','Inglaterra','Rambla José Gurvich','Harretche','Avenida Cibils'],pts=[(-56.2395,-34.8670,'Carlos María Ramírez'),(-56.2485,-34.8742,'Grecia'),(-56.2476,-34.8928,'Inglaterra'),(-56.2551,-34.8965,'Gurvich'),(-56.2604,-34.8965,'Harretche'),(-56.2655,-34.8835,'Cibils'),(-56.2684,-34.8640,'Cibils')],a=210,L=7400,sig=28),
- 'laboyada':dict(z='mvd',pref=['Camino la Boyada','Avenida Doctor Santín Carlos Rossi','Avenida Carlos María Ramírez','Grecia','Lateral Ruta 1'],pts=[(-56.2770,-34.8618,'Boyada'),(-56.2650,-34.8606,'Boyada'),(-56.2529,-34.8655,'Santín Carlos Rossi'),(-56.2528,-34.8738,'Santín Carlos Rossi'),(-56.2485,-34.8742,'Grecia'),(-56.2478,-34.8900,'Grecia')],a=210,L=4650,sig=24),
  'lateja':dict(z='mvd',pref=['Carlos María Ramírez','Agraciada'],pts=[(-56.2150,-34.8620,'Agraciada'),(-56.2223,-34.8549,'Agraciada'),(-56.2475,-34.8640,'Carlos María Ramírez'),(-56.2530,-34.8680,'Carlos María Ramírez')],a=210,L=2900,sig=26),
  'pasomolino':dict(z='mvd',pref=['Agraciada'],pts=[(-56.2225,-34.8551,'Agraciada'),(-56.1873,-34.8898,'Agraciada')],a=210,L=4800,sig=20),
  'ciudadvieja':dict(z='mvd',pref=['Avenida 18 de Julio','Buenos Aires','Sarandí','Ingeniero Juan Monteverde','Rambla 25 de Agosto','Franklin Delano Roosevelt','Rambla Sud América'],pts=[(-56.1965,-34.9062,'18 de Julio'),(-56.2018,-34.9074,'Buenos Aires'),(-56.2094,-34.9099,'Buenos Aires'),(-56.2145,-34.9080,'Monteverde'),(-56.2115,-34.9050,'25 de Agosto'),(-56.2045,-34.9022,'Roosevelt'),(-56.1935,-34.8950,'Sud América')],a=210,L=3800,sig=22),
@@ -159,7 +158,7 @@ def build(k,c,N,A,D):
     def ok(s_,la,r=1.5):
         if tree is not None and abs(la)>EDGE+.2 and any(occ[j].intersects(Point(s_,la)) for j in tree.query(Point(s_,la))): return False
         i=int((s_+BACK)/2); p=Point(t.T[i][0]+math.cos(t.h[i])*la,t.T[i][1]+math.sin(t.h[i])*la); return not roads.contains(p) and not wat.contains(p) and (abs(la)>15 or roads.distance(p)>2)
-    den={'centro':.4,'ciudadvieja':.32,'pocitos':.45,'trescruces':.75,'pasomolino':.6,'lateja':.6,'cerro':.58,'laboyada':.68,'playapascual':.8,'ciudadplata':.75}[k]
+    den={'centro':.4,'ciudadvieja':.32,'pocitos':.45,'trescruces':.75,'pasomolino':.6,'lateja':.6,'cerro':.58,'playapascual':.8,'ciudadplata':.75}[k]
     for i in range(int(-150//step),int((t.L+AHEAD-10)//step)):
         s_=i*step+rnd.random()*4; la=None
         if byc[i]: la=min(byc[i],key=abs)
