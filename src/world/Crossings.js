@@ -51,7 +51,22 @@ export const LOOKS = [
   { jacket: 0x2f5d8a, pants: 0x23262b, helmet: 0x2a1a10 }, { jacket: 0xb23a2e, pants: 0x3a3f4a, helmet: 0x14100c }, { jacket: 0xd9d2c0, pants: 0x4a3a2a, helmet: 0x6b4a26 }, { jacket: 0x2e6b46, pants: 0x1d2430, helmet: 0x8a8a88 },
   { jacket: 0xe0a21c, pants: 0x2b2b30, helmet: 0x1a1210 }, { jacket: 0x55606a, pants: 0x20242c, helmet: 0x3a2214 }, { jacket: 0x7a3f78, pants: 0x2a2e38, helmet: 0x0e0c0b }, { jacket: 0x9fc2d8, pants: 0x33302c, helmet: 0xb98a4a },
 ];
-export const SKINS = [0xc08a68, 0xa8714f, 0xd2a07c, 0x8a5a3c, 0x5d3a26];
+/** Quién es cada cuerpo: tonos de piel y pelo que le van, talla y color de la gorra. */
+export const PERSONAS = [
+  { model: 'pedestrian_body', k: 1, skin: [0xc08a68, 0xa8714f, 0xd2a07c], hair: [0x2a1a10, 0x14100c, 0x6b4a26] },
+  { model: 'pedestrian_body2', k: 0.95, skin: [0xb98262, 0xa8714f, 0x95633f], hair: [0x4a2c18, 0x1a1210, 0x9a7038] }, // mujer joven
+  { model: 'pedestrian_body3', k: 0.97, skin: [0xb98262, 0xa8714f], hair: [0xa4a29c, 0x7d7b77], cap: [0x23364f, 0x5a2a22, 0x4b4a3a] }, // señor de gorra
+  { model: 'pedestrian_body4', k: 0.92, skin: [0xb98262, 0xa8714f], hair: [0x9c9890, 0x6f6b66] }, // señora
+  { model: 'pedestrian_body5', k: 1.01, skin: [0x5d3a26, 0x70462d], hair: [0x0e0c0b] },
+  { model: 'pedestrian_body6', k: 0.98, skin: [0xb98262, 0xa8714f], hair: [0x1a1210, 0x2a1a10], jacket: [0x3b4046, 0x1f2a3a, 0x5a5f58, 0x4a2430] }, // de capucha
+];
+const GORRO = 5, PANTS = [0x23262b, 0x2f4562, 0x4a3a2a, 0x3d5674, 0x6b5f4a, 0x1d2430, 0x55585c];
+/** Paleta del cuerpo n para una persona: ropa, piel, pelo, gorra y calzado. */
+export function casting(n, persona) {
+  const P = PERSONAS[persona], L = LOOKS[(n * 3) % LOOKS.length], of = (a, s) => a[Math.floor(hash(n, s) * a.length) % a.length], skin = of(P.skin, 31), jacket = P.jacket ? of(P.jacket, 32) : L.jacket;
+  return { ...L, jacket, pants: of(PANTS, 36), skin, glove: skin, hair: of(P.hair, 33), helmet: of(P.hair, 33), pack: P.cap ? of(P.cap, 34) : 0x23262b, visor: n % 2 ? skin : 0x17120f, boot: [0x2a211b, 0x15161a, 0x5c4630, 0x8d9096][Math.floor(hash(n, 35) * 4) % 4], accent: jacket, light: jacket };
+}
+export const encapuchado = (f) => f.persona === GORRO;
 export const IDLE = pose({ hipY: 0.93, lfX: -0.1, rfX: 0.11, lhX: -0.25, lhY: 0.85, lhZ: -0.02, rhX: 0.25, rhY: 0.85, rhZ: -0.02 });
 export const SCARE = pose({ hipY: 0.84, hipP: -0.12, chP: -0.3, hdP: 0.1, lfX: -0.2, lfZ: -0.16, rfX: 0.2, rfZ: 0.22, lhX: -0.42, lhY: 1.62, lhZ: -0.3, rhX: 0.42, rhY: 1.62, rhZ: -0.3, elbow: 0.5, knee: 0.1 });
 const MATE = { lhX: -0.16, lhY: 1.12, lhZ: -0.2, rhX: 0.14, rhY: 1.2, rhZ: -0.32 };
@@ -105,24 +120,28 @@ export class Crossings {
   _people() {
     const geo = buildCharacterGeometry({ cell: 0.037, footwear: 'shoe', pack: false });
     const termo = merge([cyl(0.045, 0.045, 0.27, 16, { color: 0x8f1d1d, rough: 0.3, metal: 0.6 }), cyl(0.036, 0.042, 0.06, 16, { color: 0x15171a, pos: [0, 0.165, 0] })]), mate = merge([cyl(0.042, 0.03, 0.085, 16, { color: 0x3a2416, rough: 0.5 }), cyl(0.043, 0.043, 0.012, 16, { color: 0xc4ccd2, metal: 1, rough: 0.25, pos: [0, 0.045, 0] }), rod([0.01, 0.03, 0], [0.03, 0.15, 0.02], 0.004, { color: 0xc4ccd2, metal: 1, rough: 0.25 })]);
-    const props = mateProps(termo, mate, geo), cel = phoneProps(geo); this.bodies = [[dress(geo)], [dress(geo, props)], [dress(geo, cel)]]; // por cuerpo (BODY) y LOD; StreetLife usa los mismos
+    const props = mateProps(termo, mate, geo), cel = phoneProps(geo), base = [[dress(geo)], [dress(geo, props)], [dress(geo, cel)]];
+    this.bodies = PERSONAS.map(() => base); this.cuerpos = 0; // [persona][BODY][LOD]; StreetLife usa los mismos. cuerpos: sube cuando llega uno nuevo
     this.peds = Array.from({ length: PEDS }, (_, i) => {
-      const skin = SKINS[i % SKINS.length], look = LOOKS[i % LOOKS.length], rig = new CharacterRig(this.bodies[[1, 2, 0][i % 3]][0], { ...look, skin, glove: skin, visor: i % 2 ? skin : 0x17120f, boot: 0x2a211b, accent: look.jacket, light: look.jacket });
-      const k = 0.93 + hash(i, 5) * 0.12; rig.root.scale.setScalar(k); rig.root.visible = false; this.group.add(rig.root);
-      const ped = { rig, i, cr: null, s: -1e6, lat: 0, L: 0.6, W: 0.6, v: 0, dir: 1, go: 1, walk: false, wait: 0, ph: Math.random() * 6, scare: 0, off: 0, pace: 1.7, body: [1, 2, 0][i % 3], mate: i % 3 === 0, phone: i % 3 === 1 };
+      const persona = (i + Math.floor(i / 6)) % PERSONAS.length, rig = new CharacterRig(base[[1, 2, 0][i % 3]][0], casting(i, persona));
+      const k = PERSONAS[persona].k * (0.96 + hash(i, 5) * 0.08); rig.root.scale.setScalar(k); rig.root.visible = false; this.group.add(rig.root);
+      const ped = { rig, i, persona, cr: null, s: -1e6, lat: 0, L: 0.6, W: 0.6, v: 0, dir: 1, go: 1, walk: false, wait: 0, ph: Math.random() * 6, scare: 0, off: 0, pace: 1.7, body: [1, 2, 0][i % 3], mate: i % 3 === 0, phone: i % 3 === 1 };
       return ped;
     });
-    loadModel('pedestrian_body').then((gltf) => {
-      if (!gltf) return;
-      const body = (x) => { const g = buildGeometryFromGLB(x, { includeShoes: true }); return [dress(g), dress(g, props), dress(g, cel)]; }, g = body(gltf); // sin nada, con mate y con celular
-      g.forEach((x, k) => { this.bodies[k] = [x]; });
-      for (const ped of this.peds) ped.rig.setGeometry(g[ped.body]);
-      loadLods('pedestrian_body').then((lods) => {
-        if (!lods) return;
-        const geos = lods.map(body); this.bodies.forEach((b, k) => { this.bodies[k] = [b[0], ...geos.map((x) => x[k])]; });
-        for (const ped of this.peds) ped.rig.setLods(geos.map((x) => x[ped.body]));
-      });
-    });
+    const espera = () => new Promise((r) => setTimeout(r, 0)), arma = async (gltfs) => { // sin nada, con mate y con celular; de a un cuerpo por vez para no trabar la carga
+      const out = [[], [], []]; for (const x of gltfs) { const g = buildGeometryFromGLB(x, { includeShoes: true }); [dress(g), dress(g, props), dress(g, cel)].forEach((y, k) => out[k].push(y)); await espera(); } return out;
+    };
+    let turno = Promise.resolve();
+    PERSONAS.forEach(({ model }, n) => { const pide = Promise.all([loadModel(model), loadLods(model)]); turno = turno.then(() => pide).then(async ([gltf, lods]) => {
+      if (!gltf) return; const b = await arma([gltf, ...(lods ?? [])]);
+      this.bodies = this.bodies.map((x, k) => (k === n || (n === 0 && x === base) ? b : x)); this.cuerpos++; // el primero cubre a los que falten
+      for (const ped of this.peds) this.wear(ped, ped.body);
+    }); });
+  }
+  /** Le pone a alguien el cuerpo de su persona (sin nada, con mate o con celular) si no lo tiene ya. */
+  wear(f, b) {
+    if (f.puesto === b && f.version === this.cuerpos) return; const l = f.rig.lod; f.puesto = b; f.version = this.cuerpos;
+    f.rig.lods = this.bodies[f.persona][b]; f.rig.lod = -1; f.rig.setLod(f.rig.lods[l] ? l : 0);
   }
 
   reset() { for (const c of this.slots) { c.i = -1; c.s = -1e6; } for (const p of this.peds) this._free(p); this.active = []; }

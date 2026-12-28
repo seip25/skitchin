@@ -9,7 +9,7 @@ import { Rider } from './Rider.js';
 import { Tricks } from './Tricks.js';
 
 const G = 15.5, TAU = Math.PI * 2;
-export const PLAYER_PALETTE = { jacket: 0x43206b, pants: 0x272c35, helmet: 0x14161a, accent: 0xff6a1a, boot: 0x1b1d21, pack: 0x1d2025, skin: 0x9c6848, light: 0xff2412 };
+export const PLAYER_PALETTE = { jacket: 0x43206b, pants: 0x272c35, helmet: 0x14161a, accent: 0xff6a1a, boot: 0x1b1d21, pack: 0x1d2025, skin: 0x9c6848, hair: 0x1a120c, light: 0xff2412 };
 
 /** Física y estado del jugador en coordenadas de pista. */
 export class Player {

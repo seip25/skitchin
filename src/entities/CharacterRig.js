@@ -63,9 +63,9 @@ const ORIGIN = { hips: 'hips', spine: 'spine', chest: 'chest', head: 'neck', uaL
 const mirror = (p) => [-p[0], p[1], p[2]];
 
 // Regiones de color; la paleta de cada corredor asigna un color a cada una.
-export const REGION = { jacket: 0, pants: 1, skin: 2, glove: 3, boot: 4, helmet: 5, pack: 6, accent: 7, rubber: 8, metal: 9, visor: 10, light: 11, hair: 12 };
-const PBR = [[0.6, 0], [0.72, 0], [0.45, 0], [0.5, 0], [0.38, 0], [0.16, 0], [0.5, 0], [0.3, 0], [0.7, 0], [0.22, 1], [0.05, 0.3], [0.4, 0], [0.7, 0]];
-const SURFACE = [SURF.cloth, SURF.cloth, SURF.skin, SURF.matte, SURF.matte, SURF.paint, SURF.cloth, SURF.paint, SURF.matte, SURF.metal, SURF.glass, SURF.matte, SURF.hair];
+export const REGION = { jacket: 0, pants: 1, skin: 2, glove: 3, boot: 4, helmet: 5, pack: 6, accent: 7, rubber: 8, metal: 9, visor: 10, light: 11, hair: 12, raw: 13 }; // raw: color propio del modelo (ojos)
+const PBR = [[0.6, 0], [0.72, 0], [0.45, 0], [0.5, 0], [0.38, 0], [0.16, 0], [0.5, 0], [0.3, 0], [0.7, 0], [0.22, 1], [0.05, 0.3], [0.4, 0], [0.7, 0], [0.12, 0]];
+const SURFACE = [SURF.cloth, SURF.cloth, SURF.skin, SURF.matte, SURF.matte, SURF.paint, SURF.cloth, SURF.paint, SURF.matte, SURF.metal, SURF.glass, SURF.matte, SURF.hair, SURF.matte];
 
 function skinned(mesh, region, bones) {
   const count = mesh.pos.length / 3, si = new Uint16Array(count * 4), sw = new Float32Array(count * 4), ids = bones.map((b) => BONES.indexOf(b));
@@ -173,7 +173,7 @@ export function buildCharacterGeometry({ cell = 0.016, footwear = 'inline', pack
 }
 
 const COLOR_KEYS = Object.keys(REGION);
-const DEFAULT_PALETTE = { jacket: 0x5b2a86, pants: 0x2b3038, skin: 0xa8714f, glove: 0x15171a, boot: 0x1c1e22, helmet: 0x16181c, pack: 0x23262b, accent: 0xff5a1f, rubber: 0x111214, metal: 0xaab2b8, visor: 0x201008, light: 0xff2a18 };
+const DEFAULT_PALETTE = { jacket: 0x5b2a86, pants: 0x2b3038, skin: 0xa8714f, glove: 0x15171a, boot: 0x1c1e22, helmet: 0x16181c, pack: 0x23262b, accent: 0xff5a1f, rubber: 0x111214, metal: 0xaab2b8, visor: 0x201008, light: 0xff2a18, raw: 0xffffff };
 
 const TINT = COLOR_KEYS.length + 1; // última ranura: el color del corredor en casco, patines y vehículo
 /** Ranura de cada material en los accesorios .glb (casco, mochila, patines). */
@@ -195,7 +195,8 @@ export function dress(geo, extras) {
     const x = pos.getX(i), y = pos.getY(i); let r = reg.getX(i), v = aoAttr ? aoAttr.getX(i) : 1;
     if (r < 2 || r === 6) v *= 0.88 + 0.22 * fbm(x * 9 + 3, y * 9 + pos.getZ(i) * 6, 3) - 0.12 * Math.max(0, -nor.getY(i)); // tela + AO Blender
     const k = !aoAttr && r === 0 && y > 1.335 && y < 1.372 && Math.abs(x) < 0.24 ? REGION.accent : r; // franja en el pecho/espalda
-    col.fill(k === r ? v : 1, i * 3, i * 3 + 3); sf[i * 3] = SURFACE[r]; sf[i * 3 + 1] = k + 1;
+    if (aoAttr?.itemSize === 3) for (let c = 0; c < 3; c++) col[i * 3 + c] = aoAttr.getComponent(i, c); // tinte horneado
+    else col.fill(k === r ? v : 1, i * 3, i * 3 + 3); sf[i * 3] = SURFACE[r]; sf[i * 3 + 1] = k + 1;
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('aSurf', new THREE.BufferAttribute(sf, 3));
   let out = g;
@@ -240,6 +241,11 @@ export function buildGeometryFromGLB(gltf, { includeShoes = true } = {}) {
     const bones = match ? match[1] : ['hips', 'spine', 'chest'];
     const matName = (o.material?.name || '').toLowerCase();
     const region = /^hair/i.test(label) ? R.hair : R[matName] ?? R.jacket;
+    if (o.geometry.attributes.skinWeight) { // cuerpo con pesos propios, ya en pose de reposo: el hueso es el índice en BONES
+      const a = o.geometry.attributes, n = a.position.count, get = (at, k, f = (v) => v, T = Float32Array) => { const r = new T(n * k); for (let i = 0; i < n; i++) for (let c = 0; c < k; c++) r[i * k + c] = f(at.getComponent(i, c)); return new THREE.BufferAttribute(r, k); };
+      const part = finishPart(get(a.position, 3).array, get(a.normal, 3).array, region, get(a.skinIndex, 4, (v) => v, Uint16Array).array, get(a.skinWeight, 4).array, [...o.geometry.index.array]);
+      part.setAttribute('aAO', get(a.color, 3, (v) => v * 2)); parts.push(part); return; // el color guarda la mitad del tinte
+    }
     const src = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry;
     const posA = src.attributes.position, norA = src.attributes.normal, colA = src.attributes.color;
     const count = posA.count;

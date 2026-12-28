@@ -41,7 +41,12 @@ export const ASSETS = {
   rail: 'models/rail.glb',
   lamp: 'models/lamp.glb',
   skater_body: 'models/skater_body.glb',
-  pedestrian_body: 'models/pedestrian_body.glb',
+  pedestrian_body: 'models/pedestrian_body.glb', // las seis personas de la calle (PERSONAS en Crossings.js)
+  pedestrian_body2: 'models/pedestrian_body2.glb',
+  pedestrian_body3: 'models/pedestrian_body3.glb',
+  pedestrian_body4: 'models/pedestrian_body4.glb',
+  pedestrian_body5: 'models/pedestrian_body5.glb',
+  pedestrian_body6: 'models/pedestrian_body6.glb',
   bldg_tower: 'models/bldg_tower.glb',
   bldg_classic: 'models/bldg_classic.glb',
   bldg_modern: 'models/bldg_modern.glb',
@@ -62,7 +67,7 @@ const cache = new Map();
 /** Devuelve el gltf (compartido) o null si no hay ruta configurada / no se pudo cargar. */
 export const loadModel = (name) => loadGLB(ASSETS[name]);
 
-const WITH_LOD = new Set(['sedan', 'suv', 'van', 'taxi', 'sport', 'pickup', 'bus', 'truck', 'moto', 'scooter', 'eskate', 'bmx', 'skater_body', 'pedestrian_body', 'bldg_tower', 'bldg_classic', 'bldg_modern']);
+const WITH_LOD = new Set(['sedan', 'suv', 'van', 'taxi', 'sport', 'pickup', 'bus', 'truck', 'moto', 'scooter', 'eskate', 'bmx', 'skater_body', 'pedestrian_body', 'pedestrian_body2', 'pedestrian_body3', 'pedestrian_body4', 'pedestrian_body5', 'pedestrian_body6', 'bldg_tower', 'bldg_classic', 'bldg_modern']);
 let lodsInstalled;
 /** Devuelve [LOD1, LOD2] de un modelo, o null si no los tiene. Un modelo propio (otra ruta en ASSETS) no usa los LOD de serie. */
 export async function loadLods(name) {

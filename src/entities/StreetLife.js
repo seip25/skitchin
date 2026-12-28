@@ -3,7 +3,7 @@ import { calzada } from '../world/Calzada.js';
 import { clamp, damp, hash } from '../utils/math.js';
 import { camDist, LOD_DIST, pickLod } from '../utils/lod.js';
 import { CharacterRig, pose } from './CharacterRig.js';
-import { BODY, IDLE, LOOKS, PHONE, SCARE, SKINS } from '../world/Crossings.js';
+import { BODY, IDLE, PERSONAS, PHONE, SCARE, casting, encapuchado } from '../world/Crossings.js';
 
 /*
  * Gente de la vereda: la que espera el ómnibus, camina mirando el celular o atiende un puesto, y los arrebatadores que
@@ -16,22 +16,22 @@ const HANDS_UP = SCARE, _t = pose({});
 
 export class StreetLife {
   constructor(scene, path, crossings) {
-    this.path = path; this.bodies = crossings.bodies; this.spots = [];
+    this.path = path; this.crossings = crossings; this.spots = [];
     this.folk = Array.from({ length: POOL }, (_, i) => {
-      const look = LOOKS[(i * 3 + 1) % LOOKS.length], skin = SKINS[(i * 2 + 1) % SKINS.length], rig = new CharacterRig(this.bodies[BODY.plain][0], { ...look, skin, glove: skin, visor: i % 2 ? skin : 0x17120f, boot: 0x2a211b, accent: look.jacket, light: look.jacket });
-      rig.root.scale.setScalar(0.92 + hash(i, 8) * 0.13); rig.root.visible = false; scene.add(rig.root); return { rig, i, spot: null };
+      const persona = (i * 5 + 1) % PERSONAS.length, rig = new CharacterRig(crossings.bodies[persona][BODY.plain][0], casting(i + 20, persona));
+      rig.root.scale.setScalar(PERSONAS[persona].k * (0.96 + hash(i, 8) * 0.08)); rig.root.visible = false; scene.add(rig.root); return { rig, i, persona, spot: null };
     });
   }
   setStage(spots) { this.spots = (spots ?? []).flatMap((q) => (q.k === 'robo' ? this._pair(q) : [{ ...q }])); for (const f of this.folk) this._free(f); }
   /** El robo son dos puestos enlazados: quien mira el celular y quien lo espera. */
   _pair(q) { const v = { ...q, k: 'victima', cel: true }, l = { ...q, k: 'ladron', s: q.to[0], lat: q.to[1], cel: false, prey: v, yaw: Math.PI }; v.thief = l; return [v, l]; }
   _free(f) { if (f.spot) f.spot.who = null; f.spot = null; f.rig.root.visible = false; }
-  _wear(f, b) { if (f.body === b && f.src === this.bodies[b][0]) return; f.body = b; f.src = this.bodies[b][0]; f.rig.lods = this.bodies[b]; f.rig.lod = -1; f.rig.setLod(0); }
+  _wear(f, b) { this.crossings.wear(f, b); }
 
   update(dt, player) {
     for (const q of this.spots) { // cada puesto se ocupa una sola vez por pasada
       const d = (q.who?.s ?? q.s) - player.s; if (q.who) { if (d < -BEHIND || q.gone) { this._free(q.who); q.done = true; } continue; }
-      if (q.done || d < 0 || d > AHEAD) continue; const f = this.folk.find((x) => !x.spot); if (!f) break;
+      if (q.done || d < 0 || d > AHEAD) continue; const f = this.folk.find((x) => !x.spot && encapuchado(x) === (q.k === 'ladron')) ?? this.folk.find((x) => !x.spot); if (!f) break;
       Object.assign(f, { spot: q, s: q.s, lat: q.lat, yaw: q.yaw ?? 0, v: 0, ph: Math.random() * 6, scare: 0, state: '', t: 0, dir: q.yaw ? -1 : 1 }); q.who = f; this._wear(f, q.cel ? BODY.phone : BODY.plain); f.rig.blend(IDLE, 1);
     }
     for (const f of this.folk) if (f.spot) this._act(f, dt, player);

@@ -14,7 +14,7 @@ export class Rivals {
   constructor(scene, path) {
     this.path = path;
     this.list = CAST.map(([name, ride, jacket, accent], i) => {
-      const rider = new Rider({ ride, tint: accent, palette: { jacket, accent, skin: SKINS[i % 5], pants: [0x23272e, 0x3a3326, 0x1b2430][i % 3], helmet: i % 2 ? accent : 0x17191c, light: accent, pack: 0x1c1f24 } });
+      const rider = new Rider({ ride, tint: accent, palette: { jacket, accent, skin: SKINS[i % 5], hair: [0x120e0c, 0x4a2c18, 0x0e0c0b, 0x2a1a10, 0x8a6236][i % 5], pants: [0x23272e, 0x3a3326, 0x1b2430][i % 3], helmet: i % 2 ? accent : 0x17191c, light: accent, pack: 0x1c1f24 } });
       scene.add(rider.root); return { name, rider, i };
     });
   }
