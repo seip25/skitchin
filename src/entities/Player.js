@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { relieve } from '../world/Relieve.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { CURB_H, LAYER_PLAYER, PLAYER_LIMIT, ROAD_HALF, WALK_END } from '../config.js';
 import { clamp, damp, lerp, waterAt } from '../utils/math.js';
@@ -96,6 +97,7 @@ export class Player {
     if (this.v > max) a -= 0.55 + (this.v - max) * 0.16; else if (!input.hold('push')) a -= 0.35 + this.v * 0.035;
     if (input.hold('brake')) a -= 9.5;
     a -= this.water * this.v * 0.022;
+    const hill = relieve.slope(this.s); if (hill && this.v > 1) a -= hill * (hill > 0 ? 16 : 26); // cuesta arriba cuesta un poco; cuesta abajo regala bastante
     this.v = Math.max(0, this.v + a * dt); this.acc = a;
   }
 

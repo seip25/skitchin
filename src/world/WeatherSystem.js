@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { HILL_GLSL } from './Relieve.js';
 import { LAYER_NO_REFLECT, LAYER_RAIN } from '../config.js';
 
 const DROPS = 16000, SPLASHES = 2600, SPRAY = 9000;
@@ -67,6 +68,7 @@ export class WeatherSystem {
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: this.shared,
       vertexShader: /* glsl */ `
+        ${HILL_GLSL}
         attribute vec4 aSeed; varying vec2 vUvS; varying float vT, vA; varying vec3 vL;
         uniform float uTime, uRain; uniform vec3 uCam, uCamVel, uLampPos[4], uLampColor, uAmbient;
         vec2 h2(vec2 p){ vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xx + q.yz) * q.zy); }
@@ -75,7 +77,7 @@ export class WeatherSystem {
           float R = 15.0; vec2 c = uCam.xz + normalize(uCamVel.xz + 1e-5) * 12.0;
           vec2 r = h2(aSeed.xy * 97.0 + mod(cyc, 211.0) * 1.7) * 2.0 * R;
           vec2 xz = mod(r - c + R, 2.0 * R) + c - R;
-          vec3 p = vec3(xz.x, 0.012, xz.y); vec3 toCam = cameraPosition - p; float D = length(toCam);
+          vec3 p = vec3(xz.x, 0.012 + hillDy(xz), xz.y); vec3 toCam = cameraPosition - p; float D = length(toCam);
           float s = (0.02 + 0.03 * aSeed.x * aSeed.x) * (0.5 + vT * 1.1);
           vec3 side = normalize(vec3(toCam.z, 0.0, -toCam.x));
           vec3 wp = p + side * position.x * s + vec3(0.0, position.y * s * 1.5, 0.0);
@@ -100,6 +102,7 @@ export class WeatherSystem {
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: this.shared,
       vertexShader: /* glsl */ `
+        ${HILL_GLSL}
         attribute vec4 aPos, aVel; attribute vec3 aLife; // pos+nacimiento, vel+duración, tamaño+opacidad+rojo
         varying vec2 q; varying float vA, vS, vG; varying vec3 vL; uniform float uTime; uniform vec3 uWind, uLampPos[4], uLampColor, uAmbient;
         void main(){
@@ -107,7 +110,7 @@ export class WeatherSystem {
           if (k < 0.0 || k > 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
           float drag = (1.0 - exp(-t * 2.4)) / 2.4;                // frenado aerodinámico
           vec3 p = aPos.xyz + aVel.xyz * drag + uWind * t * 0.28 + vec3(0.0, -1.9 * t * t, 0.0); p.y = max(p.y, 0.03);
-          float hot = step(10.0, aLife.z), s = aLife.x * mix(0.35 + 2.3 * sqrt(k), 1.0, hot); /* z >= 10: chispa incandescente */ vec4 mv = viewMatrix * vec4(p, 1.0);
+          float hot = step(10.0, aLife.z), s = aLife.x * mix(0.35 + 2.3 * sqrt(k), 1.0, hot); /* z >= 10: chispa incandescente */ vec4 mv = viewMatrix * vec4(p.x, p.y + hillDy(p.xz), p.z, 1.0);
           float a = fract(aPos.w * 37.7) * 6.283, c = cos(a), n = sin(a); vec2 o = vec2(position.x, position.y * 2.0 - 1.0); q = o;
           vec2 r = mat2(c, n, -n, c) * o * s; vec3 vv = (viewMatrix * vec4(aVel.xyz, 0.0)).xyz; // se estira en el sentido de la salpicadura
           vec2 dir = normalize(vv.xy + vec2(1e-4)); r += dir * dot(r, dir) * mix(0.9 * (1.0 - k), 5.0, hot); mv.xy += r; vG = p.y + r.y;

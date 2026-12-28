@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { relieve } from './world/Relieve.js'; // primero: prepara los shaders de Three antes de crear materiales
 import { STAGES } from './config.js';
 import { clamp, damp } from './utils/math.js';
 import { Settings } from './core/Settings.js';
@@ -90,7 +91,7 @@ class Game {
 
   // --------------------------------------------------------------- flujo
   load(i) {
-    this.stageIndex = i; this.stage = STAGES[i]; const real = this.stage.real ? realStage(this.stage.id) : null; this.path.reset(11 + i * 37 + this.level * 5, real?.heads); setRoute(real?.crossings ?? null);
+    this.stageIndex = i; this.stage = STAGES[i]; const real = this.stage.real ? realStage(this.stage.id) : null; this.path.reset(11 + i * 37 + this.level * 5, real?.heads); setRoute(real?.crossings ?? null); relieve.setStage(real, this.path);
     this.slowT = 0; this.tempo = 1;
     this.road.setStage(this.stage); this.env.setStage(this.stage); this.roadside.setStage(this.stage); this.uruguay.setStage(this.stage); this.traffic.setStage(this.stage); this._look();
     this.player.reset(); this.rivals.reset(this.level); this.traffic.reset(0); this.crossings.reset(); this.life.setStage(real && this.uruguay.people); this.hud.frame = 0; this.raceTime = 0; this.hurt = 0; this._syncMenu();
@@ -193,6 +194,7 @@ class Game {
 
     // Sombras de contacto de los 6 corredores más cercanos
     const u = this.road.uniforms.uRiders.value; u[0].set(p.lat, p.s, Math.max(0, 1 - p.y * 0.6)); [...this.rivals.list].sort((a, b) => Math.abs(a.s - p.s) - Math.abs(b.s - p.s)).slice(0, 5).forEach((r, k) => u[k + 1].set(r.lat, r.s, 1));
+    relieve.setRef(p.pos.x, p.pos.z);
     this.road.update(p.s, this.time); this.roadside.update(p.s, this.time);
     this.rig.update(dt, p, this.state === 'menu' || (this.state === 'paused' && this.raceTime === 0) ? 'menu' : 'chase', innerWidth / innerHeight);
     this.env.update(dt, this.time, this.focus.copy(p.pos).addScaledVector(this.camera.getWorldDirection(this.dir), 14), this.camera.position, clamp(p.s / this.stage.length));
@@ -205,7 +207,7 @@ class Game {
       this.headlight.intensity = power;
       if (power > 0.5) {
         this.path.toWorld(p.s + 0.7, p.lat, p.y + 0.92, this.headlight.position);
-        this.path.toWorld(p.s + 24, p.lat + p.steer * 2.5, p.y + 0.1, this.headlight.target.position);
+        this.path.toWorld(p.s + 24, p.lat + p.steer * 2.5, p.y + 0.1, this.headlight.target.position); this.headlight.target.position.y += relieve.dy(this.headlight.target.position.x, this.headlight.target.position.z);
         this.headlight.target.updateMatrixWorld();
       }
     }
@@ -217,7 +219,7 @@ class Game {
 
   render(dt) {
     const r = this.renderer; r.info.reset(); r.shadowMap.needsUpdate = this.settings.get('shadows') > 0; // la consume el primer pase
-    this.reflection.render(this.camera); this.post.render(dt);
+    relieve.flat(() => this.reflection.render(relieve.on ? this.rig.flat : this.camera)); this.post.render(dt);
     if (this.state !== 'menu' && !$('hud').hidden) this.hud.renderMirror();
   }
 

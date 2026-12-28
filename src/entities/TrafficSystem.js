@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { HILL_GLSL } from '../world/Relieve.js';
 import { LAYER_NO_REFLECT, MAX_ROAD_CARS } from '../config.js';
 import { clamp, damp, smoothstep, waterAt } from '../utils/math.js';
 import { camDist, LOD_DIST, pickLod } from '../utils/lod.js';
@@ -39,7 +40,7 @@ export class TrafficSystem {
     const mk = (color, gain, layer) => {
       const mat = new THREE.ShaderMaterial({
         transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uColor: { value: new THREE.Color(...color) }, uGain: { value: gain } },
-        vertexShader: `varying vec2 q; varying float a; void main(){ q = uv * 2.0 - 1.0; vec4 w = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        vertexShader: `${HILL_GLSL} varying vec2 q; varying float a; void main(){ q = uv * 2.0 - 1.0; vec4 w = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0); w.y += hillDy(w.xz);
           float k = length(instanceMatrix[0].xyz); vec3 d = normalize(mat3(modelMatrix) * instanceMatrix[2].xyz + 1e-6);
           float f = max(dot(d, normalize(cameraPosition - w.xyz)), 0.0); vec4 c = viewMatrix * w; float D = -c.z; a = f * f * f * exp(-D * 0.0032) * step(0.001, k);
           c.xy += position.xy * k * (0.55 + D * 0.011) * (0.4 + 0.6 * f); c.xyz *= 1.0 - 0.25 / max(D, 1.0); gl_Position = projectionMatrix * c; }`,

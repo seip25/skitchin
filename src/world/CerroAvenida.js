@@ -41,7 +41,7 @@ export function avenidaCerro(R) {
 }
 
 /** Atlas de carteles y pintadas: un solo lienzo, una sola llamada de dibujo. */
-class Atlas {
+export class Atlas {
   constructor(size = 2048, units = 2620) { [this.c, this.x] = makeCanvas(size, size); this.x.scale(size / units, size / units); this.S = size = units; // se dibuja en unidades propias, algo más chicas que un píxel
     this.px = 4; this.py = 4; this.row = 0; this.x.fillStyle = '#888'; this.x.fillRect(0, 0, size, size); }
   add(w, h, draw) {
@@ -70,8 +70,8 @@ class Atlas {
   }
 }
 /** Cartel plano que mira a +z, con su recorte del atlas. */
-function panel(w, h, uv, tilt = 0) { const g = new THREE.PlaneGeometry(w, h).toNonIndexed(), a = g.attributes.uv; for (let i = 0; i < a.count; i++) a.setXY(i, a.getX(i) > 0.5 ? uv[2] : uv[0], a.getY(i) > 0.5 ? uv[3] : uv[1]); return tilt ? g.rotateX(tilt) : g; }
-function mergeUV(gs) {
+export function panel(w, h, uv, tilt = 0) { const g = new THREE.PlaneGeometry(w, h).toNonIndexed(), a = g.attributes.uv; for (let i = 0; i < a.count; i++) a.setXY(i, a.getX(i) > 0.5 ? uv[2] : uv[0], a.getY(i) > 0.5 ? uv[3] : uv[1]); return tilt ? g.rotateX(tilt) : g; }
+export function mergeUV(gs) {
   const g = new THREE.BufferGeometry(); for (const k of ['position', 'normal', 'uv']) { const L = gs.map((x) => x.attributes[k]), out = new Float32Array(L.reduce((n, a) => n + a.array.length, 0)); let o = 0; for (const a of L) { out.set(a.array, o); o += a.array.length; } g.setAttribute(k, new THREE.BufferAttribute(out, L[0].itemSize)); } return g;
 }
 
@@ -86,7 +86,7 @@ export class CerroAvenida {
     if (!this.atlas) this._art();
     this._ground(P, v); this._edges(); this._roundabout(P, v); this._paseo(); this._shops(R); this._terminal(); this._stations(); this._corner(); this._feria(); this._posts(P, v); this._trees(P, v);
     // piezas fijas en tres tramos, para no dibujar el que queda atrás
-    for (const [a, z] of [[0, 700], [700, 940], [940, 9999]]) { const g = this.solid.filter(([s]) => s >= a && s < z).map((x) => x[1]); if (!g.length) continue; const m = C._add(merge(g), C.pbr, { cast: true }); m.receiveShadow = true; m.frustumCulled = true; m.geometry.computeBoundingSphere(); }
+    for (const [a, z] of [[0, 700], [700, 940], [940, 9999]]) { const g = this.solid.filter(([s]) => s >= a && s < z).map((x) => x[1]); if (!g.length) continue; const m = C._add(merge(g), C.pbr, { cast: true }); m.receiveShadow = true; m.frustumCulled = true; m.geometry.computeBoundingSphere(); m.geometry.boundingSphere.radius += 25; }
     C._add(mergeUV(this.flat), this.signMat).receiveShadow = true;
     this.meshes = C.temp.slice(first); this.solid = this.flat = null; P.toWorld(MID, 0, 0, this.center = new THREE.Vector3());
     this._vehicles();

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { HILL_GLSL, relieve } from './Relieve.js';
 import { CURB_H, LAMP_H, LAMP_LAT, LAMP_SPACING, LAYER_NO_REFLECT, ROAD_HALF, VIEW_AHEAD, VIEW_BEHIND } from '../config.js';
 import { clamp, hash, lerp, smoothstep } from '../utils/math.js';
 import { box, cyl, merge, part, rbox, rod, tube, vertexPBR } from '../utils/geometry.js';
@@ -81,7 +82,7 @@ export class Roadside {
     this.coneMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
       uniforms: { uColor: { value: this.lampColor }, uGain: (this.coneGain = { value: 0.16 }), uTime: this.time },
-      vertexShader: `varying vec3 vN, vV; varying float vY, vD; varying vec2 vP; void main(){ vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0); vec4 mv = viewMatrix * w; vN = normalize(mat3(viewMatrix) * mat3(instanceMatrix) * normal); vV = -mv.xyz; vD = -mv.z; vY = position.y / ${LAMP_H.toFixed(1)}; vP = w.xz; gl_Position = projectionMatrix * mv; }`,
+      vertexShader: `${HILL_GLSL} varying vec3 vN, vV; varying float vY, vD; varying vec2 vP; void main(){ vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0); w.y += hillDy(w.xz); vec4 mv = viewMatrix * w; vN = normalize(mat3(viewMatrix) * mat3(instanceMatrix) * normal); vV = -mv.xyz; vD = -mv.z; vY = position.y / ${LAMP_H.toFixed(1)}; vP = w.xz; gl_Position = projectionMatrix * mv; }`,
       fragmentShader: `varying vec3 vN, vV; varying float vY, vD; varying vec2 vP; uniform vec3 uColor; uniform float uGain, uTime;
         void main(){ float e = abs(dot(normalize(vN), normalize(vV))); float a = pow(e, 2.6) * pow(clamp(vY, 0.0, 1.0), 1.5) * uGain;
           a *= 0.8 + 0.2 * sin(vP.x * 0.9 + uTime * 1.7 + vY * 9.0); a *= smoothstep(1.5, 9.0, vD) * exp(-vD * 0.008);
@@ -110,6 +111,7 @@ export class Roadside {
     for (let k = k0; k < k0 + 4; k++) {
       const l = this.spots[((k % 4) + 4) % 4], s = k * LAMP_SPACING, side = ((k % 2) + 2) % 2 === 0 ? 1 : -1;
       this.path.toWorld(s, side * LAMP_LAT, LAMP_H, l.position); this.path.toWorld(s, side * (LAMP_LAT - 2), 0, l.target.position);
+      l.position.y += relieve.dy(l.position.x, l.position.z); l.target.position.y += relieve.dy(l.target.position.x, l.target.position.z);
       l.target.updateMatrixWorld();
       l.intensity = 270 * this.lampLevel * (1 - smoothstep(LAMP_SPACING * 1.25, LAMP_SPACING * 2, Math.abs(s - ps)));
       l.castShadow = false;
@@ -438,7 +440,7 @@ function propMesh(gltf) {
 export function haloMaterial(color, gain) {
   return new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uColor: { value: color }, uGain: { value: gain } },
-    vertexShader: `varying vec2 vUvH; varying float vD; void main(){ vUvH = uv * 2.0 - 1.0; vec4 c = viewMatrix * modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+    vertexShader: `${HILL_GLSL} varying vec2 vUvH; varying float vD; void main(){ vUvH = uv * 2.0 - 1.0; vec4 w = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0); w.y += hillDy(w.xz); vec4 c = viewMatrix * w;
       vD = -c.z; float k = length(instanceMatrix[0].xyz) * (1.0 + vD * 0.006); c.xy += position.xy * k; c.z += 0.3; gl_Position = projectionMatrix * c; }`,
     fragmentShader: `varying vec2 vUvH; varying float vD; uniform vec3 uColor; uniform float uGain;
       void main(){ float r = length(vUvH); float a = pow(max(1.0 - r, 0.0), 3.0) + 0.6 * exp(-r * r * 90.0); gl_FragColor = vec4(uColor * a * uGain * exp(-vD * 0.0035), 1.0); }`,

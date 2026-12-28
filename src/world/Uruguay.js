@@ -4,6 +4,8 @@ import { box, cyl, merge, part, rbox, rod, tube, vertexPBR } from '../utils/geom
 import { clamp, hash } from '../utils/math.js';
 import { NOISE_GLSL } from './shaders/noise.glsl.js';
 import { facadeMaterial } from './shaders/facade.glsl.js';
+import { HILL_GLSL, relieve } from './Relieve.js';
+import { CerroRambla, ramblaCerro } from './CerroRambla.js';
 import { foliageMaterial } from './shaders/surface.glsl.js';
 import { palmTexture, canvasTexture, makeCanvas } from './ProceduralTextures.js';
 import { loadModel } from '../assets/AssetLoader.js';
@@ -36,7 +38,7 @@ export function realStage(id) {
   for (let o = 0; o < v.byteLength; o += 10) buildings.push({ s: v.getUint16(o, true) / sdiv - 300, lat: v.getInt16(o + 2, true) / 20, h: v.getUint16(o + 4, true) / 10, w: v.getUint8(o + 6) / 2, d: v.getUint8(o + 7) / 2, yaw: (v.getInt8(o + 8) / 127) * (Math.PI / 2) });
   const raw = i16(d.st), streets = []; for (let o = 0; o < raw.length;) { const n = raw[o], half = raw[o + 1] / 10, p = []; for (let i = 0; i < n; i++) p.push([raw[o + 2 + i * 2] / 5, raw[o + 3 + i * 2] / 5]); streets.push({ half, p }); o += 2 + n * 2; }
   const R = { heads: Float32Array.from(i16(d.h), (x) => x / 5000), buildings, streets, floors: d.f.map(([k, b]) => { const a = i16(b), p = []; for (let i = 0; i < a.length; i += 2) p.push(new THREE.Vector2(a[i] / 2.5, a[i + 1] / 2.5)); return { kind: k, p }; }), crossings: d.c, names: d.n, treeFirst: d.t[0], trees: i16(d.t[1]), tanks: d.k, marks: d.m };
-  if (id === 'cerro') { bridgeCerro(R); avenidaCerro(R); } // puente sobre los Accesos
+  if (id === 'cerro') { bridgeCerro(R); avenidaCerro(R); ramblaCerro(R); } // puente sobre los Accesos, avenida, Grecia y la rambla
   return (cache[id] = R);
 }
 
@@ -50,7 +52,7 @@ export class RealCity {
   constructor(scene, path, env) {
     this.path = path; this.env = env; this.group = new THREE.Group(); this.group.visible = false; scene.add(this.group); this.temp = []; this.shop = { value: 0.3 };
     this.blocks = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), facadeMaterial({ real: true, uniforms: { ...env.facadeUniforms, uLitGain: { value: 1.1 }, uShopP: this.shop } }), MAXB);
-    this.blocks.receiveShadow = true;
+    this.blocks.receiveShadow = true; (this.blocks.material.defines ??= {}).HILL_LEVEL = '';
     loadModel('bldg_uy').then((g) => {
       if (!g) return;
       let geo = null; g.scene.traverse((o) => { if (o.isMesh && !geo) geo = o.geometry; });
@@ -58,7 +60,7 @@ export class RealCity {
     });
     this.tanksOnRoof = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.62, 0.68, 1.35, 12).translate(0, 0.95, 0), new THREE.MeshStandardMaterial({ roughness: 0.6 }), MAXT);
     this.roofs = new THREE.InstancedMesh(new THREE.ConeGeometry(0.75, 1, 4).rotateY(Math.PI / 4).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ roughness: 0.78, metalness: 0.08 }), MAXR);
-    this.roofs.castShadow = this.roofs.receiveShadow = true;
+    this.roofs.castShadow = this.roofs.receiveShadow = true; (this.roofs.material.defines ??= {}).HILL_RIGID = ''; this.roofs.customDepthMaterial = new THREE.MeshDepthMaterial(); this.roofs.customDepthMaterial.defines = { HILL_RIGID: '' };
     this.coastGLB = { lifeguard: null, boat: null, parador: null };
     this.coastProps = [];
     loadModel('roof_gable').then((g) => {
@@ -82,11 +84,11 @@ export class RealCity {
     this.plain = new THREE.Mesh(new THREE.CircleGeometry(4200, 48).rotateX(-Math.PI / 2), this._plainMat()); this.plain.position.y = -0.05; this.plain.layers.set(LAYER_NO_REFLECT); this.group.add(this.plain);
     this.time = { value: 0 }; this.wet = { value: 0 }; this.night = { value: 0 };
     this.horizonCol = { value: new THREE.Color(0x9ab0c4) };
-    this.water = this._water(); this.pbr = vertexPBR(); this.puente = new CerroPuente(this); this.avenida = new CerroAvenida(this);
+    this.water = this._water(); this.pbr = vertexPBR(); this.puente = new CerroPuente(this); this.avenida = new CerroAvenida(this); this.rambla = new CerroRambla(this);
     this.farU = { uSun: env.mtnUniforms.uSun, uSunCol: env.mtnUniforms.uSunCol, uHaze: env.mtnUniforms.uHaze, uHazeAmt: env.hazeAmt, uFlash: env.mtnUniforms.uFlash, uNight: this.night };
     this.far = new THREE.ShaderMaterial({ // hitos lejanos: calima propia para que El Cerro y el Palacio Legislativo se vean desde la largada
       side: THREE.DoubleSide, uniforms: this.farU,
-      vertexShader: 'attribute vec3 color; attribute vec3 aMat; varying vec3 vC, vN; varying float vD, vG, vY; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vC = color; vG = aMat.z; vN = normalize(mat3(modelMatrix) * normal); vY = w.y; vec4 v = viewMatrix * w; vD = -v.z; gl_Position = projectionMatrix * v; }',
+      vertexShader: HILL_GLSL + 'attribute vec3 color; attribute vec3 aMat; varying vec3 vC, vN; varying float vD, vG, vY; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); w.y += hillDy(w.xz); vC = color; vG = aMat.z; vN = normalize(mat3(modelMatrix) * normal); vY = w.y; vec4 v = viewMatrix * w; vD = -v.z; gl_Position = projectionMatrix * v; }',
       fragmentShader: 'varying vec3 vC, vN; varying float vD, vG, vY; uniform vec3 uSun, uSunCol, uHaze; uniform float uHazeAmt, uFlash, uNight; void main(){ float ndl = max(dot(vN, uSun), 0.0); vec3 c = vC * (uSunCol * ndl * 0.62 + uHaze * (0.52 + 0.48 * max(vN.y, 0.0))) + vC * vG * (0.35 + 1.15 * uNight); float hz = (1.0 - exp(-vD * 0.00022)) * (0.72 + 0.28 * exp(-max(vY, 0.0) / 75.0)) + 0.05; c = mix(c, uHaze * (1.0 + uFlash), clamp(hz * uHazeAmt, 0.0, 0.88)); gl_FragColor = vec4(c, 1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' });
   }
   _asphalt() {
@@ -142,7 +144,7 @@ export class RealCity {
       sh.uniforms.uHorizon = this.horizonCol;
       sh.uniforms.uSunDirW = this.env.mtnUniforms.uSun;
       sh.uniforms.uSunColW = this.env.mtnUniforms.uSunCol;
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vW; varying vec3 vWPos;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vW = vWPos.xz;');
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vW; varying vec3 vWPos;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vW = vWPos.xz; vWPos.y += hillDy(vW);');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vW; varying vec3 vWPos; uniform float uTime; uniform vec3 uHorizon, uSunDirW, uSunColW;\n${NOISE_GLSL}`)
         .replace('#include <color_fragment>', `#include <color_fragment>
           float wf = exp(-length(vViewPosition) * 0.0028);
@@ -178,17 +180,19 @@ export class RealCity {
     this.lighthouseBeam = null; this.currentStage = stage;
     this.group.visible = !!stage.real; if (!stage.real) return;
     const R = realStage(stage.id), P = this.path, dip = R.dip ?? (() => 0); this.puente.on = !!R.dip; this.holeHalf.value.set(0, 0);
+    this.plain.visible = !relieve.on;
+    if (relieve.on) for (const g of relieve.terrain()) { const m = this._add(g, this.plain.material, { layer: LAYER_NO_REFLECT }); m.frustumCulled = m.receiveShadow = true; }
     if (R.dip) { const h = holeFor(P); this.hole.value.copy(h.center); this.holeHalf.value.copy(h.half); }
     this.shop.value = stage.shops; this.plain.material.color.set(stage.ground ?? 0x4b4f45);
     let n = 0, t = 0, rc = 0; const wantRoofs = ROOF_STAGES.has(stage.id);
     for (const [i, b] of R.buildings.entries()) {
-      if (n > MAXB - 60) break; P.toWorld(b.s, b.lat, 0, _p); const yaw = -P.heading(b.s) - b.yaw, x = _p.x, z = _p.z, y0 = -dip(b.s, b.lat); this._block(n++, x, y0, z, yaw, b.w, b.h, b.d);
+      if (n > MAXB - 60) break; P.toWorld(b.s, b.lat, 0, _p); const yaw = -P.heading(b.s) - b.yaw, x = _p.x, z = _p.z, y0 = -dip(b.s, b.lat), hb = relieve.at(x, z); this._block(n++, x, y0, z, yaw, b.w, b.h, b.d);
       if (wantRoofs && rc < MAXR && b.h < 6.8 && b.w >= 4 && b.w <= 18 && b.d >= 4 && b.d <= 18 && hash(i, 44) < 0.68) {
         const rh = 1.45 + hash(i, 45) * 1.35;
         this.roofs.setMatrixAt(rc, _m.compose(_p.set(x, y0 + b.h - 0.05, z), _q.setFromEuler(_e.set(0, yaw + (b.w > b.d ? Math.PI / 2 : 0), 0)), _s.set(b.w > b.d ? b.d : b.w, rh, b.w > b.d ? b.w : b.d)));
         this.roofs.setColorAt(rc++, _c.set(ROOF_COLORS[Math.floor(hash(i, 46) * ROOF_COLORS.length)]));
       } else if (Math.abs(b.lat) < 48 && b.h < 16 && b.w > 5 && b.d > 5 && t < MAXT && hash(i, 91) < 0.34) { // tanque de agua en la azotea
-        const k = 0.8 + hash(i, 92) * 0.35, u = (hash(i, 93) - 0.5) * (b.w - 3), v = (hash(i, 94) - 0.5) * (b.d - 3), c = Math.cos(yaw), q = Math.sin(yaw); this.tanksOnRoof.setMatrixAt(t, _m.compose(_p.set(x + u * c + v * q, y0 + b.h, z - u * q + v * c), _q.identity(), _s.setScalar(k))); this.tanksOnRoof.setColorAt(t++, _c.set(hash(i, 95) < 0.55 ? 0x9a968c : hash(i, 95) < 0.8 ? 0x3d6ea3 : 0x2a2c2e));
+        const k = 0.8 + hash(i, 92) * 0.35, u = (hash(i, 93) - 0.5) * (b.w - 3), v = (hash(i, 94) - 0.5) * (b.d - 3), c = Math.cos(yaw), q = Math.sin(yaw); this.tanksOnRoof.setMatrixAt(t, _m.compose(_p.set(x + u * c + v * q, y0 + b.h + hb - relieve.at(x + u * c + v * q, z - u * q + v * c), z - u * q + v * c), _q.identity(), _s.setScalar(k))); this.tanksOnRoof.setColorAt(t++, _c.set(hash(i, 95) < 0.55 ? 0x9a968c : hash(i, 95) < 0.8 ? 0x3d6ea3 : 0x2a2c2e));
       }
     }
     n = this._landmarks(R, n, stage); this.blocks.count = n; this.blocks.instanceMatrix.needsUpdate = true;
@@ -199,18 +203,21 @@ export class RealCity {
     this.people = R.avenida ? GENTE : null; this.avenida.on = !!R.avenida; this.avenida.shown = undefined;
     if (R.dip) this.puente.build();
     if (R.avenida) { this.avenida.build(R); if (this.look) this.avenida.setLook(this.look); }
+    this.rambla.on = !!R.relief; if (this.rambla.on) { this.rambla.build(R); this.people = [...GENTE, ...this.rambla.people]; if (this.look) this.rambla.setLook(this.look); }
   }
 
   /** Bocacalles: cintas de asfalto que siguen la calle real, y su paso a través de la acera. */
   _streets(R) {
     const pos = [], nor = [], idx = [], strip = (L, y, ys) => { const o = pos.length / 3; for (const [i, [ax, az, bx, bz]] of L.entries()) { const h = y + (ys ? ys[i] : 0); pos.push(ax, h, az, bx, h, bz); nor.push(0, 1, 0, 0, 1, 0); } for (let i = 0; i < L.length - 1; i++) { const a = o + i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } };
+    const fine = (p, ys) => { // más vértices donde la calle tiene que seguir una pendiente
+      const q = [], y = []; for (let i = 0; i < p.length; i++) { const a = p[Math.max(0, i - 1)], b = p[i], n = i ? Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 7)) : 1; for (let k = 1; k <= n; k++) { const t = k / n; q.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); if (ys) y.push(ys[Math.max(0, i - 1)] * (1 - t) + ys[i] * t); } } return [q, ys && y]; };
     const low = R.dip && dipStreets(this.path, R.streets); this.lowland = low?.inside;
-    for (const { half, p, y: ys } of low ? low.streets : R.streets) strip(p.map(([x, z], i) => { const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1, nx = (-dz / l) * half, nz = (dx / l) * half; return [x - nx, z - nz, x + nx, z + nz]; }), CURB_H + 0.008, ys);
+    for (const { half, p: p0, y: y0 } of low ? low.streets : R.streets) { const [p, ys] = relieve.on ? fine(p0, y0) : [p0, y0]; strip(p.map(([x, z], i) => { const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1, nx = (-dz / l) * half, nz = (dx / l) * half; return [x - nx, z - nz, x + nx, z + nz]; }), CURB_H + 0.008, ys); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx); this._add(g, this.asphalt, { layer: LAYER_NO_REFLECT }).receiveShadow = true;
   }
   _floors(R) {
     const land = { p: [], c: [], i: [] }, wat = { p: [], i: [] };
-    for (const { kind, p } of R.floors) { if (kind !== 'w' && this.lowland?.(p[0].x, p[0].y)) continue; const T = kind === 'w' ? wat : land, o = T.p.length / 3, y = kind === 'w' ? 0.015 : 0.055, tri = THREE.ShapeUtils.triangulateShape(p, []); for (const v of p) { T.p.push(v.x, y, v.y); if (T.c) { _c.set(FLOOR[kind][0]).toArray(T.c, T.c.length); } } for (const f of tri) T.i.push(o + f[0], o + f[1], o + f[2]); }
+    for (const { kind, p } of R.floors) { if (kind !== 'w' && this.lowland?.(p[0].x, p[0].y)) continue; const T = kind === 'w' ? wat : land, o = T.p.length / 3, y = kind === 'w' ? 0.015 : 0.055, tri = THREE.ShapeUtils.triangulateShape(p, []); for (const v of p) { T.p.push(v.x, y, v.y); if (T.c) { _c.set(FLOOR[kind][0]).toArray(T.c, T.c.length); } } T.i.push(...relieve.refine(T.p, tri.flatMap((f) => [o + f[0], o + f[1], o + f[2]]), 11, T.c)); }
     for (const [T, mat] of [[land, this.floor], [wat, this.water]]) { if (!T.i.length) continue; const g = new THREE.BufferGeometry(), n = T.p.length / 3; g.setAttribute('position', new THREE.Float32BufferAttribute(T.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(Float32Array.from({ length: n * 3 }, (_, i) => (i % 3 === 1 ? 1 : 0)), 3)); if (T.c) g.setAttribute('color', new THREE.Float32BufferAttribute(T.c, 3)); g.setIndex(T.i); this._add(g, mat, { layer: LAYER_NO_REFLECT }); }
   }
   /** Tanques de combustible de ANCAP en su sitio real y la antorcha de la refinería de La Teja. */
@@ -669,9 +676,9 @@ export class RealCity {
     }
     if (stage.id === 'cerro') {
       // Palmeras costeras en Playa del Cerro / Rambla José Gurvich y Parque Vaz Ferreira (lado mar: -lat)
-      for (let s = 4080; s <= 5360; s += 56) {
+      for (let s = 4190; s <= 5160; s += 46) {
         this.path.toWorld(s, -19.0 - hash(s, 11) * 6.5, 0, _p);
-        pts.push([_p.x, _p.z, 0.86 + hash(s, 13) * 0.3]);
+        pts.push([_p.x, _p.z, 0.62 + hash(s, 13) * 0.3]);
       }
       for (const [s, lat, sc, tall] of R.palms ?? []) { this.path.toWorld(s, lat, 0, _p); pts.push([_p.x, _p.z, sc, tall]); }
     }
@@ -738,7 +745,6 @@ export class RealCity {
       playapascual: [[2900, 3720, -1]],
       pocitos: [[80, 2510, 1], [2630, 4420, 1]],
       ciudadvieja: [[1380, 2210, -1]],
-      cerro: [[4020, 5420, -1]],
     }[stage.id];
     if (!runs) return;
     const parts = [], wall = { color: 0xb7b1a5, rough: 0.86 }, cap = { color: 0xd0cac0, rough: 0.78 };
@@ -830,7 +836,7 @@ export class RealCity {
     if (stage.id === 'cerro') {
       gantry(720, 'VILLA DEL CERRO', 'AV. CARLOS MARÍA RAMÍREZ · GRECIA', '#13427a');
       // Teatro Florencio Sánchez (fachada neoclásica crema/ocre con arcadas y marquesina cálida sobre Grecia)
-      P.toWorld(1620, 24.5, 0, _p);
+      P.toWorld(3212, -24.5, 0, _p);
       const cream = { color: 0xe3d4b8, rough: 0.68 }, ochre = { color: 0xc29e68, rough: 0.7 }, dk = { color: 0x3a322b, rough: 0.85 };
       const tParts = [
         box(18, 12.5, 28, { ...cream, pos: [0, 6.25, 0] }),
@@ -841,7 +847,7 @@ export class RealCity {
         ...[-8, -4, 0, 4, 8].map((z) => box(1.2, 3.6, 2.2, { ...dk, pos: [-8.8, 1.8, z] })),
       ];
       const th = this._add(merge(tParts), this.pbr, { cast: true });
-      th.position.set(_p.x, 0, _p.z); th.rotation.y = -P.heading(1620);
+      th.position.set(_p.x, 0, _p.z); th.rotation.y = -P.heading(3212) + Math.PI;
     }
   }
 
@@ -868,18 +874,17 @@ export class RealCity {
       putGLB('boat',      3365, -52.0, 0.02, -0.35, 1.05);
       putGLB('boat',      3580, -34.0, 0.04, 0.9, 1.0);
     } else if (stage.id === 'cerro') {
-      putGLB('lifeguard', 4420, -22.5, 0, Math.PI * 0.5, 1.0);
-      putGLB('lifeguard', 4980, -23.0, 0, Math.PI * 0.5, 1.0);
-      putGLB('parador',   4680, -24.0, 0, Math.PI * 0.5, 1.0);
-      putGLB('boat',      4560, -40.0, 0.04, 0.5, 1.1);
-      putGLB('boat',      4880, -46.0, 0.02, -0.4, 1.1);
+      putGLB('lifeguard', 4078, -40.0, 0, Math.PI * 0.5, 1.0);
+      putGLB('parador',   4290, -27.0, 0, Math.PI * 0.5, 1.0);
+      putGLB('boat',      4120, -47.0, 0.04, 0.5, 1.1);
+      putGLB('boat',      4018, -49.0, 0.02, -0.4, 1.1);
     }
   }
 
   /** Nombre de la próxima esquina. */
   corner(id, s) { const n = realStage(id).names; let r = ''; for (const [at, name] of n) if (at > s - 8) { if (at - s < 260) r = name; break; } return r; }
   setLook(look) {
-    this.look = look; this.avenida.setLook(look);
+    this.look = look; this.avenida.setLook(look); this.rambla.setLook(look);
     this.wet.value = look.wet;
     this.night.value = look.lamps;
     this.horizonCol.value.copy(look.horizon);
@@ -889,7 +894,7 @@ export class RealCity {
   update(cam, time) {
     if (!this.group.visible) return;
     if (this.puente.on) this.puente.update(Math.min(0.05, Math.max(0, time - (this.last ?? time))), cam); this.last = time;
-    if (this.avenida.on) this.avenida.update(cam);
+    if (this.avenida.on) this.avenida.update(cam); if (this.rambla.on) this.rambla.update(cam, time);
     this.time.value = time % 900;
     this.plain.position.x = cam.x; this.plain.position.z = cam.z;
     if (this.lighthouseBeam) this.lighthouseBeam.rotation.y = time * 0.65;
