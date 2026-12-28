@@ -341,6 +341,9 @@ function bakedCar(kind, length, level, gltf) {
   })());
 }
 
+// Ómnibus de Montevideo sin logos: [carrocería, pollera, filete]
+const UY_BUS = [[0xe9ebea, 0x1b2c55, 0xb92a2a], [0xe8b820, 0x1d4fa6, 0x1d4fa6], [0xe9ebea, 0xb81822, 0x1e82d2]];
+
 /** Instancia de vehículo: grupo con carrocería, accesorios y dos ejes. */
 export class Vehicle {
   constructor(kind) {
@@ -370,9 +373,9 @@ export class Vehicle {
     if (!this.modelLoaded) return;
     const uy = this.region === 'uy', c = this.modelMat.userData.u.uSlot.value, S = CAR_SLOTS;
     if (this.kind === 'taxi') {
-      this.material.color.set(uy ? 0x14171a : 0xe0a008); c[S.paint_roof - 1].set(uy ? 0xf4ba08 : 0xe0a008);
+      this.material.color.set(uy ? 0xeeeeea : 0xe0a008); c[S.paint_roof - 1].set(uy ? 0xf0a41c : 0xe0a008); // taxi montevideano actual: blanco con techo amarillo
     } else if (this.kind === 'bus') {
-      c[S.paint_accent - 1].set(uy ? 0xb81822 : 0x0d4c8c); c[S.paint_stripe - 1].set(uy ? 0x1e82d2 : 0xf2b01e);
+      const l = uy ? UY_BUS[this.busLivery ?? 0] : [null, 0x0d4c8c, 0xf2b01e]; c[S.paint_accent - 1].set(l[1]); c[S.paint_stripe - 1].set(l[2]); this.material.color.set(l[0] ?? this.spec.paint ?? 0xffffff);
     }
   }
   /** Sustituye la malla procedural por un .glb (ver AssetLoader.js), fundido en una sola malla: una llamada por auto y por pase. */
@@ -390,7 +393,8 @@ export class Vehicle {
   attachLods(gltfs) { gltfs.forEach((g, i) => this.lods.push(bakedCar(this.kind, this.length, i + 1, g).geometry)); }
   setLod(l) { if (this.lods?.[l] && l !== this.lod) { this.lod = l; this.model.geometry = this.lods[l]; } }
   repaint(rng) {
-    if (this.modelLoaded && this.kind === 'taxi' && this.region === 'uy') { this.material.color.set(0x14171a); return; }
+    if (this.modelLoaded && this.kind === 'taxi' && this.region === 'uy') { this.material.color.set(0xeeeeea); return; }
+    if (this.modelLoaded && this.kind === 'bus' && this.region === 'uy') { this.busLivery = Math.floor(rng() * UY_BUS.length); this._applyModelRegion(); return; }
     this.material.color.set(this.spec.paint ?? PAINTS[Math.floor(rng() * PAINTS.length)]);
   }
   set tail(x) {

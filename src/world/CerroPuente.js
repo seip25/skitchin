@@ -66,7 +66,7 @@ export function holeFor(path) {
 }
 
 /** Pinta de blanco la carrocería para que el color de cada auto salga de su instancia. */
-function whitePaint(g) { const c = g.attributes.color, f = g.attributes.aSurf; for (let i = 0; i < c.count; i++) if (Math.round(f.getX(i)) === SURF.paint) c.setXYZ(i, 0.82, 0.82, 0.82); return g; }
+export function whitePaint(g) { const c = g.attributes.color, f = g.attributes.aSurf; for (let i = 0; i < c.count; i++) if (Math.round(f.getX(i)) === SURF.paint) c.setXYZ(i, 0.82, 0.82, 0.82); return g; }
 
 export class CerroPuente {
   constructor(city) { this.city = city; this.cars = null; this.fleet = []; this.lods = Promise.all(['sedan', 'van', 'pickup'].map((k) => loadLods(k))); }

@@ -33,7 +33,8 @@ export const ROAD_FRAG_PARS = /* glsl */ `
 varying vec2 vRoad;
 varying vec4 vPlanarPos;
 uniform sampler2D uMacro, uPlanarTex;
-uniform float uTime, uRain, uPuddleTh, uPlanarOn, uFlash, uWet; uniform vec2 uCross[5]; // uWet: 0 seco, 1 empapado
+uniform float uTime, uRain, uPuddleTh, uPlanarOn, uFlash, uWet; uniform vec2 uCross[5]; uniform vec4 uSlab; uniform vec3 uVia; // uSlab: dos tramos de hormigón (s). uVia: mano única desde, hasta; 1 = una sola línea amarilla
+// uWet: 0 seco, 1 empapado
 uniform vec2 uTile, uFocal;
 uniform vec4 uCars[${MAX_ROAD_CARS}];   // lat, s, semiancho, semilargo
 uniform vec3 uRiders[6];                 // lat, s, opacidad de la sombra de contacto
@@ -65,6 +66,12 @@ vec2 rainRipples(vec2 p){
   return n;
 }
 
+// Flecha de sentido único: una por carril cada 46 m.
+float wayArrow(vec2 p, float fw){
+  vec2 q = vec2(mod(p.x, 3.5) - 1.75, mod(p.y, 46.0) - 23.0);
+  float shaft = max(abs(q.x) - 0.09, abs(q.y + 0.7) - 1.5), head = max(abs(q.x) - (2.4 - q.y) * 0.31, 0.8 - q.y);
+  return 1.0 - smoothstep(-fw, fw, min(shaft, head));
+}
 vec3 planarTap(vec2 uv, float lod){ return textureLod(uPlanarTex, clamp(uv, 0.002, 0.998), lod).rgb; }
 `;
 
@@ -95,13 +102,24 @@ float film = clamp(0.25 + smoothstep(uPuddleTh - 1.1, uPuddleTh + 0.1, field) * 
 float fwx = max(fwidth(rp.x), 1e-4), fwy = max(fwidth(rp.y), 1e-4), ax = abs(rp.x);
 float dash = clamp((2.0 + fwy * 0.5 - abs(mod(rp.y, 12.0) - 6.0)) / fwy, 0.0, 1.0);
 dash = mix(dash, 0.333, clamp(fwy / 6.0, 0.0, 1.0));
+float oneway = step(uVia.x, rp.y) * step(rp.y, uVia.y);
+if ((rp.y > uSlab.x && rp.y < uSlab.y) || (rp.y > uSlab.z && rp.y < uSlab.w)) { // hormigón: losas con juntas, tonos distintos y bacheos de asfalto
+  vec2 slab = vec2(floor((rp.x + 10.5) / 3.5), floor(rp.y / 5.0));
+  float tone = hash12(slab + 7.0), patchy = step(0.95, hash12(slab * 1.7 + 3.0));
+  vec3 con = vec3(0.150, 0.143, 0.127) * (0.84 + 0.26 * tone) * (0.72 + big * 5.5) * (0.82 + 0.36 * orm.b);
+  con *= (1.0 - 0.32 * macro.a) * (1.0 - 0.18 * macro.g) * (1.0 - ruts * 0.12);
+  float joint = max(band(mod(rp.y + 2.5, 5.0) - 2.5, 0.022, fwy), band(mod(rp.x + 12.25, 3.5) - 1.75, 0.018, fwx));
+  con *= (1.0 - 0.6 * joint) * (1.0 - 0.62 * macro.r);
+  alb = mix(con, alb, patchy * 0.85);
+}
 float white = band(ax - 10.12, 0.07, fwx) + (band(ax - 3.5, 0.065, fwx) + band(ax - 7.0, 0.065, fwx)) * dash;
-float yellow = band(ax - 0.15, 0.06, fwx);
+white += (band(rp.x, 0.065, fwx) * dash + wayArrow(rp, max(fwx, fwy * 0.5))) * oneway;
+float yellow = (uVia.z > 0.5 ? band(rp.x, 0.08, fwx) : band(ax - 0.15, 0.06, fwx)) * (1.0 - oneway);
 for (int i = 0; i < 5; i++) { // cebras y línea de detención de cada sentido
   float cd = rp.y - uCross[i].x; if (abs(cd) > 8.0) continue;
   float inside = clamp((1.95 + fwy * 0.5 - abs(cd)) / fwy, 0.0, 1.0), bars = clamp((0.3 + fwx * 0.5 - abs(mod(rp.x, 1.2) - 0.6)) / fwx, 0.0, 1.0);
   bars = mix(bars, 0.5, clamp(fwx - 0.5, 0.0, 1.0)) * step(ax, 10.0);
-  float line = clamp((0.2 + fwy * 0.5 - abs(cd * sign(rp.x) + 3.4)) / fwy, 0.0, 1.0) * step(0.3, ax) * step(ax, 10.0);
+  float line = clamp((0.2 + fwy * 0.5 - abs(cd * mix(sign(rp.x), 1.0, oneway) + 3.4)) / fwy, 0.0, 1.0) * step(0.3, ax) * step(ax, 10.0);
   float clean = clamp((3.2 - abs(cd)) * 4.0, 0.0, 1.0); white = max(mix(white, 0.0, clean), max(inside * bars, line)); yellow *= 1.0 - clean;
 }
 float worn = smoothstep(0.12, 0.6, macro.b * 0.75 + orm.b * 0.4) * (1.0 - macro.r * 0.8) * 0.88;

@@ -1,8 +1,12 @@
 import * as THREE from 'three';
-import { LANES_ONCOMING, LANES_SAME, LAYER_NO_REFLECT, MAX_ROAD_CARS } from '../config.js';
+import { LAYER_NO_REFLECT, MAX_ROAD_CARS } from '../config.js';
 import { clamp, damp, smoothstep, waterAt } from '../utils/math.js';
 import { camDist, LOD_DIST, pickLod } from '../utils/lod.js';
 import { Vehicle } from './VehicleFactory.js';
+
+const laneLat = (c, k) => c.dir * (1.75 + 3.5 * k); // carril 0 junto al eje; en mano única, los negativos invaden la otra mitad
+// Surtidores de la segunda estación del Cerro: adonde doblan los autos que vienen de frente al empezar la mano única.
+const PUMPS = [[1131, -19.4], [1131, -25.8], [1141, -19.4], [1141, -25.8]];
 
 const FLEET = ['sedan', 'van', 'taxi', 'sport', 'suv', 'pickup', 'bus', 'sedan', 'truck', 'suv', 'taxi', 'sedan', 'sport', 'van', 'pickup', 'suv', 'sedan', 'taxi', 'bus', 'suv'];
 
@@ -25,6 +29,7 @@ export class TrafficSystem {
   setStage(stage) {
     const region = stage.real ? 'uy' : 'intl';
     for (const c of this.cars) c.veh.setRegion(region);
+    this.way = stage.oneWay ?? null; this.pumps = PUMPS.map(([s, lat]) => ({ s, lat, car: null }));
   }
 
   /** De día los faros quedan en luz de posición y casi no tiñen el asfalto. */
@@ -52,11 +57,14 @@ export class TrafficSystem {
     this.cars.forEach((c, i) => this._spawn(c, playerS, 35 + i * 30));
   }
 
+  /** Carril más a la izquierda que puede usar este auto: en mano única tiene toda la calzada, y vuelve a su mitad antes del final. */
+  _lowLane(c, s = c.s) { const w = this.way; return w && c.dir > 0 && s > w[0] + 8 && s < w[1] - 55 - c.v * 3.2 ? -3 : 0; }
+
   _spawn(c, ps, at = null) {
+    if (c.pump) { c.pump.car = null; c.pump = null; }
     const heavy = c.L > 7;
     const on = this.cars.filter((o) => o !== c && (o.s > -1e5 || o.cool > 0)), same = on.filter((o) => o.dir > 0);
-    c.dir = !heavy && on.length - same.length < 4 && (same.length >= 16 || Math.random() < 0.4) ? -1 : 1; c.stopping = false; c.rude = Math.random() < 0.3;
-    const lanes = c.dir > 0 ? LANES_SAME : LANES_ONCOMING;
+    c.dir = !heavy && on.length - same.length < 4 && (same.length >= 16 || Math.random() < 0.4) ? -1 : 1; c.stopping = false; const way = this.way, a0 = ps + (at ?? 260); if (c.dir < 0 && way && a0 > way[0] - 30 && a0 + (at === null ? 240 : 20) < way[1] + 60) c.dir = 1; c.rude = Math.random() < 0.3;
     // De cada 10 autos de tu mano, 6 rápidos (te pasan y hay que cazarlos al vuelo) y 4 lentos (los que estorban). Se cuenta
     // lo que hay en la calle: los lentos duran más a la vista y, con un sorteo, terminarían siendo mayoría.
     c.fast = c.dir > 0 && !heavy && same.filter((o) => o.fast).length < 0.6 * (same.length + 1);
@@ -65,10 +73,12 @@ export class TrafficSystem {
     c.nerve = 23 + Math.random() * 6; // velocidad a la que huye con alguien colgado
     for (let n = 0; n < 12; n++) {
       // Los lentos van por la derecha, casi siempre.
-      c.lane = c.dir < 0 ? Math.floor(Math.random() * 3) : c.fast ? (Math.random() < 0.75 ? Math.floor(Math.random() * 2) : 2) : Math.random() < 0.8 ? 1 + Math.floor(Math.random() * 2) : 0; c.lat = lanes[c.lane];
+      c.lane = c.dir < 0 ? Math.floor(Math.random() * 3) : c.fast ? (Math.random() < 0.75 ? Math.floor(Math.random() * 2) : 2) : Math.random() < 0.8 ? 1 + Math.floor(Math.random() * 2) : 0;
       // Los rápidos llegan por detrás (los ves venir en el retrovisor), los lentos aparecen adelante.
       const behind = c.fast && (at === null || Math.random() < 0.6);
       c.s = behind ? ps - 52 - Math.random() * 58 : at !== null ? ps + at + Math.random() * 20 : ps + 260 + Math.random() * 240;
+      c.v = c.v0; if (this._lowLane(c) < 0 && Math.random() < 0.5) c.lane = -1 - Math.floor(Math.random() * 3); c.lat = laneLat(c, c.lane);
+      if (c.dir < 0 && way && c.s > way[0] - 10 && c.s < way[1] + 50) { if (n === 11) { c.s = -1e6; c.cool = 0.4 + Math.random(); } continue; } // nadie de frente en la mano única
       if (this.cars.every((o) => o === c || Math.abs(o.lat - c.lat) > 2 || Math.abs(o.s - c.s) > 12 + (o.L + c.L) / 2)) break;
       if (n === 11) { c.s = -1e6; c.cool = 0.8 + Math.random(); break; } // sin lugar libre: espera a poder reaparecer sin superponerse
     }
@@ -94,29 +104,31 @@ export class TrafficSystem {
       const rel = c.s - player.s;
       if (!c.hitched && (rel < (c.fast ? -115 : -80) || rel > (c.fast ? 370 : 540))) this._spawn(c, player.s);
       // --- IDM: distancia de seguridad + velocidad deseada
-      let { gap, v: lv, player: stuck } = this._leader(c, c.lat, player); const stop = this.crossings?.stopFor(c) ?? Infinity; c.stopping = stop < 60 && stop <= gap + 14 && c.v > 0.5;
-      if (stop + 2.2 < gap) { gap = stop + 2.2; lv = 0; stuck = false; } const dv = c.v - lv, want = c.hitched ? Math.max(c.nerve, c.v0 * 1.1 + 4) : c.v0;
+      let { gap, v: lv, player: stuck } = this._leader(c, c.lat, player); let stop = this.crossings?.stopFor(c) ?? Infinity; c.stopping = stop < 60 && stop <= gap + 14 && c.v > 0.5;
+      const low = this._lowLane(c), way = this.way;
+      if (way) stop = Math.min(stop, this._wayStop(c, way));
+      if (stop + 2.2 < gap) { gap = stop + 2.2; lv = 0; stuck = false; } const dv = c.v - lv, want = c.hitched ? Math.max(c.nerve, c.v0 * 1.1 + 4) : c.pump && c.s < way[1] + 34 ? 7 : c.v0;
       const line = lv === 0 && stop + 2.2 === gap, star = 2.6 + Math.max(0, c.v * (line ? 0.5 : 0.85) + (c.v * dv) / (line ? 8.5 : 5)), pull = c.fast ? 3.4 : 2.2, a = clamp(pull * (1 - Math.pow(c.v / want, 4) - (gap < 1e8 ? Math.pow(star / Math.max(gap, 0.4), 2) : 0)), -9, 3.6);
       c.v = Math.max(0, c.v + a * dt); c.s += c.v * c.dir * dt; c.acc = a;
       if (a < -5 && stop === Infinity && c.honk <= 0 && Math.abs(player.s - c.s) < 40 && c.dir > 0 && player.s > c.s) { this.onHonk?.(c); c.honk = 4; } c.honk -= dt;
       // --- cambio de carril
       c.tLane -= dt * ((stuck && gap < 20) || (c.fast && gap < 38 && lv < c.v0 - 4 && lv > 2) ? 7 : 1); // si le tapas el paso, te rebasa
-      const lanes = c.dir > 0 ? LANES_SAME : LANES_ONCOMING;
-      if (c.tLane < 0) {
-        c.tLane = 4 + Math.random() * 9;
+      const back = c.lane < low; if (back) c.tLane = Math.min(c.tLane, 0.25); // se termina la mano única: volver a la derecha
+      if (c.tLane < 0 && !c.pump) {
+        c.tLane = back ? 0.3 : 4 + Math.random() * 9;
         // El rápido busca el carril con más lugar por delante; los demás cambian porque sí.
-        const room = (k) => (k < 0 || k > 2 ? -1 : this._leader(c, lanes[k], player).gap), n = c.fast && gap < 60 ? (room(c.lane - 1) >= room(c.lane + 1) ? Math.max(0, c.lane - 1) : Math.min(2, c.lane + 1)) : clamp(c.lane + (Math.random() < 0.5 ? -1 : 1), 0, 2), lat = lanes[n];
+        const room = (k) => (k < low || k > 2 ? -1 : this._leader(c, laneLat(c, k), player).gap), n = back ? c.lane + 1 : c.fast && gap < 60 ? (room(c.lane - 1) >= room(c.lane + 1) ? Math.max(low, c.lane - 1) : Math.min(2, c.lane + 1)) : clamp(c.lane + (Math.random() < 0.5 ? -1 : 1), low, 2), lat = laneLat(c, n);
         const free = this.cars.every((o) => o === c || (Math.abs(o.lat - lat) > 2.4 && Math.abs(o.tLat - lat) > 2.4) || Math.abs(o.s - c.s) > (o.L + c.L) / 2 + 4 + Math.max(0, (o.s < c.s === c.dir > 0 ? o.v - c.v : c.v - o.v)) * 1.6) && (Math.abs(player.lat - lat) > 2.2 || Math.abs(player.s - c.s) > 10 || c.hitched);
-        if (n !== c.lane && free && (gap < 40 || Math.random() < 0.4) && c.v > 3) { c.lane = n; c.tLat = lat; c.blink = 2.2; }
+        if (n !== c.lane && free && (back || gap < 40 || Math.random() < 0.4) && (back || c.v > 3)) { c.lane = n; c.tLat = lat; c.blink = 2.2; }
       }
       c.blink -= dt;
-      const old = c.lat; c.lat += clamp(c.tLat - c.lat, -1, 1) * Math.min(1, dt * (c.hitched ? 2.2 : 1.5));
+      const old = c.lat; c.lat += clamp(c.tLat - c.lat, -1, 1) * Math.min(1, dt * (c.hitched ? 2.2 : 1.5)); if (c.pump) this._toPump(c, way);
       const vl = (c.lat - old) / Math.max(dt, 1e-4);
       c.yaw = damp(c.yaw, Math.atan2(vl, Math.max(c.v, 4)) * c.dir, 6, dt);
       c.brake = damp(c.brake, a < -0.9 ? 1 : 0, 10, dt); c.pitch = damp(c.pitch, clamp(a, -6, 3) * 0.0055, 5, dt); c.roll = damp(c.roll, -vl * 0.012 * c.dir + this.path.curvature(c.s) * c.v * 0.12, 4, dt);
 
       // --- transformación
-      const g = c.veh.group; this.path.toWorld(c.s, c.lat, 0, g.position);
+      const g = c.veh.group; this.path.toWorld(c.s, c.lat, c.pump ? 0.13 * smoothstep(10, 12, Math.abs(c.lat)) : 0, g.position);
       g.rotation.y = -this.path.heading(c.s) + (c.dir < 0 ? Math.PI : 0) - c.yaw;
       const bump = Math.sin(c.s * 0.9 + c.i) * 0.006 * Math.min(1, c.v / 15);
       c.veh.chassis.rotation.set(c.pitch, 0, c.roll); c.veh.chassis.position.y = bump;
@@ -133,6 +145,16 @@ export class TrafficSystem {
     }
     this._updateLights(player);
   }
+
+  /** Mano única: el que sigue a contramano frena antes del final, y el que viene de frente dobla hacia la estación. */
+  _wayStop(c, way) {
+    if (c.dir > 0) return c.lat < 0.6 && c.s < way[1] + 4 ? Math.max(0, way[1] - c.s - c.L / 2) : Infinity;
+    const d = c.s - way[1]; if (d > 80 || d < -40) return Infinity;
+    if (!c.pump) { const P = this.pumps, k = P.findIndex((p, i) => !p.car && (i > 1 || !P[i + 2].car)); const out = laneLat(c, 2), room = this.cars.every((o) => o === c || o.dir > 0 || Math.min(Math.abs(o.lat - out), Math.abs(o.tLat - out)) > 2.4 || Math.abs(o.s - c.s) > (o.L + c.L) / 2 + 5 + Math.abs(o.v - c.v) * 1.2); if (k >= 0 && (room || Math.abs(c.lat - out) < 0.5)) { c.pump = P[k]; c.pump.car = c; c.lane = 2; c.tLat = laneLat(c, 2); c.blink = 4; } }
+    return Math.max(0, c.pump ? c.s - c.pump.s : d - 4 - c.L / 2);
+  }
+  /** Entrada a la estación: una curva suave desde el carril de afuera hasta el surtidor. */
+  _toPump(c, way) { const u = smoothstep(0, 1, (way[1] + 5 - c.s) / 14); if (u <= 0) c.latIn = c.lat; else c.lat = (c.latIn ?? -8.75) + (c.pump.lat - (c.latIn ?? -8.75)) * u; }
 
   _updateLights(player) {
     const near = this._sorted ??= [...this.cars];

@@ -7,6 +7,7 @@ import { facadeMaterial } from './shaders/facade.glsl.js';
 import { foliageMaterial } from './shaders/surface.glsl.js';
 import { palmTexture, canvasTexture, makeCanvas } from './ProceduralTextures.js';
 import { loadModel } from '../assets/AssetLoader.js';
+import { avenidaCerro, CerroAvenida, GENTE } from './CerroAvenida.js';
 import { bridgeCerro, CerroPuente, dipStreets, holeFor } from './CerroPuente.js';
 import ciudadvieja from '../data/ciudadvieja.json';
 import cerro from '../data/cerro.json';
@@ -35,7 +36,7 @@ export function realStage(id) {
   for (let o = 0; o < v.byteLength; o += 10) buildings.push({ s: v.getUint16(o, true) / sdiv - 300, lat: v.getInt16(o + 2, true) / 20, h: v.getUint16(o + 4, true) / 10, w: v.getUint8(o + 6) / 2, d: v.getUint8(o + 7) / 2, yaw: (v.getInt8(o + 8) / 127) * (Math.PI / 2) });
   const raw = i16(d.st), streets = []; for (let o = 0; o < raw.length;) { const n = raw[o], half = raw[o + 1] / 10, p = []; for (let i = 0; i < n; i++) p.push([raw[o + 2 + i * 2] / 5, raw[o + 3 + i * 2] / 5]); streets.push({ half, p }); o += 2 + n * 2; }
   const R = { heads: Float32Array.from(i16(d.h), (x) => x / 5000), buildings, streets, floors: d.f.map(([k, b]) => { const a = i16(b), p = []; for (let i = 0; i < a.length; i += 2) p.push(new THREE.Vector2(a[i] / 2.5, a[i + 1] / 2.5)); return { kind: k, p }; }), crossings: d.c, names: d.n, treeFirst: d.t[0], trees: i16(d.t[1]), tanks: d.k, marks: d.m };
-  if (id === 'cerro') bridgeCerro(R); // puente sobre los Accesos
+  if (id === 'cerro') { bridgeCerro(R); avenidaCerro(R); } // puente sobre los Accesos
   return (cache[id] = R);
 }
 
@@ -81,7 +82,7 @@ export class RealCity {
     this.plain = new THREE.Mesh(new THREE.CircleGeometry(4200, 48).rotateX(-Math.PI / 2), this._plainMat()); this.plain.position.y = -0.05; this.plain.layers.set(LAYER_NO_REFLECT); this.group.add(this.plain);
     this.time = { value: 0 }; this.wet = { value: 0 }; this.night = { value: 0 };
     this.horizonCol = { value: new THREE.Color(0x9ab0c4) };
-    this.water = this._water(); this.pbr = vertexPBR(); this.puente = new CerroPuente(this);
+    this.water = this._water(); this.pbr = vertexPBR(); this.puente = new CerroPuente(this); this.avenida = new CerroAvenida(this);
     this.farU = { uSun: env.mtnUniforms.uSun, uSunCol: env.mtnUniforms.uSunCol, uHaze: env.mtnUniforms.uHaze, uHazeAmt: env.hazeAmt, uFlash: env.mtnUniforms.uFlash, uNight: this.night };
     this.far = new THREE.ShaderMaterial({ // hitos lejanos: calima propia para que El Cerro y el Palacio Legislativo se vean desde la largada
       side: THREE.DoubleSide, uniforms: this.farU,
@@ -195,7 +196,9 @@ export class RealCity {
     this.roofs.count = rc; this.roofs.instanceMatrix.needsUpdate = true; if (this.roofs.instanceColor) this.roofs.instanceColor.needsUpdate = true;
     this._streets(R, stage); this._floors(R); this._industry(R); this._palms(R, stage); this._furniture(R, stage); this._rambla(stage);
     this._extraLandmarks(stage); this._placeCoast(stage);
+    this.people = R.avenida ? GENTE : null; this.avenida.on = !!R.avenida; this.avenida.shown = undefined;
     if (R.dip) this.puente.build();
+    if (R.avenida) { this.avenida.build(R); if (this.look) this.avenida.setLook(this.look); }
   }
 
   /** Bocacalles: cintas de asfalto que siguen la calle real, y su paso a través de la acera. */
@@ -670,6 +673,7 @@ export class RealCity {
         this.path.toWorld(s, -19.0 - hash(s, 11) * 6.5, 0, _p);
         pts.push([_p.x, _p.z, 0.86 + hash(s, 13) * 0.3]);
       }
+      for (const [s, lat, sc, tall] of R.palms ?? []) { this.path.toWorld(s, lat, 0, _p); pts.push([_p.x, _p.z, sc, tall]); }
     }
     if (stage.id === 'playapascual') {
       for (let s = 2920; s <= 3720; s += 44) {
@@ -678,9 +682,9 @@ export class RealCity {
       }
     }
     let k = 0;
-    for (const [x, z, sc] of pts) {
+    for (const [x, z, sc, tall = 1] of pts) {
       if (k >= MAXP) break;
-      const m = _m.compose(_p.set(x, 0, z), _q.setFromEuler(_e.set(0, hash(k, 17) * 6.283, 0)), _s.set(sc, sc * (0.95 + hash(k, 19) * 0.18), sc));
+      const m = _m.compose(_p.set(x, 0, z), _q.setFromEuler(_e.set(0, hash(k, 17) * 6.283, 0)), _s.set(sc, sc * tall * (0.95 + hash(k, 19) * 0.18), sc));
       this.palmLeaves.setMatrixAt(k, m); this.palmTrunks.setMatrixAt(k, m); k++;
     }
     this.palmLeaves.count = this.palmTrunks.count = k;
@@ -875,6 +879,7 @@ export class RealCity {
   /** Nombre de la próxima esquina. */
   corner(id, s) { const n = realStage(id).names; let r = ''; for (const [at, name] of n) if (at > s - 8) { if (at - s < 260) r = name; break; } return r; }
   setLook(look) {
+    this.look = look; this.avenida.setLook(look);
     this.wet.value = look.wet;
     this.night.value = look.lamps;
     this.horizonCol.value.copy(look.horizon);
@@ -884,6 +889,7 @@ export class RealCity {
   update(cam, time) {
     if (!this.group.visible) return;
     if (this.puente.on) this.puente.update(Math.min(0.05, Math.max(0, time - (this.last ?? time))), cam); this.last = time;
+    if (this.avenida.on) this.avenida.update(cam);
     this.time.value = time % 900;
     this.plain.position.x = cam.x; this.plain.position.z = cam.z;
     if (this.lighthouseBeam) this.lighthouseBeam.rotation.y = time * 0.65;

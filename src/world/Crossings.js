@@ -46,14 +46,22 @@ export function crossingAt(i) {
 export function nearCrossing(s, r) { if (route) return route.some((c) => Math.abs(c[0] - s) < r); const i = Math.round((s - 170) / GAP); for (let k = i - 1; k <= i + 1; k++) if (k >= 0 && Math.abs(crossingAt(k).s - s) < r) return true; return false; }
 
 // ------------------------------------------------------------------ peatones
-const LOOKS = [
+export const LOOKS = [
   { jacket: 0x2f5d8a, pants: 0x23262b, helmet: 0x2a1a10 }, { jacket: 0xb23a2e, pants: 0x3a3f4a, helmet: 0x14100c }, { jacket: 0xd9d2c0, pants: 0x4a3a2a, helmet: 0x6b4a26 }, { jacket: 0x2e6b46, pants: 0x1d2430, helmet: 0x8a8a88 },
   { jacket: 0xe0a21c, pants: 0x2b2b30, helmet: 0x1a1210 }, { jacket: 0x55606a, pants: 0x20242c, helmet: 0x3a2214 }, { jacket: 0x7a3f78, pants: 0x2a2e38, helmet: 0x0e0c0b }, { jacket: 0x9fc2d8, pants: 0x33302c, helmet: 0xb98a4a },
 ];
-const SKINS = [0xc08a68, 0xa8714f, 0xd2a07c, 0x8a5a3c, 0x5d3a26];
-const IDLE = pose({ hipY: 0.93, lfX: -0.1, rfX: 0.11, lhX: -0.25, lhY: 0.85, lhZ: -0.02, rhX: 0.25, rhY: 0.85, rhZ: -0.02 });
-const SCARE = pose({ hipY: 0.84, hipP: -0.12, chP: -0.3, hdP: 0.1, lfX: -0.2, lfZ: -0.16, rfX: 0.2, rfZ: 0.22, lhX: -0.42, lhY: 1.62, lhZ: -0.3, rhX: 0.42, rhY: 1.62, rhZ: -0.3, elbow: 0.5, knee: 0.1 });
+export const SKINS = [0xc08a68, 0xa8714f, 0xd2a07c, 0x8a5a3c, 0x5d3a26];
+export const IDLE = pose({ hipY: 0.93, lfX: -0.1, rfX: 0.11, lhX: -0.25, lhY: 0.85, lhZ: -0.02, rhX: 0.25, rhY: 0.85, rhZ: -0.02 });
+export const SCARE = pose({ hipY: 0.84, hipP: -0.12, chP: -0.3, hdP: 0.1, lfX: -0.2, lfZ: -0.16, rfX: 0.2, rfZ: 0.22, lhX: -0.42, lhY: 1.62, lhZ: -0.3, rhX: 0.42, rhY: 1.62, rhZ: -0.3, elbow: 0.5, knee: 0.1 });
 const MATE = { lhX: -0.16, lhY: 1.12, lhZ: -0.2, rhX: 0.14, rhY: 1.2, rhZ: -0.32 };
+export const PHONE = { rhX: 0.07, rhY: 1.24, rhZ: -0.3, lhX: -0.1, lhY: 1.16, lhZ: -0.24, hdP: 0.5 }; // mirando el celular
+export const BODY = { plain: 0, mate: 1, phone: 2 };
+/** Celular en la mano derecha, con la pantalla hacia la cara. */
+function phoneProps(body) {
+  const rig = new CharacterRig(body); rig.blend(Object.assign(pose({}), IDLE, PHONE), 1); rig.solve(); const b = rig.b.haR; b.updateMatrix(); const w = b.position, c = new THREE.Vector3(-0.03, 0.05, -0.075).add(w);
+  const g = merge([rbox(0.078, 0.012, 0.155, 0.005, { color: 0x101215, rough: 0.35 }), box(0.068, 0.004, 0.14, { color: 0xbfe0ff, glow: 1.1, pos: [0, 0.008, 0] })]).applyMatrix4(new THREE.Matrix4().makeRotationX(0.62).setPosition(c));
+  return [{ bone: 'haR', geometry: g.applyMatrix4(b.matrix.clone().invert()) }];
+}
 /** Termo bajo el brazo y mate en la palma: se ubican con el cuerpo ya en pose de cebar y quedan fijos a su hueso. */
 function mateProps(termo, mate, body) {
   const rig = new CharacterRig(body), P = Object.assign(pose({}), IDLE, MATE), at = (geometry, bone, x, y, z, e) => {
@@ -97,21 +105,22 @@ export class Crossings {
   _people() {
     const geo = buildCharacterGeometry({ cell: 0.037, footwear: 'shoe', pack: false });
     const termo = merge([cyl(0.045, 0.045, 0.27, 16, { color: 0x8f1d1d, rough: 0.3, metal: 0.6 }), cyl(0.036, 0.042, 0.06, 16, { color: 0x15171a, pos: [0, 0.165, 0] })]), mate = merge([cyl(0.042, 0.03, 0.085, 16, { color: 0x3a2416, rough: 0.5 }), cyl(0.043, 0.043, 0.012, 16, { color: 0xc4ccd2, metal: 1, rough: 0.25, pos: [0, 0.045, 0] }), rod([0.01, 0.03, 0], [0.03, 0.15, 0.02], 0.004, { color: 0xc4ccd2, metal: 1, rough: 0.25 })]);
-    const props = mateProps(termo, mate, geo), withMate = dress(geo, props);
+    const props = mateProps(termo, mate, geo), cel = phoneProps(geo); this.bodies = [[dress(geo)], [dress(geo, props)], [dress(geo, cel)]]; // por cuerpo (BODY) y LOD; StreetLife usa los mismos
     this.peds = Array.from({ length: PEDS }, (_, i) => {
-      const skin = SKINS[i % SKINS.length], look = LOOKS[i % LOOKS.length], rig = new CharacterRig(i % 3 ? geo : withMate, { ...look, skin, glove: skin, visor: i % 2 ? skin : 0x17120f, boot: 0x2a211b, accent: look.jacket, light: look.jacket });
+      const skin = SKINS[i % SKINS.length], look = LOOKS[i % LOOKS.length], rig = new CharacterRig(this.bodies[[1, 2, 0][i % 3]][0], { ...look, skin, glove: skin, visor: i % 2 ? skin : 0x17120f, boot: 0x2a211b, accent: look.jacket, light: look.jacket });
       const k = 0.93 + hash(i, 5) * 0.12; rig.root.scale.setScalar(k); rig.root.visible = false; this.group.add(rig.root);
-      const ped = { rig, i, cr: null, s: -1e6, lat: 0, L: 0.6, W: 0.6, v: 0, dir: 1, go: 1, walk: false, wait: 0, ph: Math.random() * 6, scare: 0, off: 0, pace: 1.7, mate: i % 3 === 0 };
+      const ped = { rig, i, cr: null, s: -1e6, lat: 0, L: 0.6, W: 0.6, v: 0, dir: 1, go: 1, walk: false, wait: 0, ph: Math.random() * 6, scare: 0, off: 0, pace: 1.7, body: [1, 2, 0][i % 3], mate: i % 3 === 0, phone: i % 3 === 1 };
       return ped;
     });
     loadModel('pedestrian_body').then((gltf) => {
       if (!gltf) return;
-      const body = (x) => { const g = buildGeometryFromGLB(x, { includeShoes: true }); return [dress(g), dress(g, props)]; }, g = body(gltf); // sin y con mate
-      for (const ped of this.peds) ped.rig.setGeometry(g[+ped.mate]);
+      const body = (x) => { const g = buildGeometryFromGLB(x, { includeShoes: true }); return [dress(g), dress(g, props), dress(g, cel)]; }, g = body(gltf); // sin nada, con mate y con celular
+      g.forEach((x, k) => { this.bodies[k] = [x]; });
+      for (const ped of this.peds) ped.rig.setGeometry(g[ped.body]);
       loadLods('pedestrian_body').then((lods) => {
         if (!lods) return;
-        const geos = lods.map(body);
-        for (const ped of this.peds) ped.rig.setLods(geos.map((x) => x[+ped.mate]));
+        const geos = lods.map(body); this.bodies.forEach((b, k) => { this.bodies[k] = [b[0], ...geos.map((x) => x[k])]; });
+        for (const ped of this.peds) ped.rig.setLods(geos.map((x) => x[ped.body]));
       });
     });
   }
@@ -178,6 +187,7 @@ export class Crossings {
   _crew(c) {
     let n = 0; for (const p of this.peds) if (p.cr === c) n++; if (n >= 5) return; const p = this.peds.find((q) => !q.cr); if (!p) return;
     const side = Math.random() < 0.5 ? -1 : 1; Object.assign(p, { cr: c, go: -side, lat: side * (11.25 + Math.random() * 1.2), off: (n - 2) * 0.62 + (Math.random() - 0.5) * 0.3, walk: false, wait: Math.random() * (c.light ? 1.6 : 3.6), pace: 1.55 + Math.random() * 0.7, scare: 0, near: false });
+    if (p.phone) p.pace *= 0.82; // distraído
     p.s = c.s + p.off; p.rig.blend(IDLE, 1);
   }
 
@@ -209,7 +219,7 @@ export class Crossings {
     if (p.scare <= 0) {
       _t.lfZ = -a * 0.31 * A; _t.rfZ = a * 0.31 * A; _t.lfY = Math.max(0, b) * 0.13 * A; _t.rfY = Math.max(0, -b) * 0.13 * A; _t.lfP = a * 0.3 * A * (b > 0 ? 1 : 0.4) * -1; _t.rfP = a * 0.3 * A * (b < 0 ? 1 : 0.4);
       _t.hipY = 0.925 - 0.018 * A + Math.abs(b) * 0.025 * A; _t.hipP = _t.chP = 0.05 * A; _t.chYaw = a * 0.1 * A; _t.lhZ += a * 0.24 * A; _t.rhZ -= a * 0.24 * A; _t.hdYaw = p.walk ? 0 : Math.sin(p.ph + p.i) * 0.2;
-      if (p.mate) Object.assign(_t, MATE);
+      if (p.mate) Object.assign(_t, MATE); if (p.phone) Object.assign(_t, PHONE);
     }
     R.blend(_t, p.scare > 0 ? 0.35 : 0.5); R.solve();
   }
