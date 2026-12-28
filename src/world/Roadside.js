@@ -2,11 +2,14 @@ import * as THREE from 'three';
 import { CURB_H, LAMP_H, LAMP_LAT, LAMP_SPACING, LAYER_NO_REFLECT, ROAD_HALF, VIEW_AHEAD, VIEW_BEHIND } from '../config.js';
 import { clamp, hash, lerp, smoothstep } from '../utils/math.js';
 import { box, cyl, merge, part, rbox, rod, tube, vertexPBR } from '../utils/geometry.js';
-import { loadModel } from '../assets/AssetLoader.js';
+import { loadLods, loadModel } from '../assets/AssetLoader.js';
+import { bakeModel } from '../assets/bakeModel.js';
+import { camDist, LOD_DIST, pickLod } from '../utils/lod.js';
 import { billboardTextures, canvasTexture, coniferTexture, highwaySign, leafyTexture, makeCanvas, palmTexture, tuftTexture } from './ProceduralTextures.js';
 import { nearCrossing } from './Crossings.js';
 import { realStage } from './Uruguay.js';
 import { facadeMaterial } from './shaders/facade.glsl.js';
+import { buildingDepthMaterial, buildingMaterial, foliageMaterial, LOOK, WIND } from './shaders/surface.glsl.js';
 
 const LINE_GAP = 98, LINE_VIEW = 440, RAIL_L = 17, RAIL_H = 0.68; // rampas y barandas
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _e = new THREE.Euler();
@@ -132,27 +135,15 @@ export class Roadside {
 
   // ------------------------------------------------------------------ vegetación
   _vegetation() {
-    const wind = (mat) => {
-      mat.onBeforeCompile = (sh) => {
-        sh.uniforms.uTime = this.time;
-        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace('#include <begin_vertex>', `#include <begin_vertex>
-          float ph = instanceMatrix[3].x * 0.21 + instanceMatrix[3].z * 0.17, amp = 0.012 * position.y;
-          transformed.x += (sin(uTime * 1.7 + ph) + 0.5 * sin(uTime * 4.1 + ph * 3.0 + position.y * 1.3)) * amp;
-          transformed.z += cos(uTime * 1.3 + ph) * amp * 0.7 + sin(uTime * 7.0 + position.x * 4.0 + ph) * 0.012;`);
-      };
-      return mat;
-    };
-    const leafMat = (tex) => wind(new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.92, metalness: 0 }));
+    const leafMat = (tex) => foliageMaterial(tex, this.time);
     const N = 110;
     const types = { conifer: coniferTree(), leafy: leafyTree(), palm: palmTree() };
     const tex = { conifer: coniferTexture(), leafy: leafyTexture(), palm: palmTexture() };
-    const bark = wind(vertexPBR());
-    const barkCompile = bark.onBeforeCompile, base = vertexPBR();
-    bark.onBeforeCompile = (sh) => { base.onBeforeCompile(sh); barkCompile(sh); };
+    const bark = vertexPBR(), barkCompile = bark.onBeforeCompile;
+    bark.onBeforeCompile = (sh) => { barkCompile(sh); sh.uniforms.uTime = this.time; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace('#include <begin_vertex>', `#include <begin_vertex>\n${WIND}`); };
     bark.customProgramCacheKey = () => 'bark';
     this.trees = {};
-    for (const k of Object.keys(types)) this.trees[k] = [this._instanced(types[k].leaves, leafMat(tex[k]), N), this._instanced(types[k].trunk, bark, N)];
-    this.trees.leafy[0].material.roughness = 0.94;
+    for (const k of Object.keys(types)) this.trees[k] = [this._instanced(types[k].leaves, leafMat(tex[k]), N, { cast: true }), this._instanced(types[k].trunk, bark, N, { cast: true })];
     this.treeField = this._field(650 / (N - 1), (i, slot, s) => {
       const set = this.trees[this.stage.tree], h = hash(i, 1), side = hash(i, 2) < 0.5 ? 1 : -1, u = this.stage.urban;
       if (this.real) { // árboles del barrio: uno por casilla, ya ubicados sin pisar casas ni calles
@@ -184,7 +175,7 @@ export class Roadside {
   _buildings() {
     const g = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), step = 30, n = (Math.ceil((VIEW_AHEAD + VIEW_BEHIND) / step) + 1) * 4;
     const mesh = this.bldgCube = this._instanced(g, facadeMaterial({ uniforms: { ...this.env.facadeUniforms, uLitGain: { value: 1.25 } } }), n);
-    this.bldgSets = null; this.bldgN = n;
+    this.bldgSets = null; this.bldgN = n; this.bldgAt = []; // por hueco: { s, half, arch, lod, m } o null
     const Z = new THREE.Matrix4().makeScale(0, 0, 0);
     this.bldgField = this._field(step, (i, slot, s) => {
       const u = this.stage.urban;
@@ -197,19 +188,18 @@ export class Roadside {
         const m1 = on && h > 24 ? this._matrix(s, lat, h - 0.5, yaw, w * 0.62, h * 0.22, d * 0.62).clone() : Z;
         mesh.setMatrixAt(at, m0);
         mesh.setMatrixAt(at + 1, m1);
-        if (this.bldgSets) {
-          const arch = Math.floor(hash(i, 39 + k) * this.bldgSets.length);
-          this.bldgSets.forEach((set, ai) => {
-            const use = ai === arch;
-            for (const im of set) {
-              im.setMatrixAt(at, use ? m0 : Z);
-              im.setMatrixAt(at + 1, Z);
-            }
-          });
-        }
+        if (this.bldgSets) { this.bldgAt[slot * 2 + k] = on ? { s, half: w / 2, arch: Math.floor(hash(i, 39 + k) * this.bldgSets.length), lod: 0, m: m0 } : null; this.bldgDirty = true; }
       });
-      if (this.bldgSets) for (const set of this.bldgSets) for (const im of set) im.instanceMatrix.needsUpdate = true;
     }, { meshes: [mesh] });
+  }
+  /** Elige el nivel de cada edificio y reparte las instancias: cada malla dibuja sólo las que usa. */
+  _updateBuildings(s) {
+    if (!this.bldgSets) return;
+    for (const b of this.bldgAt) if (b) { const l = pickLod(camDist(b.s - s, b.half), b.lod, LOD_DIST.building); if (l !== b.lod) { b.lod = l; this.bldgDirty = true; } }
+    if (!this.bldgDirty) return; this.bldgDirty = false;
+    for (const levels of this.bldgSets) for (const list of levels) for (const im of list) im.count = 0;
+    for (const b of this.bldgAt) if (b) { const levels = this.bldgSets[b.arch]; for (const im of levels[Math.min(b.lod, levels.length - 1)]) im.setMatrixAt(im.count++, b.m); }
+    for (const levels of this.bldgSets) for (const list of levels) for (const im of list) { im.visible = im.count > 0; im.instanceMatrix.needsUpdate = true; }
   }
 
   // ------------------------------------------------------------------ carteles
@@ -332,7 +322,7 @@ export class Roadside {
       if (p.glbNode) { p.group.remove(p.glbNode); p.glbNode = null; }
       const proto = glbPickups[p.type];
       if (proto) {
-        const node = proto.scene.clone(true);
+        const node = propMesh(proto);
         node.position.y = 0.85; node.scale.setScalar(1.35);
         p.group.add(node); p.glbNode = node; p.item.visible = false;
       } else p.item.visible = true;
@@ -366,7 +356,7 @@ export class Roadside {
     loadModel('ramp').then((g) => {
       if (!g) return;
       for (const r of this.ramps) {
-        const node = g.scene.clone(true);
+        const node = propMesh(g);
         r.glb = node; r.emptyGeo = emptyGeo;
         node.scale.set(r.w ? r.w / 2.7 : 1, 1, 1);
         r.mesh.add(node);
@@ -376,40 +366,30 @@ export class Roadside {
     loadModel('rail').then((g) => {
       if (!g) return;
       for (const r of this.rails) {
-        const node = g.scene.clone(true);
+        const node = propMesh(g);
         r.mesh.geometry = emptyGeo;
         r.mesh.add(node);
       }
     });
     loadModel('lamp').then((g) => {
       if (!g) return;
-      let poleGeo = null, poleMat = null, lensGeo = null;
+      let poleGeo = null, lensGeo = null;
       g.scene.traverse((o) => {
         if (!o.isMesh) return;
-        if (/pole/i.test(o.name)) { poleGeo = o.geometry; poleMat = o.material; }
+        if (/pole/i.test(o.name)) poleGeo = bakeModel(o).geometry;
         else if (/lens/i.test(o.name)) { lensGeo = o.geometry; }
       });
-      if (poleGeo) { this.poles.geometry = poleGeo; if (poleMat) this.poles.material = poleMat; }
+      if (poleGeo) this.poles.geometry = poleGeo;
       if (lensGeo) this.lens.geometry = lensGeo;
     });
     Promise.all(['bldg_tower', 'bldg_classic', 'bldg_modern'].map((k) => loadModel(k))).then((gltfs) => {
       if (gltfs.some((x) => !x)) return;
-      const litMats = [], sets = [];
-      for (const gltf of gltfs) {
-        const list = [];
-        gltf.scene.traverse((o) => {
-          if (!o.isMesh) return;
-          const m = o.material.clone();
-          if (/bldg_lit/i.test(m.name || '')) {
-            m.emissiveIntensity = 0.08 + (2.4 - 0.08) * this.lampLevel;
-            litMats.push(m);
-          }
-          const im = this._instanced(o.geometry, m, this.bldgN, { cast: true, receive: true });
-          list.push(im);
-        });
-        sets.push(list);
-      }
-      if (litMats.length) this.signs.push([litMats, 2.4, 0.08]);
+      const sets = [], mat = buildingMaterial(), depth = buildingDepthMaterial();
+      const level = (g) => { const im = this._instanced(bakeModel(g.scene, { panes: true }).geometry, mat, this.bldgN, { cast: true, receive: true }); im.customDepthMaterial = depth; im.count = 0; return [im]; };
+      gltfs.forEach((gltf, arch) => {
+        const levels = [level(gltf)]; sets.push(levels);
+        loadLods(['bldg_tower', 'bldg_classic', 'bldg_modern'][arch]).then((l) => { if (l) { for (const g of l) levels.push(level(g)); this.bldgDirty = true; } });
+      });
       this.bldgSets = sets;
       this.bldgCube.visible = false;
       this.bldgField.reset();
@@ -430,13 +410,14 @@ export class Roadside {
   setLook(look) {
     const L = this.lampLevel = look.lamps; this.roadUniforms.uLampColor.value.copy(this.lampColor).multiplyScalar(6.2 * L);
     this.lensMat.color.copy(this.lampColor).multiplyScalar(20 * L).addScalar(0.35 * (1 - L)); this.halos.material.uniforms.uGain.value = 0.95 * L; this.coneGain.value = 0.16 * L * (0.3 + 0.7 * look.cover);
+    LOOK.uNightLit.value = 0.05 + 1.15 * L; LOOK.uWinLit.value = look.lit;
     for (const [mats, on, off] of this.signs) for (const m of mats) m.emissiveIntensity = off + (on - off) * L;
   }
 
   update(s, time) {
     this.time.value = time;
     for (const f of this.fields) f.update(s);
-    this._updateSpots(s);
+    this._updateBuildings(s); this._updateSpots(s);
     this.finish.visible = Math.abs(this.stage.length - s) < 620;
     for (const p of this.pickups) if (p.group.visible) {
       const target = p.glbNode ?? p.item;
@@ -444,6 +425,13 @@ export class Roadside {
       target.position.y = 0.85 + Math.sin(time * 3 + p.s) * 0.08;
     }
   }
+}
+
+const propGeo = new WeakMap(); let propMat;
+/** Accesorio .glb (rampa, baranda, recogible) fundido en una malla: una llamada de dibujo. */
+function propMesh(gltf) {
+  if (!propGeo.has(gltf)) propGeo.set(gltf, bakeModel(gltf.scene).geometry);
+  const m = new THREE.Mesh(propGeo.get(gltf), (propMat ??= vertexPBR({ side: THREE.DoubleSide }))); m.castShadow = m.receiveShadow = true; return m;
 }
 
 /** Halo aditivo siempre de cara a la cámara (instanciado). La escala de la instancia es su diámetro. */
@@ -513,7 +501,7 @@ function leafyTree(bush = false) {
       const d = new THREE.Vector3(q * Math.cos(a), u, q * Math.sin(a)), s = 2.0 + hash(idx, 83) * 1.15;
       const px = cx + d.x * rx * r, py = cy + d.y * ry * r, pz = cz + d.z * rz * r;
       const nrm = new THREE.Vector3(px * 0.25 + d.x * 0.5, 0.75 + d.y * 0.45, pz * 0.25 + d.z * 0.5).normalize();
-      list.push({ m: cardMatrix(px, py, pz, Math.atan2(d.x, d.z) + (hash(idx, 84) - 0.5) * 1.8, -u * 0.65).multiply(new THREE.Matrix4().makeTranslation(0, -s / 2, 0)), w: s, h: s, n: nrm, ao: 0.56 + 0.44 * clamp((py - 4.4) / 4.8) });
+      list.push({ m: cardMatrix(px, py, pz, Math.atan2(d.x, d.z) + (hash(idx, 84) - 0.5) * 1.8, -u * 0.65).multiply(new THREE.Matrix4().makeTranslation(0, -s / 2, 0)), w: s, h: s, n: nrm, ao: (0.5 + 0.5 * clamp((py - 4.4) / 4.6)) * (0.62 + 0.38 * clamp(Math.hypot(px, (py - 6.8) * 1.15, pz) / 3.1)) });
     }
   }
   const bark = { color: 0x625a4c, rough: 0.86 }, limb = { color: 0x524b3f, rough: 0.88 };

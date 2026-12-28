@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { CURB_H, LAMP_SPACING, ROAD_HALF } from '../config.js';
-import { clamp, damp, hash } from '../utils/math.js';
+import { clamp, damp, hash, lerp } from '../utils/math.js';
 import { box, cyl, merge, rbox, rod, vertexPBR } from '../utils/geometry.js';
 import { canvasTexture, makeCanvas } from './ProceduralTextures.js';
-import { buildCharacterGeometry, buildGeometryFromGLB, CharacterRig, pose } from '../entities/CharacterRig.js';
-import { loadModel } from '../assets/AssetLoader.js';
+import { buildCharacterGeometry, buildGeometryFromGLB, CharacterRig, dress, pose } from '../entities/CharacterRig.js';
+import { loadLods, loadModel } from '../assets/AssetLoader.js';
+import { camDist, LOD_DIST, pickLod } from '../utils/lod.js';
 
 const GAP = 190; // unas dos cuadras entre cruces
 export const CROSS_SLOTS = 5; // cruces activos a la vez; el shader del asfalto pinta sus cebras
@@ -52,6 +53,16 @@ const LOOKS = [
 const SKINS = [0xc08a68, 0xa8714f, 0xd2a07c, 0x8a5a3c, 0x5d3a26];
 const IDLE = pose({ hipY: 0.93, lfX: -0.1, rfX: 0.11, lhX: -0.25, lhY: 0.85, lhZ: -0.02, rhX: 0.25, rhY: 0.85, rhZ: -0.02 });
 const SCARE = pose({ hipY: 0.84, hipP: -0.12, chP: -0.3, hdP: 0.1, lfX: -0.2, lfZ: -0.16, rfX: 0.2, rfZ: 0.22, lhX: -0.42, lhY: 1.62, lhZ: -0.3, rhX: 0.42, rhY: 1.62, rhZ: -0.3, elbow: 0.5, knee: 0.1 });
+const MATE = { lhX: -0.16, lhY: 1.12, lhZ: -0.2, rhX: 0.14, rhY: 1.2, rhZ: -0.32 };
+/** Termo bajo el brazo y mate en la palma: se ubican con el cuerpo ya en pose de cebar y quedan fijos a su hueso. */
+function mateProps(termo, mate, body) {
+  const rig = new CharacterRig(body), P = Object.assign(pose({}), IDLE, MATE), at = (geometry, bone, x, y, z, e) => {
+    const b = rig.b[bone]; b.updateMatrix(); return { bone, geometry: geometry.clone().applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(e).setPosition(x, y, z)).applyMatrix4(b.matrix.clone().invert()) };
+  };
+  rig.blend(P, 1); rig.solve();
+  const el = rig.b.faL.position, wr = rig.b.haR.position, palm = new THREE.Vector3(0.5, -0.7, 0).normalize().applyQuaternion(rig.b.haR.quaternion).multiplyScalar(0.085).add(wr);
+  return [at(termo, 'uaL', lerp(el.x, -0.15, 0.42), el.y + 0.045, el.z - 0.05, new THREE.Euler(-1.32, 0, 0)), at(mate, 'haR', palm.x, palm.y + 0.025, palm.z, new THREE.Euler(0.12, 0, 0))];
+}
 const _t = pose({}), _p = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _one = new THREE.Vector3(1, 1, 1), _c = new THREE.Color();
 
 /** Cruces cada dos cuadras: semáforos, cebras y gente cruzando. El tráfico pregunta aquí dónde tiene que frenar. */
@@ -84,22 +95,24 @@ export class Crossings {
     this.beacon = this._inst(both(new THREE.SphereGeometry(0.15, 16, 12).translate(X, 3.7, Z)), new THREE.MeshBasicMaterial(), CROSS_SLOTS); for (let i = 0; i < CROSS_SLOTS; i++) this.beacon.setColorAt(i, _c.set(0));
   }
   _people() {
-    const geo = buildCharacterGeometry({ cell: 0.037, footwear: 'shoe', pack: false }), steel = vertexPBR();
+    const geo = buildCharacterGeometry({ cell: 0.037, footwear: 'shoe', pack: false });
     const termo = merge([cyl(0.045, 0.045, 0.27, 16, { color: 0x8f1d1d, rough: 0.3, metal: 0.6 }), cyl(0.036, 0.042, 0.06, 16, { color: 0x15171a, pos: [0, 0.165, 0] })]), mate = merge([cyl(0.042, 0.03, 0.085, 16, { color: 0x3a2416, rough: 0.5 }), cyl(0.043, 0.043, 0.012, 16, { color: 0xc4ccd2, metal: 1, rough: 0.25, pos: [0, 0.045, 0] }), rod([0.01, 0.03, 0], [0.03, 0.15, 0.02], 0.004, { color: 0xc4ccd2, metal: 1, rough: 0.25 })]);
+    const props = mateProps(termo, mate, geo), withMate = dress(geo, props);
     this.peds = Array.from({ length: PEDS }, (_, i) => {
-      const skin = SKINS[i % SKINS.length], look = LOOKS[i % LOOKS.length], rig = new CharacterRig(geo, { ...look, skin, glove: skin, visor: i % 2 ? skin : 0x17120f, boot: 0x2a211b, accent: look.jacket, light: look.jacket });
+      const skin = SKINS[i % SKINS.length], look = LOOKS[i % LOOKS.length], rig = new CharacterRig(i % 3 ? geo : withMate, { ...look, skin, glove: skin, visor: i % 2 ? skin : 0x17120f, boot: 0x2a211b, accent: look.jacket, light: look.jacket });
       const k = 0.93 + hash(i, 5) * 0.12; rig.root.scale.setScalar(k); rig.root.visible = false; this.group.add(rig.root);
       const ped = { rig, i, cr: null, s: -1e6, lat: 0, L: 0.6, W: 0.6, v: 0, dir: 1, go: 1, walk: false, wait: 0, ph: Math.random() * 6, scare: 0, off: 0, pace: 1.7, mate: i % 3 === 0 };
-      if (ped.mate) { const a = new THREE.Mesh(termo, steel), b = new THREE.Mesh(mate, steel); a.castShadow = true; a.position.set(-0.245, -0.03, -0.03); a.rotation.set(-1.15, 0, 0.12); rig.b.chest.add(a); b.position.set(0, -0.05, -0.05); rig.b.haR.add(b); }
       return ped;
     });
     loadModel('pedestrian_body').then((gltf) => {
       if (!gltf) return;
-      const g = buildGeometryFromGLB(gltf, { includeShoes: true });
-      for (const ped of this.peds) {
-        const i = ped.i, skin = SKINS[i % SKINS.length], look = LOOKS[i % LOOKS.length];
-        ped.rig.setGeometry(g, { ...look, skin, glove: skin, visor: i % 2 ? skin : 0x17120f, boot: 0x2a211b, accent: look.jacket, light: look.jacket });
-      }
+      const body = (x) => { const g = buildGeometryFromGLB(x, { includeShoes: true }); return [dress(g), dress(g, props)]; }, g = body(gltf); // sin y con mate
+      for (const ped of this.peds) ped.rig.setGeometry(g[+ped.mate]);
+      loadLods('pedestrian_body').then((lods) => {
+        if (!lods) return;
+        const geos = lods.map(body);
+        for (const ped of this.peds) ped.rig.setLods(geos.map((x) => x[+ped.mate]));
+      });
     });
   }
 
@@ -189,13 +202,14 @@ export class Crossings {
 
     // --- animación
     const R = p.rig, far = Math.abs(ahead) > 90; R.root.visible = ahead > -22 && ahead < 150; R.mesh.castShadow = Math.abs(ahead) < 55; if (!R.root.visible) return;
+    R.setLod(pickLod(camDist(ahead), R.lod, LOD_DIST.person));
     this.path.toWorld(p.s, p.lat, Math.abs(p.lat) > ROAD_HALF ? CURB_H : 0, R.root.position); R.root.rotation.y = -this.path.heading(p.s) - p.go * Math.PI / 2;
     p.ph += (p.pv * 4.1 + 0.001) * dt; if (far && (this.tick = (this.tick ?? 0) + 1) % 3) return;
     const A = clamp(p.pv / 1.7, 0, 1.3), a = Math.cos(p.ph), b = Math.sin(p.ph); Object.assign(_t, p.scare > 0 ? SCARE : IDLE);
     if (p.scare <= 0) {
       _t.lfZ = -a * 0.31 * A; _t.rfZ = a * 0.31 * A; _t.lfY = Math.max(0, b) * 0.13 * A; _t.rfY = Math.max(0, -b) * 0.13 * A; _t.lfP = a * 0.3 * A * (b > 0 ? 1 : 0.4) * -1; _t.rfP = a * 0.3 * A * (b < 0 ? 1 : 0.4);
       _t.hipY = 0.925 - 0.018 * A + Math.abs(b) * 0.025 * A; _t.hipP = _t.chP = 0.05 * A; _t.chYaw = a * 0.1 * A; _t.lhZ += a * 0.24 * A; _t.rhZ -= a * 0.24 * A; _t.hdYaw = p.walk ? 0 : Math.sin(p.ph + p.i) * 0.2;
-      if (p.mate) { _t.lhX = -0.16; _t.lhY = 1.12; _t.lhZ = -0.2; _t.rhX = 0.14; _t.rhY = 1.2; _t.rhZ = -0.32; }
+      if (p.mate) Object.assign(_t, MATE);
     }
     R.blend(_t, p.scare > 0 ? 0.35 : 0.5); R.solve();
   }

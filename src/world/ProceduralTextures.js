@@ -160,15 +160,15 @@ export function roadMacroTexture(size = 1024) {
 
 /** Losas de acera (tile de 3 m, juntas cada 1.5 m). */
 export function concreteTextures(size = 512) {
-  const n = tileNoise(size, 8, 6, 12), h = new Float32Array(size * size);
+  const n = tileNoise(size, 8, 6, 12), fine = tileNoise(size, 64, 2, 31), h = new Float32Array(size * size); // hormigón: grano fino, manchas apenas visibles
   const map = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     const i = y * size + x, half = size / 2;
     const e = Math.min(x % half, half - (x % half), y % half, half - (y % half));
     const joint = 1 - smoothstep(1, 4, e);
-    const v = clamp(0.44 + (n[i] - 0.5) * 0.42 - joint * 0.24) * 255;
+    const v = clamp(0.44 + (n[i] - 0.5) * 0.13 + (fine[i] - 0.5) * 0.2 - joint * 0.24) * 255;
     map[i * 4] = v; map[i * 4 + 1] = v * 0.985; map[i * 4 + 2] = v * 0.95; map[i * 4 + 3] = 255;
-    h[i] = n[i] * 0.7 - joint * 1.2;
+    h[i] = n[i] * 0.2 + fine[i] * 0.35 - joint * 1.2;
   }
   const o = { repeatX: 1 / 3, repeatY: 1 / 3 };
   return { map: dataTexture(map, size, size, { ...o, srgb: true }), normalMap: dataTexture(normalFromHeight(h, size, 2), size, size, o) };

@@ -4,7 +4,18 @@ import { fbm, hash, lerp, mulberry32, smoothstep, snoise } from '../utils/math.j
 import { loadHDR } from '../assets/AssetLoader.js';
 import { NOISE_GLSL } from './shaders/noise.glsl.js';
 import { facadeMaterial } from './shaders/facade.glsl.js';
+import { LOOK } from './shaders/surface.glsl.js';
 
+// Niebla con dispersión: mirando hacia el sol se enciende con su color, y lejos de él queda fría. Vale para todos los materiales iluminados.
+THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );', `
+	vec3 fogTint = fogColor;
+	#if defined( STANDARD ) && NUM_DIR_LIGHTS > 0
+		float fogSun = max( dot( normalize( - vViewPosition ), directionalLights[ 0 ].direction ), 0.0 );
+		fogTint = fogTint * ( 0.9 + 0.1 * fogSun ) + directionalLights[ 0 ].color * ( pow( fogSun, 5.0 ) * 0.05 + pow( fogSun, 28.0 ) * 0.07 );
+	#endif
+	gl_FragColor.rgb = mix( gl_FragColor.rgb, fogTint, fogFactor );`);
+
+const SHADOW_R = 38; // media ventana de sombras, en metros
 const dirFrom = (az, el) => new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
 
 /** Cielo (de despejado a tormenta), IBL (PMREM), montañas, skyline, niebla y luz principal con sombras. */
@@ -94,7 +105,7 @@ export class Environment {
     this.sun = new THREE.DirectionalLight(0xffffff, 1);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
-    const c = this.sun.shadow.camera; c.left = c.bottom = -28; c.right = c.top = 28; c.near = 1; c.far = 130;
+    const c = this.sun.shadow.camera; c.left = c.bottom = -SHADOW_R; c.right = c.top = SHADOW_R; c.near = 1; c.far = 150;
     this.sun.shadow.bias = -0.0003; this.sun.shadow.normalBias = 0.025; this.sun.shadow.radius = 2.8;
     scene.add(this.sun, this.sun.target);
     this.hemi = new THREE.HemisphereLight(0x8aa8c8, 0x2a2e33, 0.55);
@@ -213,10 +224,11 @@ export class Environment {
     k.uDisc.value.copy(look.sun).multiplyScalar(look.disc); k.uMoon.value = look.moon; k.uStars.value = look.stars;
     this.fogBase = look.fog.clone(); this.scene.fog.color.copy(look.fog); this.scene.fog.density = look.fogDensity;
     this.sun.color.copy(look.sun); this.sunBase = look.power; this.hazeAmt.value = look.haze;
-    this.hemi.color.copy(look.mid); this.hemi.groundColor.copy(look.fog).multiplyScalar(0.35); this.hemi.intensity = lerp(0.32, 0.72, 1 - look.moon);
+    this.hemi.color.copy(look.mid).lerp(look.horizon, 0.45); this.hemi.groundColor.copy(look.sun).multiplyScalar(0.2); this.hemi.intensity = look.hemi; // rebote cálido del piso, cielo menos azul
     const haze = look.fog.clone().lerp(look.horizon, 0.35); f.uHaze.value.copy(haze); m.uHaze.value.copy(haze);
     f.uLit.value = look.lit; f.uLitGain.value = lerp(0.3, 1, look.lamps); f.uShop.value = lerp(0.12, 1, look.lamps); f.uWall.value = look.wall;
     m.uSun.value.copy(this.sunDir); m.uSunCol.value.copy(look.sun).multiplyScalar(look.power * 0.5);
+    LOOK.uSkin.value = look.wet; LOOK.uRim.value.copy(look.horizon).lerp(look.sun, 0.35).multiplyScalar(look.rim);
     this.renderer.toneMappingExposure = look.exposure; this.nextBolt = 3 + Math.random() * 6; this.boltT = 9;
     if (bakeSky || !this.envRT) this._bakeIBL(look);
     else this.scene.environmentIntensity = look.env;
@@ -253,7 +265,7 @@ export class Environment {
     this.beacons.material.opacity = (0.25 + 0.75 * this.look.lamps) * (0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(time * 2.4), 3));
 
     // Ajustar el centro del frustum a la grilla de texels evita que las sombras "naden".
-    const texel = 56 / this.sun.shadow.mapSize.x, d = this.sunDir;
+    const texel = (SHADOW_R * 2) / this.sun.shadow.mapSize.x, d = this.sunDir;
     this._right.set(d.z, 0, -d.x).normalize(); this._up.crossVectors(d, this._right);
     const a = Math.round(focus.dot(this._right) / texel) * texel, b = Math.round(focus.dot(this._up) / texel) * texel, c = focus.dot(d);
     this.sun.target.position.set(0, 0, 0).addScaledVector(this._right, a).addScaledVector(this._up, b).addScaledVector(d, c);

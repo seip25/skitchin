@@ -16,6 +16,8 @@ import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
  *     Las luces de freno/faros y las ruedas procedurales se ocultan: usa las del modelo.
  *   - Patinador: si el .glb trae animaciones se reproducen por nombre: "skate", "skitch", "air",
  *     "crash" (ver Player.useModel). Con un solo clip, se usa siempre ese.
+ *   - LOD (opcional): models/lod/<nombre>_LOD1.glb y _LOD2.glb, con los mismos nombres de mallas y
+ *     materiales y el mismo origen que el modelo completo. Sin esos archivos se usa siempre el completo.
  */
 export const ASSETS = {
   hdr: null, //      'hdr/storm_2k.hdr'  -> reemplaza el IBL del cielo procedural
@@ -58,11 +60,24 @@ const base = import.meta.env?.BASE_URL ?? './';
 const cache = new Map();
 
 /** Devuelve el gltf (compartido) o null si no hay ruta configurada / no se pudo cargar. */
-export function loadModel(name) {
-  const url = ASSETS[name];
+export const loadModel = (name) => loadGLB(ASSETS[name]);
+
+const WITH_LOD = new Set(['sedan', 'suv', 'van', 'taxi', 'sport', 'pickup', 'bus', 'truck', 'moto', 'scooter', 'eskate', 'bmx', 'skater_body', 'pedestrian_body', 'bldg_tower', 'bldg_classic', 'bldg_modern']);
+let lodsInstalled;
+/** Devuelve [LOD1, LOD2] de un modelo, o null si no los tiene. Un modelo propio (otra ruta en ASSETS) no usa los LOD de serie. */
+export async function loadLods(name) {
+  if (!WITH_LOD.has(name) || ASSETS[name] !== `models/${name}.glb`) return null;
+  // Una sola consulta: si la carpeta no está instalada no se piden los demás archivos (algunos servidores responden un HTML en vez de 404).
+  lodsInstalled ??= fetch(`${base}models/lod/sedan_LOD1.glb`, { method: 'HEAD' }).then((r) => r.ok && !/html/.test(r.headers.get('content-type') ?? ''), () => false);
+  if (!(await lodsInstalled)) return null;
+  const lods = await Promise.all([1, 2].map((n) => loadGLB(`models/lod/${name}_LOD${n}.glb`)));
+  return lods.every(Boolean) ? lods : null;
+}
+
+function loadGLB(url) {
   if (!url) return Promise.resolve(null);
-  if (!cache.has(name)) {
-    cache.set(name, new GLTFLoader().loadAsync(base + url).then((gltf) => {
+  if (!cache.has(url)) {
+    cache.set(url, new GLTFLoader().loadAsync(base + url).then((gltf) => {
       gltf.scene.traverse((o) => {
         if (!o.isMesh) return;
         o.castShadow = o.receiveShadow = true;
@@ -79,9 +94,9 @@ export function loadModel(name) {
         }
       });
       return gltf;
-    }).catch((e) => { console.warn(`[assets] No se pudo cargar "${url}", sigue la malla procedural.`, e); return null; }));
+    }).catch((e) => { console.warn(`[assets] No se pudo cargar "${url}", sigue la malla anterior.`, e); return null; }));
   }
-  return cache.get(name);
+  return cache.get(url);
 }
 
 /** Escala un modelo para que mida `length` metros en Z y lo apoya en el suelo. */

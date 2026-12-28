@@ -4,6 +4,7 @@ import { box, cyl, merge, part, rbox, rod, tube, vertexPBR } from '../utils/geom
 import { clamp, hash } from '../utils/math.js';
 import { NOISE_GLSL } from './shaders/noise.glsl.js';
 import { facadeMaterial } from './shaders/facade.glsl.js';
+import { foliageMaterial } from './shaders/surface.glsl.js';
 import { palmTexture, canvasTexture, makeCanvas } from './ProceduralTextures.js';
 import { loadModel } from '../assets/AssetLoader.js';
 import ciudadvieja from '../data/ciudadvieja.json';
@@ -67,7 +68,7 @@ export class RealCity {
       if (this.currentStage && (this.currentStage.id === 'playapascual' || this.currentStage.id === 'cerro')) this._placeCoast(this.currentStage);
     });
     const pm = phoenixPalm();
-    this.palmLeaves = new THREE.InstancedMesh(pm.leaves, new THREE.MeshStandardMaterial({ map: palmTexture(), alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.92, metalness: 0 }), MAXP);
+    this.palmLeaves = new THREE.InstancedMesh(pm.leaves, foliageMaterial(palmTexture()), MAXP);
     this.palmTrunks = new THREE.InstancedMesh(pm.trunk, vertexPBR(), MAXP);
     for (const m of [this.blocks, this.tanksOnRoof, this.roofs, this.palmLeaves, this.palmTrunks]) { m.frustumCulled = false; this.group.add(m); }
     this.palmLeaves.count = this.palmTrunks.count = 0;

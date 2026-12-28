@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { NOISE_GLSL } from './noise.glsl.js';
+import { LOOK } from './surface.glsl.js';
 
 /**
  * Fachadas procedurales: ventanas encendidas por oficina, montantes, planta baja comercial.
@@ -8,7 +9,7 @@ import { NOISE_GLSL } from './noise.glsl.js';
 export function facadeMaterial({ far = false, real = false, uniforms }) {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0 });
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, uniforms);
+    Object.assign(sh.uniforms, uniforms, { uGrain: LOOK.uGrain, uSkin: LOOK.uSkin });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vFac; varying vec3 vFacN; varying float vSeed; varying float vWorldY; varying float vTop, vTall;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -19,7 +20,7 @@ export function facadeMaterial({ far = false, real = false, uniforms }) {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vFac; varying vec3 vFacN; varying float vSeed; varying float vWorldY; varying float vTop, vTall;
-        uniform float uLit, uWall, uHazeAmt; uniform vec3 uHaze; uniform float uFlash;
+        uniform float uLit, uSkin, uWall, uHazeAmt; uniform sampler2D uGrain; uniform vec3 uHaze; uniform float uFlash;
         ${NOISE_GLSL}`)
       .replace('#include <map_fragment>', `
         float side = step(0.5, abs(vFacN.x)), roof = step(0.5, abs(vFacN.y));
@@ -172,12 +173,15 @@ export function facadeMaterial({ far = false, real = false, uniforms }) {
           }
           winEmit *= mix(0.28, 1.0, uShop);
         #endif
+        // Grano y manchas del revoque; el chorreado baja desde cornisas y se oscurece con la lluvia.
+        vec4 gr = texture2D(uGrain, fuv * 0.5), gm = texture2D(uGrain, fuv * 0.057 + vSeed); float drip = texture2D(uGrain, vec2(fuv.x * 0.17, fuv.y * 0.013 + vSeed)).a;
+        wall *= (0.86 + 0.28 * gm.b) * (0.93 + 0.14 * gr.g) * (1.0 - 0.3 * smoothstep(0.5, 0.95, drip) * (1.0 - roof)) * (1.0 - 0.3 * uSkin * (0.5 + 0.5 * drip));
         diffuseColor.rgb = mix(wall, glassCol, win);`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(0.76, 0.88, roof), 0.08, win);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(0.82 + (gm.b - 0.5) * 0.26, 0.9, roof) * (1.0 - 0.45 * uSkin), 0.07 + 0.1 * gm.g, win);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = win * 0.22;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         #ifndef FACADE_FAR
-          float fRelief = -0.35 * win + 0.08 * snoise(fuv * 1.6 + sd) * (1.0 - win) * (1.0 - roof);
+          float fRelief = -0.35 * win + (0.014 * gr.g + 0.012 * gr.b) * (1.0 - win) * (1.0 - roof);
           vec3 dpx = dFdx(vViewPosition), dpy = dFdy(vViewPosition);
           float dhx = dFdx(fRelief), dhy = dFdy(fRelief);
           vec3 r1n = cross(dpy, normal), r2n = cross(normal, dpx);

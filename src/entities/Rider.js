@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { clamp, damp, lerp } from '../utils/math.js';
 import { merge, box, cyl, part, vertexPBR } from '../utils/geometry.js';
-import { CharacterRig, buildCharacterGeometry, buildGeometryFromGLB, pose } from './CharacterRig.js';
+import { CharacterRig, buildCharacterGeometry, buildGeometryFromGLB, dress, GEAR_SLOTS, pose } from './CharacterRig.js';
 import { buildRide } from './VehicleFactory.js';
-import { ASSETS, loadModel } from '../assets/AssetLoader.js';
+import { ASSETS, loadLods, loadModel } from '../assets/AssetLoader.js';
+import { bakeModel } from '../assets/bakeModel.js';
 
 const geos = {}; // geometrías compartidas entre corredores
 const bodyGeo = (foot, hi, opts = {}) => {
@@ -15,8 +16,20 @@ const bodyGeo = (foot, hi, opts = {}) => {
   return (geos[key] ??= buildCharacterGeometry({ footwear: foot, cell: hi ? 0.0155 : 0.026, ...opts }));
 };
 let rideMat, weaponGeo;
+const rideGeo = {}; // vehículos personales fundidos, por tipo y nivel
+const bakedRide = (kind, level, gltf) => (rideGeo[kind + level] ??= bakeModel(gltf.scene, { slots: { accent: 1, accent_led: 1 }, spin: true }).geometry);
 const gearCache = { helmet: null, backpack: null, skate: null, skater_body: null };
-const gearPromise = Promise.all(['helmet', 'backpack', 'skate', 'skater_body'].map((k) => ASSETS[k] ? loadModel(k).then((g) => (gearCache[k] = g)) : null));
+let gearReady = false, bodyLods = null; // gltf de los LOD del cuerpo
+const lodPromise = loadLods('skater_body').then((l) => (bodyLods = l));
+const gearPromise = Promise.all(['helmet', 'backpack', 'skate', 'skater_body'].map((k) => ASSETS[k] ? loadModel(k).then((g) => (gearCache[k] = g)) : null)).then(() => (gearReady = true));
+
+const gearGeo = {}, dressedGeo = new WeakMap();
+/** Cuerpo + casco, mochila y patines cargados, en una sola malla con esqueleto. Se comparte entre corredores. */
+function withGear(geo, kind) {
+  const set = [['helmet', ['head']], ['backpack', ['chest']], ['skate', kind === 'inline' ? ['ftL', 'ftR'] : []]].filter(([k, b]) => gearCache[k] && b.length), key = set.map((x) => x[0]).join();
+  if (!dressedGeo.has(geo)) dressedGeo.set(geo, {});
+  return (dressedGeo.get(geo)[key] ??= dress(geo, set.flatMap(([k, bones]) => { const geometry = (gearGeo[k] ??= bakeModel(gearCache[k].scene, { slots: GEAR_SLOTS }).geometry); return bones.map((bone) => ({ geometry, bone })); })));
+}
 
 export const RIDES = {
   inline: { name: 'PATINES', short: 'PATINES', desc: 'El clásico. Mejor enganche, trucos y derrape.', max: 15.5, accel: 5.2, grip: 1, hitch: 1, jump: 1, foot: 'inline' },
@@ -61,7 +74,7 @@ export class Rider {
     this.root = new THREE.Group(); // posición y rumbo
     this.pivot = new THREE.Group(); this.root.add(this.pivot); // inclinación / trucos alrededor del centro
     this.inner = new THREE.Group(); this.pivot.add(this.inner);
-    this.hi = hi; this.palette = palette; this.tint = tint;
+    this.hi = hi; this.palette = palette; this.tint = tint; // hi: el jugador, siempre a la vista y sin LOD
     this.phase = Math.random() * 6; this.seed = Math.random() * 100;
     this.st = { v: 0, steer: 0, lean: 0, mode: 'ride', push: false, brake: false, air: 'tuck', t: 0, spin: 0, flip: 0, tumble: 0, hit: 0, hitSide: 1, shake: 0, weapon: null, handY: 0.6 };
     rideMat ??= vertexPBR({ envMapIntensity: 1.1 });
@@ -71,13 +84,14 @@ export class Rider {
 
   setRide(kind) {
     this.kind = kind; this.spec = RIDES[kind];
-    if (this.rideGroup) this.inner.remove(this.rideGroup);
-    if (this.rig) { this.inner.remove(this.rig.root); this.rig.mesh.skeleton.dispose(); }
+    if (this.rideGroup) { this.inner.remove(this.rideGroup); this._freeDraft(); this.rideMesh?.material.dispose(); }
+    if (this.rig) { this.inner.remove(this.rig.root); this.rig.mesh.skeleton.dispose(); this.rig.mesh.material.dispose(); }
     const hasBody = !!gearCache.skater_body, hasHelm = !!gearCache.helmet, hasPack = !!gearCache.backpack, hasSkate = kind === 'inline' && !!gearCache.skate;
-    this.rig = new CharacterRig(bodyGeo(this.spec.foot, this.hi, { helmet: !hasHelm, pack: !hasPack, skateParts: !hasSkate }), this.palette);
-    this.inner.add(this.rig.root);
-    this._attachGear();
-    if (!hasBody || !hasHelm || !hasPack || (kind === 'inline' && !hasSkate)) {
+    this.hasAllGear = hasBody && hasHelm && hasPack && (kind !== 'inline' || hasSkate);
+    this.rig = new CharacterRig(withGear(bodyGeo(this.spec.foot, this.hi, { helmet: !hasHelm, pack: !hasPack, skateParts: !hasSkate }), kind), this.palette, this.tint);
+    this.inner.add(this.rig.root); this.lod = 0; this.rideMesh = null;
+    this._attachBodyLods(this.rig);
+    if (!this.hasAllGear && !gearReady) { // un solo reintento: si falta algún archivo se queda con la versión procedural
       gearPromise.then(() => { if (this.kind === kind && !this.hasAllGear) this.setRide(kind); });
     }
     this.ride = buildRide(kind, this.tint); this.wheels = [];
@@ -88,23 +102,14 @@ export class Rider {
       if (ASSETS[kind]) {
         loadModel(kind).then((gltf) => {
           if (!gltf || this.kind !== kind || this.rideGroup !== g) return;
-          const model = gltf.scene.clone(true), wheels = [];
-          model.traverse((o) => {
-            if (/^Wheel/i.test(o.name) && o.parent === model) wheels.push(o);
-            if (o.isMesh && o.material) {
-              o.castShadow = o.receiveShadow = true;
-              const clone = (m) => {
-                const c = m.clone(), n = (c.name || '').toLowerCase();
-                if (n === 'accent') c.color.set(this.tint);
-                else if (n === 'accent_led') { c.color.set(this.tint); if (c.emissive) c.emissive.set(this.tint); }
-                return c;
-              };
-              o.material = Array.isArray(o.material) ? o.material.map(clone) : clone(o.material);
-            }
-          });
+          const mat = vertexPBR({ coat: true, rim: true, spin: true, slots: 1, side: THREE.DoubleSide }); mat.userData.u.uSlot.value[0].set(this.tint);
+          const m = this.rideMesh = new THREE.Mesh(bakedRide(kind, 0, gltf), mat); m.castShadow = m.receiveShadow = true;
           while (g.children.length) g.remove(g.children[0]);
-          g.add(model); this.wheels = wheels;
+          this._freeDraft();
+          g.add(m); this.wheels = [];
           if (this.layer !== undefined) this.setLayer(this.layer);
+          m.userData.lods = [m.geometry];
+          if (!this.hi) loadLods(kind).then((l) => l?.forEach((x, i) => m.userData.lods.push(bakedRide(kind, i + 1, x))));
         });
       }
     } else this.rideGroup = null;
@@ -113,34 +118,23 @@ export class Rider {
     this.rig.blend(POSES[kind], 1); this.rig.solve();
     if (this.layer !== undefined) this.setLayer(this.layer);
   }
-  _attachGear() {
-    const tint = (obj, map) => {
-      obj.traverse((o) => {
-        if (!o.isMesh || !o.material) return;
-        o.castShadow = o.receiveShadow = true;
-        const apply = (m) => {
-          const c = m.clone(), n = (c.name || '').toLowerCase();
-          if (map[n] !== undefined) {
-            c.color.set(map[n]);
-            if (n === 'light' && c.emissive) c.emissive.set(map[n]);
-          }
-          return c;
-        };
-        o.material = Array.isArray(o.material) ? o.material.map(apply) : apply(o.material);
-      });
-      return obj;
-    };
-    const p = this.palette ?? {};
-    let ok = !!gearCache.skater_body;
-    if (gearCache.helmet) this.rig.b.head.add(tint(gearCache.helmet.scene.clone(true), { helmet: p.helmet ?? 0x16181c, accent: this.tint })); else ok = false;
-    if (gearCache.backpack) this.rig.b.chest.add(tint(gearCache.backpack.scene.clone(true), { pack: p.pack ?? 0x23262b, light: p.light ?? 0xff2a18 })); else ok = false;
-    if (this.kind === 'inline') {
-      if (gearCache.skate) {
-        this.rig.b.ftL.add(tint(gearCache.skate.scene.clone(true), { boot: p.boot ?? 0x1c1e22, accent: this.tint }));
-        this.rig.b.ftR.add(tint(gearCache.skate.scene.clone(true), { boot: p.boot ?? 0x1c1e22, accent: this.tint }));
-      } else ok = false;
-    }
-    this.hasAllGear = ok;
+  /** Libera la malla provisoria de buildRide: es propia de cada corredor (la del .glb es compartida y no se toca). */
+  _freeDraft() {
+    if (!this.ride) return;
+    this.ride.geo.dispose(); for (const w of this.ride.wheels) w.geo.dispose();
+  }
+  _attachBodyLods(rig) {
+    if (this.hi) return;
+    lodPromise.then(() => {
+      if (!bodyLods || !gearCache.skater_body || this.rig !== rig) return;
+      const shoes = this.spec.foot !== 'inline';
+      rig.setLods(bodyLods.map((g, i) => withGear((geos[`glb:${this.spec.foot}:${i + 1}`] ??= buildGeometryFromGLB(g, { includeShoes: shoes })), this.kind)));
+    });
+  }
+  /** Nivel de detalle del cuerpo y del vehículo. Cada parte cambia cuando sus archivos ya cargaron. */
+  setLod(l) {
+    this.lod = l; this.rig.setLod(l);
+    const m = this.rideMesh, to = m?.userData.lods[l]; if (to) m.geometry = to;
   }
   setLayer(l) { this.layer = l; this.root.traverse((o) => o.layers.set(l)); }
 
@@ -208,7 +202,7 @@ export class Rider {
       if (a || b || this._spun) { g.rotation.set(0, a, b); g.position.set(-z * Math.sin(a) + y * Math.sin(b), y - y * Math.cos(b), z - z * Math.cos(a)); this._spun = !!(a || b); }
     }
     this.inner.rotation.z = -s.lean * (air ? 0.2 : 1);
-    for (const w of this.wheels) w.rotation.x -= (s.v * dt) / this.ride.r;
+    if (this.ride) { const da = (s.v * dt) / this.ride.r; for (const w of this.wheels) w.rotation.x -= da; if (this.rideMesh) { const r = this.rideMesh.material.userData.u.uRoll; r.value = (r.value - da) % (Math.PI * 2); } }
   }
 
   /** Poses de aire sobre un vehículo: las manos siguen en el manillar salvo que el truco las suelte. */

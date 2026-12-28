@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { fbm, lerp } from '../utils/math.js';
 import { rbox, tube, vertexPBR } from '../utils/geometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { SURF } from '../world/shaders/surface.glsl.js';
 
 /*
  * Personaje procedural: el cuerpo es un campo de distancia (SDF) con uniones suaves y arrugas de tela,
@@ -62,8 +63,9 @@ const ORIGIN = { hips: 'hips', spine: 'spine', chest: 'chest', head: 'neck', uaL
 const mirror = (p) => [-p[0], p[1], p[2]];
 
 // Regiones de color; la paleta de cada corredor asigna un color a cada una.
-export const REGION = { jacket: 0, pants: 1, skin: 2, glove: 3, boot: 4, helmet: 5, pack: 6, accent: 7, rubber: 8, metal: 9, visor: 10, light: 11 };
-const PBR = [[0.6, 0], [0.72, 0], [0.45, 0], [0.5, 0], [0.38, 0], [0.16, 0], [0.5, 0], [0.3, 0], [0.7, 0], [0.22, 1], [0.05, 0.3], [0.4, 0]];
+export const REGION = { jacket: 0, pants: 1, skin: 2, glove: 3, boot: 4, helmet: 5, pack: 6, accent: 7, rubber: 8, metal: 9, visor: 10, light: 11, hair: 12 };
+const PBR = [[0.6, 0], [0.72, 0], [0.45, 0], [0.5, 0], [0.38, 0], [0.16, 0], [0.5, 0], [0.3, 0], [0.7, 0], [0.22, 1], [0.05, 0.3], [0.4, 0], [0.7, 0]];
+const SURFACE = [SURF.cloth, SURF.cloth, SURF.skin, SURF.matte, SURF.matte, SURF.paint, SURF.cloth, SURF.paint, SURF.matte, SURF.metal, SURF.glass, SURF.matte, SURF.hair];
 
 function skinned(mesh, region, bones) {
   const count = mesh.pos.length / 3, si = new Uint16Array(count * 4), sw = new Float32Array(count * 4), ids = bones.map((b) => BONES.indexOf(b));
@@ -173,20 +175,43 @@ export function buildCharacterGeometry({ cell = 0.016, footwear = 'inline', pack
 const COLOR_KEYS = Object.keys(REGION);
 const DEFAULT_PALETTE = { jacket: 0x5b2a86, pants: 0x2b3038, skin: 0xa8714f, glove: 0x15171a, boot: 0x1c1e22, helmet: 0x16181c, pack: 0x23262b, accent: 0xff5a1f, rubber: 0x111214, metal: 0xaab2b8, visor: 0x201008, light: 0xff2a18 };
 
-function colored(geo, palette) {
+const TINT = COLOR_KEYS.length + 1; // última ranura: el color del corredor en casco, patines y vehículo
+/** Ranura de cada material en los accesorios .glb (casco, mochila, patines). */
+export const GEAR_SLOTS = { helmet: REGION.helmet + 1, accent: TINT, pack: REGION.pack + 1, light: REGION.light + 1, boot: REGION.boot + 1 };
+
+const dressedCache = new WeakMap();
+/**
+ * Deja un cuerpo listo para dibujar: el color por vértice guarda sólo oclusión y variación, y cada región apunta a una
+ * ranura de la paleta, así todos los corredores comparten la geometría. extras = [{ geometry, bone }]: accesorios rígidos
+ * (en el espacio de su hueso) que se funden con el cuerpo y siguen el esqueleto sin sumar llamadas de dibujo.
+ */
+export function dress(geo, extras) {
+  if (geo.attributes.aSurf) return geo;
+  if (!extras && dressedCache.has(geo)) return dressedCache.get(geo);
   const g = new THREE.BufferGeometry(); g.setIndex(geo.index);
   for (const [k, a] of Object.entries(geo.attributes)) if (k !== 'region' && k !== 'aAO') g.setAttribute(k, a); // buffers compartidos
-  const c = COLOR_KEYS.map((k) => new THREE.Color(palette[k] ?? DEFAULT_PALETTE[k])), reg = geo.attributes.region, col = new Float32Array(reg.count * 3), pos = geo.attributes.position, nor = geo.attributes.normal, aoAttr = geo.attributes.aAO;
-  for (let i = 0; i < reg.count; i++) {
-    const r = reg.getX(i), k = c[r], x = pos.getX(i), y = pos.getY(i);
-    let v = aoAttr ? aoAttr.getX(i) : 1;
-    if (r < 2 || r === 6) v *= 0.88 + 0.22 * fbm(x * 9 + 3, y * 9 + pos.getZ(i) * 6, 3) - 0.12 * Math.max(0, -nor.getY(i)); // tela mojada + AO Blender
-    let cr = k.r * v, cg = k.g * v, cb = k.b * v;
-    if (!aoAttr && r === 0 && ((y > 1.335 && y < 1.372 && Math.abs(x) < 0.24))) { const a = c[7]; cr = a.r; cg = a.g; cb = a.b; } // franja en el pecho/espalda
-    col[i * 3] = cr; col[i * 3 + 1] = cg; col[i * 3 + 2] = cb;
+  const reg = geo.attributes.region, n = reg.count, col = new Float32Array(n * 3), sf = new Float32Array(n * 3), pos = geo.attributes.position, nor = geo.attributes.normal, aoAttr = geo.attributes.aAO;
+  for (let i = 0; i < n; i++) {
+    const x = pos.getX(i), y = pos.getY(i); let r = reg.getX(i), v = aoAttr ? aoAttr.getX(i) : 1;
+    if (r < 2 || r === 6) v *= 0.88 + 0.22 * fbm(x * 9 + 3, y * 9 + pos.getZ(i) * 6, 3) - 0.12 * Math.max(0, -nor.getY(i)); // tela + AO Blender
+    const k = !aoAttr && r === 0 && y > 1.335 && y < 1.372 && Math.abs(x) < 0.24 ? REGION.accent : r; // franja en el pecho/espalda
+    col.fill(k === r ? v : 1, i * 3, i * 3 + 3); sf[i * 3] = SURFACE[r]; sf[i * 3 + 1] = k + 1;
   }
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  return g;
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('aSurf', new THREE.BufferAttribute(sf, 3));
+  let out = g;
+  if (extras?.length) {
+    const parts = [g.index ? g : g.clone().setIndex([...Array(n).keys()])];
+    for (const { geometry, bone } of extras) {
+      const e = geometry.clone(), m = e.attributes.position.count, id = BONES.indexOf(bone), si = new Uint16Array(m * 4), sw = new Float32Array(m * 4);
+      for (let i = 0; i < m; i++) { si[i * 4] = id; sw[i * 4] = 1; }
+      for (const k of Object.keys(e.attributes)) if (!g.attributes[k]) e.deleteAttribute(k);
+      e.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); e.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+      e.translate(...J[ORIGIN[bone]]); if (!e.index) e.setIndex([...Array(m).keys()]);
+      parts.push(e);
+    }
+    out = mergeGeometries(parts, false);
+  } else dressedCache.set(geo, out);
+  return out;
 }
 
 /** Convierte un .glb de cuerpo esculpido en Blender al esqueleto de 16 huesos, conservando la AO horneada. */
@@ -214,7 +239,7 @@ export function buildGeometryFromGLB(gltf, { includeShoes = true } = {}) {
     const match = boneMap.find(([re]) => re.test(label));
     const bones = match ? match[1] : ['hips', 'spine', 'chest'];
     const matName = (o.material?.name || '').toLowerCase();
-    const region = R[matName] ?? R.jacket;
+    const region = /^hair/i.test(label) ? R.hair : R[matName] ?? R.jacket;
     const src = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry;
     const posA = src.attributes.position, norA = src.attributes.normal, colA = src.attributes.color;
     const count = posA.count;
@@ -249,8 +274,13 @@ export function buildGeometryFromGLB(gltf, { includeShoes = true } = {}) {
   return g;
 }
 
-let bodyMaterial;
-export const characterMaterial = () => (bodyMaterial ??= vertexPBR({ envMapIntensity: 1.3 }));
+/** Un material por corredor (su paleta va en uniforms); todos comparten el mismo programa. */
+export function characterMaterial(palette = {}, tint) {
+  const m = vertexPBR({ slots: TINT, rim: true, side: THREE.DoubleSide }), c = m.userData.u.uSlot.value;
+  COLOR_KEYS.forEach((k, i) => c[i].set(palette[k] ?? (k === 'hair' ? palette.helmet : undefined) ?? DEFAULT_PALETTE[k] ?? DEFAULT_PALETTE.helmet));
+  c[TINT - 1].set(tint ?? palette.accent ?? DEFAULT_PALETTE.accent);
+  return m;
+}
 
 // ------------------------------------------------------------------ pose + IK
 export const POSE_KEYS = ['hipX', 'hipY', 'hipZ', 'hipP', 'hipYaw', 'hipR', 'chP', 'chYaw', 'chR', 'hdP', 'hdYaw', 'hdR',
@@ -264,16 +294,16 @@ const X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3();
 function basis(dir, pole, out) { Y.copy(dir).normalize(); X.crossVectors(Y, pole).normalize(); Z.crossVectors(X, Y); return out.makeBasis(X, Y, Z); }
 
 export class CharacterRig {
-  constructor(geometry, palette = {}) {
+  constructor(geometry, palette = {}, tint) {
     this.bones = BONES.map((name) => { const b = new THREE.Bone(); b.name = name; b.position.fromArray(J[ORIGIN[name]]); return b; });
     this.root = new THREE.Group();
     this.b = Object.fromEntries(this.bones.map((b) => [b.name, b]));
-    this.mesh = new THREE.SkinnedMesh(colored(geometry, palette), characterMaterial());
+    this.mesh = new THREE.SkinnedMesh(dress(geometry), characterMaterial(palette, tint));
     this.bones.forEach((b) => this.mesh.add(b)); // esqueleto plano: cada hueso recibe directamente su transformación
     this.mesh.updateMatrixWorld(true);
     this.mesh.bind(new THREE.Skeleton(this.bones));
     this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 2.2); // fija: evita recalcularla con el esqueleto
-    this.root.add(this.mesh);
+    this.root.add(this.mesh); this.lod = 0;
     this.P = pose({ hipY: 0.95, lfX: -0.12, rfX: 0.12 });
     // Bases de reposo por hueso de extremidad
     this.rest = {};
@@ -285,10 +315,14 @@ export class CharacterRig {
   }
 
   /** Cambia la geometría de un rig ya creado preservando su esqueleto y accesorios acoplados. */
-  setGeometry(geometry, palette) {
-    this.mesh.geometry = colored(geometry, palette);
-    this.mesh.bind(this.mesh.skeleton);
+  setGeometry(geometry) {
+    this.lods = null; this.lod = 0;
+    this.mesh.geometry = dress(geometry); // sin bind(): volvería a tomar como reposo la pose del momento
   }
+
+  /** Versiones livianas del cuerpo. Comparten esqueleto y material (la paleta) con la completa. */
+  setLods(geometries) { this.lods = [this.mesh.geometry, ...geometries.map((g) => dress(g))]; }
+  setLod(l) { if (this.lods?.[l] && l !== this.lod) { this.lod = l; this.mesh.geometry = this.lods[l]; } }
 
   /** Mezcla hacia una pose objetivo. k = 1 la aplica de inmediato. */
   blend(target, k) { const P = this.P; for (const n of POSE_KEYS) P[n] = lerp(P[n], target[n], k); }

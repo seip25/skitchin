@@ -1,5 +1,6 @@
 import { clamp, damp, waterAt } from '../utils/math.js';
 import { ROAD_HALF } from '../config.js';
+import { camDist, LOD_DIST, pickLod } from '../utils/lod.js';
 import { Rider } from './Rider.js';
 
 const CAST = [
@@ -67,6 +68,7 @@ export class Rivals {
       } else { r.v = 0; }
 
       const near = Math.abs(r.s - p.s) < 330; r.rider.root.visible = near; if (!near) continue;
+      r.rider.setLod(pickLod(camDist(r.s - p.s), r.rider.lod, LOD_DIST.person));
       const ramp = !r.hop && roadside ? roadside.rampAt(r.s, r.lat) : null;
       const baseY = ramp ? Math.max(Math.abs(r.lat) > ROAD_HALF ? 0.14 : 0, ramp.y) : Math.abs(r.lat) > ROAD_HALF ? 0.14 : 0;
       this.path.toWorld(r.s, r.lat, r.y + baseY, r.rider.root.position);

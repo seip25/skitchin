@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LANES_ONCOMING, LANES_SAME, LAYER_NO_REFLECT, MAX_ROAD_CARS } from '../config.js';
 import { clamp, damp, smoothstep, waterAt } from '../utils/math.js';
+import { camDist, LOD_DIST, pickLod } from '../utils/lod.js';
 import { Vehicle } from './VehicleFactory.js';
 
 const FLEET = ['sedan', 'van', 'taxi', 'sport', 'suv', 'pickup', 'bus', 'sedan', 'truck', 'suv', 'taxi', 'sedan', 'sport', 'van', 'pickup', 'suv', 'sedan', 'taxi', 'bus', 'suv'];
@@ -120,7 +121,7 @@ export class TrafficSystem {
       const bump = Math.sin(c.s * 0.9 + c.i) * 0.006 * Math.min(1, c.v / 15);
       c.veh.chassis.rotation.set(c.pitch, 0, c.roll); c.veh.chassis.position.y = bump;
       const near = Math.abs(rel) < 420; g.visible = near;
-      if (near) c.veh.roll(c.v * dt);
+      if (near) { c.veh.setLod(pickLod(camDist(rel, c.L / 2), c.veh.lod, LOD_DIST.car)); c.veh.roll(c.v * dt); }
       const blinkOn = c.blink > 0 && Math.sin(c.blink * 14) > 0 ? 0.5 : 0;
       c.tail = 0.42 + c.brake * 1.25 + blinkOn; c.veh.tail = c.tail; c.veh.head = this.headLevel;
 
