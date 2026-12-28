@@ -27,23 +27,27 @@ export function dipCerro(s, lat) {
   return Math.max(0.5, base * (1 - bank));
 }
 
+/** El mismo puente visto desde La Teja: se recorre al revés, y `turn` es la suma de las dos medidas (s del Cerro + s de La Teja). */
+const via = (path, turn) => (turn === undefined ? path : { toWorld: (s, lat, y, v) => path.toWorld(turn - s, -lat, y, v), heading: (s) => path.heading(turn - s) + Math.PI });
+
 /** Datos del barrio con el puente: sin cebra ni árboles sobre el tablero, y sin casas metidas en el terraplén. */
-export function bridgeCerro(R) {
-  R.dip = dipCerro;
-  R.crossings = R.crossings.filter((c) => c[0] < 60 || c[0] > 300);
-  R.buildings = R.buildings.filter((b) => {
-    if (b.s < S0 || b.s > S1) return true;
+export function bridgeCerro(R, turn) {
+  R.turn = turn; const back = turn !== undefined, at = (s) => (back ? turn - s : s);
+  R.dip = back ? (s, lat) => dipCerro(turn - s, -lat) : dipCerro;
+  R.crossings = R.crossings.filter((c) => at(c[0]) < 60 || at(c[0]) > 300);
+  R.buildings = R.buildings.filter((q) => {
+    const b = back ? { ...q, s: turn - q.s, lat: -q.lat } : q; if (b.s < S0 || b.s > S1) return true;
     if (b.s > 208 && b.s < 240 && b.lat > 30 && b.lat < 100) return false; // el bloque de ladrillo se modela aparte
     const r = Math.max(b.w, b.d) * 0.55, D = dipCerro(b.s, Math.sign(b.lat) * (Math.abs(b.lat) + r));
     return D < 0.6 || Math.abs(b.lat) - r > EDGE + D * 1.35 + 0.5;
   });
   const step = 650 / 109; // separación de la grilla de árboles (Roadside)
-  R.trees = R.trees.map((v, j) => { const s = (R.treeFirst + j) * step; return s > S0 + 20 && s < S1 - 30 && Math.abs(v / 20) < 26 ? 0 : v; });
+  R.trees = R.trees.map((v, j) => { const s = at((R.treeFirst + j) * step); return s > S0 + 20 && s < S1 - 30 && Math.abs(v / 20) < 26 ? 0 : v; });
 }
 
 /** Calles y pastos del barrio dentro de la zona hundida: siguen el terreno, y las que chocan con el terraplén terminan antes. */
-export function dipStreets(path, streets) {
-  const v = new THREE.Vector3(), axis = []; for (let s = S0 - 30; s <= S1 + 30; s += 3) { path.toWorld(s, 0, 0, v); axis.push([s, v.x, v.z, Math.cos(path.heading(s)), Math.sin(path.heading(s))]); }
+export function dipStreets(road, streets, turn) {
+  const path = via(road, turn);  const v = new THREE.Vector3(), axis = []; for (let s = S0 - 30; s <= S1 + 30; s += 3) { path.toWorld(s, 0, 0, v); axis.push([s, v.x, v.z, Math.cos(path.heading(s)), Math.sin(path.heading(s))]); }
   const locate = (x, z) => { let b = 1e9, r = axis[0]; for (const a of axis) { const d = (a[1] - x) ** 2 + (a[2] - z) ** 2; if (d < b) { b = d; r = a; } } const dx = x - r[1], dz = z - r[2]; return [r[0] + dx * r[4] - dz * r[3], dx * r[3] + dz * r[4]]; };
   const out = [], inside = ([s, l]) => s > S0 && s < S1 && Math.abs(l) < FAR;
   for (const t of streets) {
@@ -60,8 +64,8 @@ export function dipStreets(path, streets) {
 }
 
 /** Recorta del suelo plano la zona hundida; el terreno propio la reemplaza. */
-export function holeFor(path) {
-  const m = (S0 + S1) / 2, c = path.toWorld(m, 0, 0, new THREE.Vector3()), h = path.heading(m);
+export function holeFor(road, turn) {
+  const path = via(road, turn);  const m = (S0 + S1) / 2, c = path.toWorld(m, 0, 0, new THREE.Vector3()), h = path.heading(m);
   return { center: new THREE.Vector4(c.x, c.z, Math.cos(h), Math.sin(h)), half: new THREE.Vector2(FAR - 14, (S1 - S0) / 2 - 6) };
 }
 
@@ -71,8 +75,8 @@ export function whitePaint(g) { const c = g.attributes.color, f = g.attributes.a
 export class CerroPuente {
   constructor(city) { this.city = city; this.cars = null; this.fleet = []; this.lods = Promise.all(['sedan', 'van', 'pickup'].map((k) => loadLods(k))); }
 
-  build() {
-    const C = this.city, first = C.temp.length, P = C.path, v = new THREE.Vector3();
+  build(R) {
+    const C = this.city, first = C.temp.length, P = this.P = via(C.path, R.turn), v = new THREE.Vector3();
     const at = (g, s, lat, y, yaw = 0) => { P.toWorld(s, lat, y, v); return g.rotateY(-P.heading(s) + yaw).translate(v.x, v.y, v.z); };
     const con = { color: 0xb3aea2, rough: 0.85, surf: SURF.concrete }, dark = { color: 0x85827a, rough: 0.9, surf: SURF.concrete }, paint = { color: 0xc9c5b8, rough: 0.6 };
     this._terrain(P, v);
@@ -104,7 +108,7 @@ export class CerroPuente {
     for (let y = 2; y < 34; y += 2.6) mast.push(rod([-0.5 * (1 - y / 52), y, -0.5 * (1 - y / 52)], [0.5 * (1 - y / 52), y + 1.3, -0.5 * (1 - y / 52)], 0.03, { color: 0xd9d5cc }, 4), rod([0.5 * (1 - y / 52), y, -0.5 * (1 - y / 52)], [0, y + 1.3, 0.6 * (1 - y / 52)], 0.03, { color: 0xd9d5cc }, 4));
     C._add(at(merge(mast), 268, 42, -dipCerro(268, 42)), C.pbr, { cast: true });
     this._green(P, v);
-    this._sign(at, 84, 'CERRO', 'ACCESOS · RUTA 1');
+    if (R.turn === undefined) this._sign(at, 84, 'CERRO', 'ACCESOS · RUTA 1'); else this._sign((g, s, lat, y, yaw = 0) => { C.path.toWorld(s, lat, y, v); return g.rotateY(-C.path.heading(s) + yaw).translate(v.x, v.y, v.z); }, 104, 'LA TEJA', 'PASO MOLINO', '↑');
     this._traffic();
     this.meshes = C.temp.slice(first);
   }
@@ -113,12 +117,12 @@ export class CerroPuente {
 
   _terrain(P, v) {
     const lats = []; for (const a of [0, 8, 15.3, 15.6, 17, 18.6, 20.4, 22.4, 24.4, 27, 31, 38, 48, 62, 80, 105, 135, 170, 210, 250, 290, 320, 350, 380, 410, FAR]) lats.push(...(a ? [-a, a] : [0])); lats.sort((a, b) => a - b);
-    const pos = [], col = [], idx = [], c = new THREE.Color(), grass = new THREE.Color(0x6f9140), dry = new THREE.Color(0x8b9a52), yard = new THREE.Color(0x6d7058), ss = []; for (let s = S0; s <= S1; s += 4) ss.push(s);
+    const pos = [], col = [], idx = [], c = new THREE.Color(), grass = new THREE.Color(0x4a6130), dry = new THREE.Color(0x65693e), yard = new THREE.Color(0x5a5a4b), ss = []; for (let s = S0; s <= S1; s += 4) ss.push(s);
     for (const [i, s] of ss.entries()) for (const [j, lat] of lats.entries()) {
       P.toWorld(s, lat, -dipCerro(s, lat) - 0.045, v); pos.push(v.x, v.y, v.z);
       const town = s < 146 && Math.abs(lat) > 30 ? 1 : 0; // manzanas: tierra y patios; el resto, pasto
       c.copy(grass).lerp(dry, hash(i * 97 + j, 31) * 0.7).lerp(yard, town * 0.75).toArray(col, col.length);
-      if (i && j) { const a = i * lats.length + j; idx.push(a - 1 - lats.length, a - 1, a - lats.length, a - lats.length, a - 1, a); }
+      if (i && j) { const a = i * lats.length + j; idx.push(a - 1 - lats.length, a - lats.length, a - 1, a - lats.length, a, a - 1); }
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
     const N = g.attributes.normal; for (let i = 0; i < N.count; i++) if (N.getY(i) < 0) N.setXYZ(i, -N.getX(i), -N.getY(i), -N.getZ(i));
@@ -128,7 +132,7 @@ export class CerroPuente {
   _highway(P, v, at) {
     const C = this.city, pos = [], nor = [], idx = [], line = [], white = { color: 0xd8d8d2, rough: 0.7 }, y = (s, lat) => -dipCerro(s, lat);
     const lats = []; for (let l = -(FAR - 20); l <= FAR - 20; l += 6) lats.push(l);
-    const strip = (R, half, off = 0, to = [-1e4, 1e4]) => { const o = pos.length / 3; let n = 0; for (const lat of lats) { if (lat < to[0] || lat > to[1]) continue; for (const q of [-1, 1]) { const s = R.s + R.k * lat + off + q * half; P.toWorld(s, lat, y(R.s + R.k * lat, lat) + 0.07, v); pos.push(v.x, v.y, v.z); nor.push(0, 1, 0); } if (n++) { const a = o + (n - 2) * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } } };
+    const strip = (R, half, off = 0, to = [-1e4, 1e4]) => { const o = pos.length / 3; let n = 0; for (const lat of lats) { if (lat < to[0] || lat > to[1]) continue; for (const q of [-1, 1]) { const s = R.s + R.k * lat + off + q * half; P.toWorld(s, lat, y(R.s + R.k * lat, lat) + 0.07, v); pos.push(v.x, v.y, v.z); nor.push(0, 1, 0); } if (n++) { const a = o + (n - 2) * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } } };
     for (const R of ROADS) strip(R, R.half); strip(SERVICE, SERVICE.half, 0, [-86, 116]);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx);
     if (!this.concrete) { this.concrete = C._asphalt(); this.concrete.color.set(0x77756e); } // los Accesos son de hormigón claro
@@ -167,9 +171,9 @@ export class CerroPuente {
     put(G.tree.leaves, G.leaf, spots, 0.05); put(G.tree.trunk, C.pbr, spots, 0.05); put(G.bush.leaves, G.leaf, low, 0.2);
   }
 
-  _sign(at, s, title, sub) {
-    if (!this.signMat) { const [c, x] = makeCanvas(768, 320); x.fillStyle = '#0d5a34'; x.fillRect(0, 0, 768, 320); x.strokeStyle = '#eef4ee'; x.lineWidth = 9; x.strokeRect(12, 12, 744, 296); x.fillStyle = '#fff'; x.textBaseline = 'middle';
-    x.font = '800 104px Arial, sans-serif'; x.fillText(title, 52, 104); x.fillText('↑', 640, 104); x.font = '700 56px Arial, sans-serif'; x.fillText(sub, 52, 232); x.fillText('↘', 660, 232);
+  _sign(at, s, title, sub, go = '↘') {
+    if (this.title !== title) { this.title = title; this.signMat?.map.dispose(); this.signMat?.dispose(); const [c, x] = makeCanvas(768, 320); x.fillStyle = '#0d5a34'; x.fillRect(0, 0, 768, 320); x.strokeStyle = '#eef4ee'; x.lineWidth = 9; x.strokeRect(12, 12, 744, 296); x.fillStyle = '#fff'; x.textBaseline = 'middle';
+    x.font = '800 104px Arial, sans-serif'; x.fillText(title, 52, 104); x.fillText('↑', 640, 104); x.font = '700 56px Arial, sans-serif'; x.fillText(sub, 52, 232); x.fillText(go, 660, 232);
     const map = canvasTexture(c, { srgb: true, repeat: false }); this.signMat = new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 0.22, roughness: 0.4 }); }
     const metal = { color: 0x7f878c, rough: 0.45, metal: 0.7 };
     this.city._add(at(new THREE.PlaneGeometry(4.6, 1.92).translate(0, 4.4, 0.08), s, 13.4, CURB_H), this.signMat);
@@ -192,7 +196,7 @@ export class CerroPuente {
   }
   update(dt, cam) {
     if (!this.fleet.length) return;
-    const P = this.city.path, m = this._m ??= new THREE.Matrix4(), q = this._q ??= new THREE.Quaternion(), e = this._e ??= new THREE.Euler(), v = this._v ??= new THREE.Vector3(), one = this._one ??= new THREE.Vector3(1, 1, 1);
+    const P = this.P, m = this._m ??= new THREE.Matrix4(), q = this._q ??= new THREE.Quaternion(), e = this._e ??= new THREE.Euler(), v = this._v ??= new THREE.Vector3(), one = this._one ??= new THREE.Vector3(1, 1, 1);
     P.toWorld(180, 0, 0, v); const near = v.distanceToSquared(cam) < 520 * 520;
     for (const { mesh, list } of this.fleet) {
       mesh.visible = near; if (!near) continue;

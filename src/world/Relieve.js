@@ -87,7 +87,7 @@ class Relieve {
     U.uHill.value = t; for (const u of [U, SHADOW]) u.uHillA.value.set(x0, z0, 1 / CELL, 1); U.uHillN.value.set(W, H, 0);
   }
   /** ¿La celda está junto al comienzo de la pista? Ahí el arroyo pasa a la altura de la calle. */
-  _early(k, W, x0, z0, path) { const x = x0 + (k % W) * CELL, z = z0 + Math.floor(k / W) * CELL, v = this.v; for (let s = 380; s < 580; s += 20) { path.toWorld(s, 0, 0, v); if ((v.x - x) ** 2 + (v.z - z) ** 2 < 150 * 150) return true; } return false; }
+  _early(k, W, x0, z0, path) { const E = this.R.relief.early; if (!E) return false; const x = x0 + (k % W) * CELL, z = z0 + Math.floor(k / W) * CELL, v = this.v; for (let s = E[0]; s < E[1]; s += 20) { path.toWorld(s, 0, 0, v); if ((v.x - x) ** 2 + (v.z - z) ** 2 < 150 * 150) return true; } return false; }
 
   /** Altura absoluta del terreno en un punto del mundo: misma cuenta que el shader. */
   at(x, z) {
@@ -101,7 +101,7 @@ class Relieve {
   slope(s) { return this.on ? (this.atRoad(s + 5) - this.atRoad(s - 5)) / 10 : 0; }
   setRef(x, z) { this.ref = this.on && this.h ? this.at(x, z) : 0; U.uHillN.value.z = this.ref; }
   /** Apaga el relieve mientras se dibuja el reflejo, que vive en el mundo plano. */
-  flat(fn) { const a = U.uHillA.value; if (!this.on) return fn(); a.w = 0; try { fn(); } finally { a.w = 1; } }
+  flat(fn) { const a = U.uHillA.value; if (!this.on) return fn(); a.w = 0; try { return fn(); } finally { a.w = 1; } }
 
   /** Terreno en baldosas: fino junto a la avenida, grueso a lo lejos. Devuelve geometrías ya en el mundo. */
   terrain() {

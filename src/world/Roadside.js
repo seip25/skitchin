@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HILL_GLSL, relieve } from './Relieve.js';
-import { CURB_H, LAMP_H, LAMP_LAT, LAMP_SPACING, LAYER_NO_REFLECT, ROAD_HALF, VIEW_AHEAD, VIEW_BEHIND } from '../config.js';
+import { calzada } from './Calzada.js';
+import { CURB_H, LAMP_H, LAMP_LAT, LAMP_SPACING, LAYER_NO_REFLECT, VIEW_AHEAD, VIEW_BEHIND } from '../config.js';
 import { clamp, hash, lerp, smoothstep } from '../utils/math.js';
 import { box, cyl, merge, part, rbox, rod, tube, vertexPBR } from '../utils/geometry.js';
 import { loadLods, loadModel } from '../assets/AssetLoader.js';
@@ -149,7 +150,7 @@ export class Roadside {
     this.treeField = this._field(650 / (N - 1), (i, slot, s) => {
       const set = this.trees[this.stage.tree], h = hash(i, 1), side = hash(i, 2) < 0.5 ? 1 : -1, u = this.stage.urban;
       if (this.real) { // árboles del barrio: uno por casilla, ya ubicados sin pisar casas ni calles
-        const k = this.real.trees[i - this.real.treeFirst] / 20, q = 0.5 + h * 0.3; const m = k ? this._matrix(s, k, 0, hash(i, 4) * 6.28, q * (Math.abs(k) < 16 ? 0.95 : 1.3), q * (Math.abs(k) < 16 ? 1.1 : 1.35)) : _m.makeScale(0, 0, 0);
+        const k = this.real.trees[i - this.real.treeFirst] / 20, q = (0.5 + h * 0.3) * (this.real.treeSize ?? 1); const m = k ? this._matrix(s, k, 0, hash(i, 4) * 6.28, q * (Math.abs(k) < 16 ? 0.95 : 1.3), q * (Math.abs(k) < 16 ? 1.1 : 1.35)) : _m.makeScale(0, 0, 0);
         set[0].setMatrixAt(slot, m); set[1].setMatrixAt(slot, m); set[0].instanceMatrix.needsUpdate = set[1].instanceMatrix.needsUpdate = true; return;
       }
       const lat = side * (u > 0.5 ? 17 + h * 1.5 : 18.5 + Math.pow(hash(i, 3), 1.6) * 30), sc = u > 0.5 ? 0.62 + h * 0.2 : 0.75 + h * 0.65;
@@ -292,6 +293,12 @@ export class Roadside {
       if (show) { Object.assign(r, { s0: c - RAIL_L / 2, s1: c + RAIL_L / 2, lat, y: base + RAIL_H }); this._place(r.mesh, c, lat, base); }
     }, { offset: 40, ahead: LINE_VIEW - VIEW_BEHIND });
   }
+  /** Tronco o auto estacionado sobre el cantero, o null: { lat }. */
+  solidAt(s, lat) {
+    const R = this.real, a = Math.abs(lat); if (!R || a < calzada.half(s) - 0.4 || a > 11.2) return null; const step = 650 / 109, i = Math.round(s / step), k = (R.trees[i - R.treeFirst] ?? 0) / 20;
+    if (k && Math.abs(k) < 11 && Math.abs(i * step - s) < 0.9 && Math.abs(k - lat) < 0.6) return { lat: k };
+    for (const p of R.solids ?? []) if (Math.abs(p[0] - s) < p[2] && Math.abs(p[1] - lat) < p[3]) return { lat: p[1] }; return null;
+  }
   /** Baranda a menos de `reach` metros de costado, o null. */
   railAt(s, lat, reach) { for (const r of this.rails) if (s >= r.s0 && s <= r.s1 && Math.abs(lat - r.lat) < reach) return r; return null; }
   /** Altura de rampa bajo un punto, o null. */
@@ -337,9 +344,9 @@ export class Roadside {
     const lanes = [1.75, 3.5, 5.25, 7, 8.75, 12.3, -1.75, 0];
     this._field(88, (i, slot, s) => {
       const p = this.pickups[slot % 8], t = names[[0, 3, 1, 3, 0, 2, 3][Math.floor(hash(i, 61) * 7)]];
-      p.s = s > 50 ? s + hash(i, 62) * 40 : -1e6; p.lat = lanes[Math.floor(hash(i, 63) * lanes.length)]; p.type = t; p.taken = false;
+      p.s = s > 50 ? s + hash(i, 62) * 40 : -1e6; p.lat = lanes[Math.floor(hash(i, 63) * lanes.length)]; if (p.lat < 12 && p.lat > calzada.half(p.s) - 0.7) p.lat = p.lat > 8 ? 12.3 : calzada.half(p.s) - 0.9; p.type = t; p.taken = false;
       p.item.geometry = defs[t]; swapPickup(p); p.ring.material.color.set(tint[t]).multiplyScalar(2.5); p.group.visible = s > 50;
-      if (s > 50) this._place(p.group, p.s, p.lat, Math.abs(p.lat) > ROAD_HALF ? CURB_H : 0);
+      if (s > 50) this._place(p.group, p.s, p.lat, Math.abs(p.lat) > calzada.half(p.s) ? CURB_H : 0);
     }, { offset: 60 });
   }
 

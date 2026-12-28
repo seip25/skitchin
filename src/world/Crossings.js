@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { CURB_H, LAMP_SPACING, ROAD_HALF } from '../config.js';
+import { CURB_H, LAMP_SPACING } from '../config.js';
+import { calzada, POST } from './Calzada.js';
 import { clamp, damp, hash, lerp } from '../utils/math.js';
 import { box, cyl, merge, rbox, rod, vertexPBR } from '../utils/geometry.js';
 import { canvasTexture, makeCanvas } from './ProceduralTextures.js';
@@ -84,23 +85,22 @@ export class Crossings {
   _inst(geo, mat, n, cast) { const m = new THREE.InstancedMesh(geo, mat, n); m.frustumCulled = false; m.castShadow = !!cast; this.group.add(m); return m; }
 
   _signals() {
-    const metal = { color: 0x3a4247, rough: 0.4, metal: 0.85 }, dark = { color: 0x0d0f10, rough: 0.55 }, X = 11.25, Z = -5.4, heads = [[6.9, 6.05], [3.3, 6.05], [X - 0.02, 3.35]];
+    const metal = { color: 0x3a4247, rough: 0.4, metal: 0.85 }, dark = { color: 0x0d0f10, rough: 0.55 }, X = POST, Z = -5.4, heads = [[6.9, 6.05], [3.3, 6.05], [X - 0.02, 3.35]];
     const mast = () => [cyl(0.09, 0.14, 6.6, 14, { ...metal, pos: [X, 3.3, Z] }), cyl(0.24, 0.27, 0.4, 14, { ...metal, pos: [X, 0.3, Z] }), rod([X, 6.45, Z], [2.7, 6.75, Z], 0.065, metal, 10),
       ...heads.flatMap(([x, y]) => [rbox(0.46, 1.4, 0.26, 0.06, { ...dark, pos: [x, y - 0.42, Z + 0.1] }), rbox(0.7, 1.68, 0.03, 0.01, { color: 0x14181a, rough: 0.7, pos: [x, y - 0.42, Z - 0.04] }), ...[0, 1, 2].map((k) => box(0.36, 0.03, 0.2, { ...dark, pos: [x, y + 0.2 - k * 0.42, Z + 0.32] }))])];
-    const both = (g) => merge([g, g.clone().rotateY(Math.PI)]); // uno por sentido de circulación
-    this.masts = this._inst(both(merge(mast())), vertexPBR(), CROSS_SLOTS, true);
-    this.lens = this._inst(both(merge(heads.map(([x, y]) => cyl(0.165, 0.165, 0.03, 20, { rot: [Math.PI / 2, 0, 0], pos: [x, y, Z + 0.245] })))), new THREE.MeshBasicMaterial(), CROSS_SLOTS * 3);
-    for (let i = 0; i < CROSS_SLOTS * 3; i++) this.lens.setColorAt(i, _c.set(0));
+        this.masts = this._inst(merge(mast()), vertexPBR(), CROSS_SLOTS * 2, true); // uno por sentido de circulación
+    this.lens = this._inst(merge(heads.map(([x, y]) => cyl(0.165, 0.165, 0.03, 20, { rot: [Math.PI / 2, 0, 0], pos: [x, y, Z + 0.245] }))), new THREE.MeshBasicMaterial(), CROSS_SLOTS * 6);
+    for (let i = 0; i < CROSS_SLOTS * 6; i++) this.lens.setColorAt(i, _c.set(0));
   }
   _posts() { // cebra sin semáforo: rombo amarillo y baliza intermitente
     const [c, x] = makeCanvas(256, 256); x.fillStyle = '#f2b705'; x.fillRect(0, 0, 256, 256); x.save(); x.translate(128, 128); x.rotate(Math.PI / 4); x.strokeStyle = x.fillStyle = '#111';
     x.lineWidth = 13; x.lineCap = x.lineJoin = 'round'; x.beginPath(); x.arc(4, -60, 14, 0, 7); x.fill(); const L = (...p) => { x.beginPath(); p.forEach(([a, b], i) => (i ? x.lineTo(a, b) : x.moveTo(a, b))); x.stroke(); };
     x.lineWidth = 20; L([2, -34], [-2, 10]); x.lineWidth = 13; L([-2, 10], [22, 34], [26, 62]); L([-2, 10], [-14, 38], [-34, 58]); L([2, -30], [28, -10], [40, 2]); L([2, -30], [-20, -14], [-28, 6]); x.restore(); x.lineWidth = 9; x.strokeRect(14, 14, 228, 228);
-    const metal = { color: 0x8b949a, rough: 0.4, metal: 0.85 }, X = 11.25, Z = 3.4, both = (g) => merge2([g, g.clone().rotateY(Math.PI)]);
-    this.posts = this._inst(merge([0, Math.PI].flatMap((r) => [cyl(0.05, 0.055, 3.3, 10, { ...metal, pos: [X, 1.75, Z] }), box(0.04, 0.3, 0.04, { ...metal, pos: [X, 3.45, Z] })].map((g) => g.rotateY(r)))), vertexPBR(), CROSS_SLOTS, true);
+    const metal = { color: 0x8b949a, rough: 0.4, metal: 0.85 }, X = POST, Z = 3.4;
+    this.posts = this._inst(merge([cyl(0.05, 0.055, 3.3, 10, { ...metal, pos: [X, 1.75, Z] }), box(0.04, 0.3, 0.04, { ...metal, pos: [X, 3.45, Z] })]), vertexPBR(), CROSS_SLOTS * 2, true);
     const sign = new THREE.PlaneGeometry(0.86, 0.86).rotateZ(Math.PI / 4).translate(X, 2.75, Z + 0.07), tex = canvasTexture(c, { srgb: true, repeat: false });
-    this.signs = this._inst(both(sign), new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 0.4, side: THREE.DoubleSide }), CROSS_SLOTS);
-    this.beacon = this._inst(both(new THREE.SphereGeometry(0.15, 16, 12).translate(X, 3.7, Z)), new THREE.MeshBasicMaterial(), CROSS_SLOTS); for (let i = 0; i < CROSS_SLOTS; i++) this.beacon.setColorAt(i, _c.set(0));
+    this.signs = this._inst(sign, new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 0.4, side: THREE.DoubleSide }), CROSS_SLOTS * 2);
+    this.beacon = this._inst(new THREE.SphereGeometry(0.15, 16, 12).translate(X, 3.7, Z), new THREE.MeshBasicMaterial(), CROSS_SLOTS * 2); for (let i = 0; i < CROSS_SLOTS * 2; i++) this.beacon.setColorAt(i, _c.set(0));
   }
   _people() {
     const geo = buildCharacterGeometry({ cell: 0.037, footwear: 'shoe', pack: false });
@@ -131,9 +131,12 @@ export class Crossings {
 
   _slot(k, i) {
     const c = this.slots[k]; Object.assign(c, crossingAt(i), { i, seen: false, none: !!(route && !route[i]), busy: hash(i, 73) < 0.85, phase: 'g', t: Math.random() * GREEN }); if (Math.random() < 0.5) { c.phase = 'r'; c.t = Math.random() * RED; }
-    this.path.toWorld(c.s, 0, 0, _p); _q.setFromEuler(_e.set(0, -this.path.heading(c.s), 0)); const M = _m.compose(_p, _q, _one), Z = Crossings._zero; if (c.none) M.copy(Z);
-    this.masts.setMatrixAt(k, c.light ? M : Z); this.posts.setMatrixAt(k, c.light ? Z : M); this.signs.setMatrixAt(k, c.light ? Z : M); this.beacon.setMatrixAt(k, c.light ? Z : M);
-    for (let j = 0; j < 3; j++) { this.lens.setMatrixAt(k * 3 + j, c.light ? M : Z); _m.elements[13] -= 0.42; }
+    c.half = calzada.half(c.s);
+    for (const [d, side] of [[0, 1], [1, -1]]) { // cada mano, corrida hasta su cordón
+      this.path.toWorld(c.s, -side * calzada.shift(c.s), 0, _p); _q.setFromEuler(_e.set(0, -this.path.heading(c.s) + d * Math.PI, 0)); const M = _m.compose(_p, _q, _one), Z = Crossings._zero, i2 = k * 2 + d; if (c.none) M.copy(Z);
+      this.masts.setMatrixAt(i2, c.light ? M : Z); this.posts.setMatrixAt(i2, c.light ? Z : M); this.signs.setMatrixAt(i2, c.light ? Z : M); this.beacon.setMatrixAt(i2, c.light ? Z : M);
+      for (let j = 0; j < 3; j++) { this.lens.setMatrixAt(k * 6 + d * 3 + j, c.light ? M : Z); _m.elements[13] -= 0.42; }
+    }
     for (const m of [this.masts, this.posts, this.signs, this.beacon, this.lens]) m.instanceMatrix.needsUpdate = true;
     this.uCross.value[k].set(c.s, 1); c.shown = ''; this._name(c, k);
   }
@@ -143,7 +146,7 @@ export class Crossings {
     const m = this.plates[k], x = m.ctx; const label = shortStreet(c.name); m.visible = !!label; if (!label) return;
     x.fillStyle = '#0f3c85'; x.fillRect(0, 0, 512, 112); x.strokeStyle = '#eef4ff'; x.lineWidth = 6; x.strokeRect(8, 8, 496, 96); x.fillStyle = '#ffffff'; x.textAlign = 'center'; x.textBaseline = 'middle';
     let px = 64; do { x.font = `700 ${px}px "Helvetica Neue", Arial, sans-serif`; px -= 3; } while (x.measureText(label).width > 466 && px > 22); x.fillText(label, 256, 60); m.material.map.needsUpdate = true;
-    const z = c.light ? 1.08 : 0.68; m.scale.setScalar(z); this.path.toWorld(c.s + (c.light ? 5.4 : -3.6), c.light ? 6.2 : 11.25, c.light ? 7.45 : 1.78, m.position); m.rotation.y = -this.path.heading(c.s);
+    const z = c.light ? 1.08 : 0.68; m.scale.setScalar(z); this.path.toWorld(c.s + (c.light ? 5.4 : -3.6), (c.light ? 6.2 : POST) - calzada.shift(c.s), c.light ? 7.45 : 1.78, m.position); m.rotation.y = -this.path.heading(c.s);
   }
 
   /** Metros libres hasta la línea donde este auto debe detenerse, o Infinity. */
@@ -159,7 +162,7 @@ export class Crossings {
   /** Gente en la calzada. El apurado sólo frena si la persona le queda justo delante. */
   _blocked(x, c) {
     for (const p of this.peds) {
-      if (p.cr !== x || !p.walk || Math.abs(p.lat) > ROAD_HALF + 0.2) continue; const gone = (p.lat - c.lat) * p.go; if (gone > 1.9) continue; // ya pasó mi carril
+      if (p.cr !== x || !p.walk || Math.abs(p.lat) > x.half + 0.2) continue; const gone = (p.lat - c.lat) * p.go; if (gone > 1.9) continue; // ya pasó mi carril
       if (gone > (c.rude ? -3.6 : -9.5)) return true;
     }
     return false;
@@ -175,8 +178,8 @@ export class Crossings {
         // Cuando te acercas, casi siempre está por cortar: el auto rápido frena y tú sigues.
         if (!c.seen && ahead < 150) { c.seen = true; c.phase = 'g'; c.t = Math.random() < 0.72 ? 0.3 + Math.random() * 1.4 : GREEN; }
         if (c.t <= 0) { c.phase = { g: 'a', a: 'r', r: 'g' }[c.phase]; c.t = { g: GREEN, a: AMBER, r: RED }[c.phase]; }
-        if (c.shown !== c.phase) { c.shown = c.phase; lit = true;['r', 'a', 'g'].forEach((f, j) => { const on = f === c.phase; this.lens.setColorAt(k * 3 + j, _c.set([0xff1a08, 0xff9a00, 0x10ff70][j]).multiplyScalar(on ? 7 : 0.05)); }); }
-      } else { this.beacon.setColorAt(k, _c.set(0xff9a00).multiplyScalar(Math.sin(time * 6 + k) > 0 ? 6 : 0.25)); }
+        if (c.shown !== c.phase) { c.shown = c.phase; lit = true;['r', 'a', 'g'].forEach((f, j) => { const on = f === c.phase; _c.set([0xff1a08, 0xff9a00, 0x10ff70][j]).multiplyScalar(on ? 7 : 0.05); for (const d of [0, 3]) this.lens.setColorAt(k * 6 + d + j, _c); }); }
+      } else { _c.set(0xff9a00).multiplyScalar(Math.sin(time * 6 + k) > 0 ? 6 : 0.25); this.beacon.setColorAt(k * 2, _c); this.beacon.setColorAt(k * 2 + 1, _c); }
       if (ahead > -25 && ahead < 200) this._crew(c);
     }
     if (lit) this.lens.instanceColor.needsUpdate = true; this.beacon.instanceColor.needsUpdate = true;
@@ -186,7 +189,7 @@ export class Crossings {
   /** Reparte peatones: hasta cinco por cruce, primero el más cercano. */
   _crew(c) {
     let n = 0; for (const p of this.peds) if (p.cr === c) n++; if (n >= 5) return; const p = this.peds.find((q) => !q.cr); if (!p) return;
-    const side = Math.random() < 0.5 ? -1 : 1; Object.assign(p, { cr: c, go: -side, lat: side * (11.25 + Math.random() * 1.2), off: (n - 2) * 0.62 + (Math.random() - 0.5) * 0.3, walk: false, wait: Math.random() * (c.light ? 1.6 : 3.6), pace: 1.55 + Math.random() * 0.7, scare: 0, near: false });
+    const side = Math.random() < 0.5 ? -1 : 1; Object.assign(p, { cr: c, go: -side, lat: side * (c.half + 0.75 + Math.random() * 1.2), off: (n - 2) * 0.62 + (Math.random() - 0.5) * 0.3, walk: false, wait: Math.random() * (c.light ? 1.6 : 3.6), pace: 1.55 + Math.random() * 0.7, scare: 0, near: false });
     if (p.phone) p.pace *= 0.82; // distraído
     p.s = c.s + p.off; p.rig.blend(IDLE, 1);
   }
@@ -199,21 +202,21 @@ export class Crossings {
       if (may && (p.wait -= dt) < 0 && !this._car(p, traffic, 2.4)) p.walk = true;
     } else if (p.scare <= 0) {
       if (!this._car(p, traffic, 1.5)) v = p.pace * (c.light && c.phase === 'g' ? 1.5 : 1); // cambió la luz: apura el paso
-      if (p.lat * p.go > 11.6) { p.walk = false; p.go *= -1; p.wait = 2 + Math.random() * 5; }
+      if (p.lat * p.go > c.half + 1.1) { p.walk = false; p.go *= -1; p.wait = 2 + Math.random() * 5; }
     }
     p.lat += p.go * v * dt; p.v = 0; p.pv = damp(p.pv ?? 0, v, 8, dt);
 
     // --- contra el jugador
-    const dl = Math.abs(player.lat - p.lat), ds = Math.abs(ahead), hitR = Math.abs(p.lat) > ROAD_HALF ? 0.38 : 0.52;
+    const dl = Math.abs(player.lat - p.lat), ds = Math.abs(ahead), hitR = Math.abs(p.lat) > c.half ? 0.38 : 0.52;
     if (ds < 0.75 && player.y < 1.5 && player.v > 2.5 && player.mode !== 'crash' && player.mode !== 'grind' && player.mode !== 'roof' && p.scare <= 0) {
       if (dl < hitR && player.safe <= 0) { p.scare = 1.6; player.crash(12, '¡PEATÓN!'); this.onScare?.(p); }
-      else if (dl < 1.35 && !p.near && Math.abs(p.lat) < ROAD_HALF) { p.near = true; p.scare = 0.9; player.addScore(90, 'POR UN PELO'); player._flow(0.07); this.onScare?.(p); }
+      else if (dl < 1.35 && !p.near && Math.abs(p.lat) < c.half) { p.near = true; p.scare = 0.9; player.addScore(90, 'POR UN PELO'); player._flow(0.07); this.onScare?.(p); }
     }
 
     // --- animación
     const R = p.rig, far = Math.abs(ahead) > 90; R.root.visible = ahead > -22 && ahead < 150; R.mesh.castShadow = Math.abs(ahead) < 55; if (!R.root.visible) return;
     R.setLod(pickLod(camDist(ahead), R.lod, LOD_DIST.person));
-    this.path.toWorld(p.s, p.lat, Math.abs(p.lat) > ROAD_HALF ? CURB_H : 0, R.root.position); R.root.rotation.y = -this.path.heading(p.s) - p.go * Math.PI / 2;
+    this.path.toWorld(p.s, p.lat, Math.abs(p.lat) > c.half ? CURB_H : 0, R.root.position); R.root.rotation.y = -this.path.heading(p.s) - p.go * Math.PI / 2;
     p.ph += (p.pv * 4.1 + 0.001) * dt; if (far && (this.tick = (this.tick ?? 0) + 1) % 3) return;
     const A = clamp(p.pv / 1.7, 0, 1.3), a = Math.cos(p.ph), b = Math.sin(p.ph); Object.assign(_t, p.scare > 0 ? SCARE : IDLE);
     if (p.scare <= 0) {

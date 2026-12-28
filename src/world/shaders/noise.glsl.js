@@ -39,6 +39,6 @@ float puddleField(vec2 p){
   float n = snoise(q) * 0.62 + snoise(q * 2.7 + 17.3) * 0.28 + snoise(q * 6.1 - 4.1) * 0.1;
   float lane = abs(fract(p.x / 3.5) - 0.5) * 3.5;
   float r = (lane - 0.8) / 0.35;
-  return n + exp(-r * r) * 0.2 + smoothstep(8.6, 10.5, abs(p.x)) * 0.5;
+  return n + exp(-r * r) * 0.2 + smoothstep(anchoAt(p.y) - 1.9, anchoAt(p.y), abs(p.x)) * 0.5;
 }
 `;

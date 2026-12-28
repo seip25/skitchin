@@ -1,5 +1,6 @@
 import { LAMP_H, LAMP_LAT, LAMP_SPACING, MAX_ROAD_CARS } from '../../config.js';
 import { NOISE_GLSL, PUDDLE_GLSL } from './noise.glsl.js';
+import { ANCHO_GLSL } from '../Calzada.js';
 
 const f = (x) => x.toFixed(4);
 
@@ -40,6 +41,7 @@ uniform vec4 uCars[${MAX_ROAD_CARS}];   // lat, s, semiancho, semilargo
 uniform vec3 uRiders[6];                 // lat, s, opacidad de la sombra de contacto
 uniform vec4 uCarFx[${MAX_ROAD_CARS}];  // sentido, luz trasera, faros, -
 ${NOISE_GLSL}
+${ANCHO_GLSL}
 ${PUDDLE_GLSL}
 ${LAMPS_GLSL}
 
@@ -77,7 +79,7 @@ vec3 planarTap(vec2 uv, float lod){ return textureLod(uPlanarTex, clamp(uv, 0.00
 
 // Reemplaza map_fragment: albedo, agua, pintura vial. Deja variables para los chunks siguientes.
 export const ROAD_ALBEDO = /* glsl */ `
-vec2 rp = vRoad;
+vec2 rp = vRoad; float ancho = anchoAt(rp.y);
 float camDist = length(vViewPosition);
 vec4 macro = texture2D(uMacro, vec2(rp.x / 21.0 + 0.5, rp.y / 42.0));
 vec2 tuv = rp * uTile;
@@ -89,7 +91,7 @@ alb = mix(alb, alb * 0.5, macro.g * 0.75);              // parches nuevos, más 
 alb *= 1.0 - 0.5 * macro.a;                             // aceite en el centro del carril
 // Huellas sutiles de rodadura por carril (dos bandas más oscuras/gastadas donde pasan los neumáticos)
 float laneOff = abs(mod(abs(rp.x), 3.5) - 1.75);
-float ruts = exp(-pow((laneOff - 0.82) * 3.6, 2.0)) * smoothstep(0.15, 0.45, abs(rp.x)) * (1.0 - smoothstep(9.9, 10.4, abs(rp.x)));
+float ruts = exp(-pow((laneOff - 0.82) * 3.6, 2.0)) * smoothstep(0.15, 0.45, abs(rp.x)) * (1.0 - smoothstep(ancho - 0.6, ancho - 0.1, abs(rp.x)));
 alb *= 1.0 - ruts * 0.14;
 alb = mix(alb, vec3(0.006), macro.r * 0.75);            // brea en las grietas
 
@@ -112,14 +114,14 @@ if ((rp.y > uSlab.x && rp.y < uSlab.y) || (rp.y > uSlab.z && rp.y < uSlab.w)) { 
   con *= (1.0 - 0.6 * joint) * (1.0 - 0.62 * macro.r);
   alb = mix(con, alb, patchy * 0.85);
 }
-float white = band(ax - 10.12, 0.07, fwx) + (band(ax - 3.5, 0.065, fwx) + band(ax - 7.0, 0.065, fwx)) * dash;
-white += (band(rp.x, 0.065, fwx) * dash + wayArrow(rp, max(fwx, fwy * 0.5))) * oneway;
+float white = band(ax - ancho + 0.38, 0.07, fwx) + (band(ax - 3.5, 0.065, fwx) * step(7.2, ancho) + band(ax - 7.0, 0.065, fwx) * step(10.0, ancho)) * dash;
+white += (band(rp.x, 0.065, fwx) * dash + wayArrow(rp, max(fwx, fwy * 0.5)) * step(ax, floor(ancho / 3.5) * 3.5)) * oneway;
 float yellow = (uVia.z > 0.5 ? band(rp.x, 0.08, fwx) : band(ax - 0.15, 0.06, fwx)) * (1.0 - oneway);
 for (int i = 0; i < 5; i++) { // cebras y línea de detención de cada sentido
   float cd = rp.y - uCross[i].x; if (abs(cd) > 8.0) continue;
   float inside = clamp((1.95 + fwy * 0.5 - abs(cd)) / fwy, 0.0, 1.0), bars = clamp((0.3 + fwx * 0.5 - abs(mod(rp.x, 1.2) - 0.6)) / fwx, 0.0, 1.0);
-  bars = mix(bars, 0.5, clamp(fwx - 0.5, 0.0, 1.0)) * step(ax, 10.0);
-  float line = clamp((0.2 + fwy * 0.5 - abs(cd * mix(sign(rp.x), 1.0, oneway) + 3.4)) / fwy, 0.0, 1.0) * step(0.3, ax) * step(ax, 10.0);
+  bars = mix(bars, 0.5, clamp(fwx - 0.5, 0.0, 1.0)) * step(ax, ancho - 0.5);
+  float line = clamp((0.2 + fwy * 0.5 - abs(cd * mix(sign(rp.x), 1.0, oneway) + 3.4)) / fwy, 0.0, 1.0) * step(0.3, ax) * step(ax, ancho - 0.5);
   float clean = clamp((3.2 - abs(cd)) * 4.0, 0.0, 1.0); white = max(mix(white, 0.0, clean), max(inside * bars, line)); yellow *= 1.0 - clean;
 }
 float worn = smoothstep(0.12, 0.6, macro.b * 0.75 + orm.b * 0.4) * (1.0 - macro.r * 0.8) * 0.88;
@@ -199,7 +201,7 @@ for (int i = 0; i < ${MAX_ROAD_CARS}; i++) {
 }
 for (int i = 0; i < 6; i++) { vec2 d = (rp - uRiders[i].xy) * vec2(2.6, 1.9); occ *= 1.0 - uRiders[i].z * 0.78 * exp(-dot(d, d)); }
 // Oclusión ambiental realista en la cuneta/encuentro con el cordón
-occ *= 1.0 - 0.42 * smoothstep(9.35, 10.5, abs(rp.x));
+occ *= 1.0 - 0.42 * smoothstep(ancho - 1.15, ancho, abs(rp.x));
 reflectedLight.directDiffuse = reflectedLight.directDiffuse * occ + BRDF_Lambert(material.diffuseColor) * E;
 reflectedLight.indirectDiffuse *= occ;
 reflectedLight.indirectSpecular *= mix(occ, 1.0, 0.25);

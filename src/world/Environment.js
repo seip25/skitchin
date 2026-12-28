@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { LAYER_NO_REFLECT } from '../config.js';
 import { fbm, hash, lerp, mulberry32, smoothstep, snoise } from '../utils/math.js';
 import { loadHDR } from '../assets/AssetLoader.js';
+import { relieve } from './Relieve.js';
 import { NOISE_GLSL } from './shaders/noise.glsl.js';
 import { facadeMaterial } from './shaders/facade.glsl.js';
 import { LOOK } from './shaders/surface.glsl.js';
@@ -236,9 +237,9 @@ export class Environment {
 
   _bakeIBL(look) {
     const r = this.renderer, tm = r.toneMapping; r.toneMapping = THREE.NoToneMapping;
-    this.cubeCam.update(r, this.bakeScene);
+    relieve.flat(() => this.cubeCam.update(r, this.bakeScene));
     const old = this.envRT;
-    this.envRT = this.pmrem.fromCubemap(this.skyTarget.texture);
+    this.envRT = relieve.flat(() => this.pmrem.fromCubemap(this.skyTarget.texture)); // también dibuja una caja
     this.scene.environment = this.envRT.texture;
     this.scene.environmentIntensity = look.env;
     old?.dispose();

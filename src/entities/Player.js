@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { relieve } from '../world/Relieve.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { CURB_H, LAYER_PLAYER, PLAYER_LIMIT, ROAD_HALF, WALK_END } from '../config.js';
+import { CURB_H, LAYER_PLAYER, PLAYER_LIMIT, WALK_END } from '../config.js';
+import { calzada } from '../world/Calzada.js';
 import { clamp, damp, lerp, waterAt } from '../utils/math.js';
 import { ASSETS, loadModel } from '../assets/AssetLoader.js';
 import { Rider } from './Rider.js';
@@ -78,13 +79,20 @@ export class Player {
     if (this.mode !== 'skitch') this.stamina = Math.min(100, this.stamina + dt * (this.mode === 'air' ? 4 : 9));
     this.lat = clamp(this.lat, -PLAYER_LIMIT, PLAYER_LIMIT);
     if (Math.abs(this.lat) === PLAYER_LIMIT && this.mode !== 'skitch') { if (Math.abs(this.vl) > 3) { this.v *= 0.86; this.shake = Math.max(this.shake, 0.5); this.on.scrape?.(this); } this.vl *= -0.35; }
-    this.water = this.y < 0.05 && Math.abs(this.lat) < ROAD_HALF ? waterAt(this.lat, this.s, settings.level('puddles')) : 0;
+    this.water = this.y < 0.05 && Math.abs(this.lat) < calzada.half(this.s) ? waterAt(this.lat, this.s, settings.level('puddles'), calzada.half(this.s)) : 0;
+    this._solid(dt, world);
 
     this._visual(dt, input);
   }
 
+  /** Troncos y autos estacionados del cantero: te corren hacia el costado, sin tirarte. */
+  _solid(dt, world) {
+    if (this.y > 1.3 || this.mode === 'skitch' || this.mode === 'crash') return; const o = world.roadside.solidAt(this.s, this.lat); if (!o) return;
+    const k = Math.sign(this.lat - o.lat) || -Math.sign(o.lat); if (this.vl * k < 3) { this.shake = Math.max(this.shake, 0.4); this.on.scrape?.(this); } this.vl = k * Math.max(6, Math.abs(this.vl)); this.v *= 1 - Math.min(0.5, 2.4 * dt);
+  }
+
   _ground(world) { // altura del suelo + rampa
-    const r = world.roadside.rampAt(this.s, this.lat), base = Math.abs(this.lat) > ROAD_HALF ? CURB_H : 0;
+    const r = world.roadside.rampAt(this.s, this.lat), base = Math.abs(this.lat) > calzada.half(this.s) ? CURB_H : 0;
     return r ? { y: Math.max(base, r.y), slope: r.slope, ramp: true, u: r.u, r: r.r, base } : { y: base, slope: 0, ramp: false, u: 0, r: null, base };
   }
 
@@ -280,7 +288,7 @@ export class Player {
 
   /** Lado con más lugar para pasar al auto que se deja atrás. */
   _freeSide(c, world) {
-    const room = (k) => { const lat = c.lat + k * 1.75; if (Math.abs(lat) > ROAD_HALF - 0.5) return -5; let g = 60; for (const o of world?.traffic.cars ?? []) { if (o === c) continue; const d = o.s - this.s; if (d > -4 && Math.abs(o.lat - lat) < o.W / 2 + 0.4) g = Math.min(g, d); } return g - (lat < 0 ? 25 : 0); };
+    const room = (k) => { const lat = c.lat + k * 1.75; if (Math.abs(lat) > calzada.half(this.s) - 0.5) return -5; let g = 60; for (const o of world?.traffic.cars ?? []) { if (o === c) continue; const d = o.s - this.s; if (d > -4 && Math.abs(o.lat - lat) < o.W / 2 + 0.4) g = Math.min(g, d); } return g - (lat < 0 ? 25 : 0); };
     const l = room(-1), r = room(1); return Math.abs(l - r) < 6 ? Math.sign(this.offset || 1) : l > r ? -1 : 1;
   }
 

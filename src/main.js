@@ -7,6 +7,7 @@ import { Input } from './core/Input.js';
 import { GameAudio } from './core/Audio.js';
 import { CameraRig } from './core/CameraRig.js';
 import { RoadPath } from './world/RoadPath.js';
+import { calzada } from './world/Calzada.js';
 import { RoadSystem } from './world/RoadSystem.js';
 import { Roadside } from './world/Roadside.js';
 import { Environment } from './world/Environment.js';
@@ -93,7 +94,7 @@ class Game {
   load(i) {
     this.stageIndex = i; this.stage = STAGES[i]; const real = this.stage.real ? realStage(this.stage.id) : null; this.path.reset(11 + i * 37 + this.level * 5, real?.heads); setRoute(real?.crossings ?? null); relieve.setStage(real, this.path);
     this.slowT = 0; this.tempo = 1;
-    this.road.setStage(this.stage); this.env.setStage(this.stage); this.roadside.setStage(this.stage); this.uruguay.setStage(this.stage); this.traffic.setStage(this.stage); this._look();
+    calzada.setStage(this.stage); this.road.setStage(this.stage); this.env.setStage(this.stage); this.roadside.setStage(this.stage); this.uruguay.setStage(this.stage); this.traffic.setStage(this.stage); this._look();
     this.player.reset(); this.rivals.reset(this.level); this.traffic.reset(0); this.crossings.reset(); this.life.setStage(real && this.uruguay.people); this.hud.frame = 0; this.raceTime = 0; this.hurt = 0; this._syncMenu();
   }
   /** Hora y clima. En AUTO la hora sale del reloj del dispositivo y el clima se sortea antes de cada carrera. */
@@ -188,7 +189,7 @@ class Game {
     this.crossings.update(dt, p, this.traffic, this.time); this.life.update(dt, p);
     this.rivals.update(dt, p, this.traffic, this.weather, this.settings, racing, this.crossings.peds, this.roadside);
 
-    if (racing && p.y < 0.05 + (Math.abs(p.lat) > 10.5 ? 0.14 : 0) && p.v > 3 && p.mode !== 'roof') { const dr = p.mode === 'drift'; this.weather.footSpray(p.pos, this.path.heading(p.s), p.v, p.water * 1.3 + 0.1 + (dr ? 1.1 : 0), dt, 0.24, dr ? -p.driftDir : 0); }
+    if (racing && p.y < 0.05 + (Math.abs(p.lat) > calzada.half(p.s) ? 0.14 : 0) && p.v > 3 && p.mode !== 'roof') { const dr = p.mode === 'drift'; this.weather.footSpray(p.pos, this.path.heading(p.s), p.v, p.water * 1.3 + 0.1 + (dr ? 1.1 : 0), dt, 0.24, dr ? -p.driftDir : 0); }
     if (p.mode === 'grind') this.weather.sparks(p.pos, this.path.heading(p.s), p.v, dt * 260); else if (p.fury > 0 && p.mode === 'ride') this.weather.sparks(p.pos, this.path.heading(p.s), p.v, dt * 70);
     this.hurt = Math.max(0, this.hurt - dt * 1.3);
 

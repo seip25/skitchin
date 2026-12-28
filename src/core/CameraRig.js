@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { clamp, damp, lerp } from '../utils/math.js';
 import { relieve } from '../world/Relieve.js';
+import { calzada } from '../world/Calzada.js';
 
 const VIEWS = [{ d: 4.7, h: 2.05, look: 1.35 }, { d: 3.3, h: 1.45, look: 1.2 }, { d: 6.8, h: 3.3, look: 0.9 }];
 
@@ -37,7 +38,7 @@ export class CameraRig {
     P.roll = damp(P.roll, clamp(-pl.lean * 0.2 - (pl.mode === 'drift' ? pl.driftDir * 0.05 : 0), -0.17, 0.17), 6, dt);
     P.fov = damp(P.fov, lerp(60, 86, Math.pow(sp, 1.15)) + (pl.boost > 0 ? 10 : 0) + (pl.fury > 0 ? 4 : 0) + (sk ? 3 : 0), 3.6, dt);
     // En el aire se abre, baja y se corre a un costado; sobre la acera, hacia afuera para no cruzar los postes.
-    const camLat = P.lat * 0.97 + (sk ? Math.sign(pl.offset || 1) * -0.25 : 0), s = pl.s - P.d - P.lag - P.air * 1.5; this.path.toWorld(s, camLat + (Math.abs(pl.lat) > 10.5 ? 1 : -1) * Math.sign(pl.lat || 1) * P.air * 1.1, P.h + P.y * 0.72 - P.air * 0.55 + P.dip, c.position); this.path.toWorld(pl.s + 7, lerp(P.lat, pl.lat, 0.3), V.look + P.y * 0.78, this.tgt);
+    const camLat = P.lat * 0.97 + (sk ? Math.sign(pl.offset || 1) * -0.25 : 0), s = pl.s - P.d - P.lag - P.air * 1.5; this.path.toWorld(s, camLat + (Math.abs(pl.lat) > calzada.half(pl.s) ? 1 : -1) * Math.sign(pl.lat || 1) * P.air * 1.1, P.h + P.y * 0.72 - P.air * 0.55 + P.dip, c.position); this.path.toWorld(pl.s + 7, lerp(P.lat, pl.lat, 0.3), V.look + P.y * 0.78, this.tgt);
     // Sacudida: suma de senos a frecuencias inconmensurables + traqueteo del asfalto
     const k = pl.shake + sp * sp * 0.05, n = (a, b) => Math.sin(t * a) * 0.6 + Math.sin(t * b + 1.7) * 0.4; c.position.x += n(47, 71) * k * 0.05; c.position.y = Math.max(0.35, c.position.y + n(53, 83) * k * 0.055); this.tgt.x += n(39, 61) * k * 0.07; this.tgt.y += n(43, 67) * k * 0.07;
     c.fov = P.fov + (aspect < 0.8 ? 14 : 0); this._aim(c, P.roll + n(29, 41) * k * 0.008);

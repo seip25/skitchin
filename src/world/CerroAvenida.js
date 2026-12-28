@@ -75,6 +75,12 @@ export function mergeUV(gs) {
   const g = new THREE.BufferGeometry(); for (const k of ['position', 'normal', 'uv']) { const L = gs.map((x) => x.attributes[k]), out = new Float32Array(L.reduce((n, a) => n + a.array.length, 0)); let o = 0; for (const a of L) { out.set(a.array, o); o += a.array.length; } g.setAttribute(k, new THREE.BufferAttribute(out, L[0].itemSize)); } return g;
 }
 
+/** Modelo con pintura propia (ómnibus, taxi): el color de cada ranura queda en los vértices. */
+export function dressed(l, pal) {
+  const g = bakeModel(l.scene, { slots: { bus_body: 1, paint_accent: 2, paint_stripe: 3, paint: 1, paint_roof: 2 } }).geometry, c = g.attributes.color, f = g.attributes.aSurf, t = pal.map((x) => new THREE.Color(x));
+  for (let i = 0; i < c.count; i++) { const k = f.getY(i); if (k) { c.setXYZ(i, c.getX(i) * t[k - 1].r, c.getY(i) * t[k - 1].g, c.getZ(i) * t[k - 1].b); f.setY(i, 0); } } return g;
+}
+
 export class CerroAvenida {
   constructor(city) { this.city = city; this.meshes = []; this.lods = Promise.all(['bus', 'taxi', 'sedan', 'pickup', 'truck'].map((k) => loadLods(k))); }
 
@@ -310,8 +316,7 @@ export class CerroAvenida {
   _vehicles() {
     const id = (this.job = (this.job ?? 0) + 1), P = this.city.path, v = new THREE.Vector3(), M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1);
     this.lods.then((all) => {
-      if (id !== this.job || !this.on) return; const G = this.geo ??= {}, slots = { bus_body: 1, paint_accent: 2, paint_stripe: 3, paint: 1, paint_roof: 2 };
-      const dress = (key, l, pal) => (G[key] ??= (() => { const g = bakeModel(l.scene, { slots }).geometry, c = g.attributes.color, f = g.attributes.aSurf, t = pal.map((x) => new THREE.Color(x)); for (let i = 0; i < c.count; i++) { const k = f.getY(i); if (k) { c.setXYZ(i, c.getX(i) * t[k - 1].r, c.getY(i) * t[k - 1].g, c.getZ(i) * t[k - 1].b); f.setY(i, 0); } } return g; })());
+      if (id !== this.job || !this.on) return; const G = this.geo ??= {}, dress = (key, l, pal) => (G[key] ??= dressed(l, pal));
       const add = (geo, list) => { const m = this._inst(geo, (this.carMat ??= vertexPBR({ side: THREE.DoubleSide })), list.length); list.forEach(([s, lat, yaw, col], i) => { P.toWorld(s, lat, 0.1, v); m.setMatrixAt(i, M.compose(v, q.setFromEuler(e.set(0, -P.heading(s) + yaw, 0)), one)); m.setColorAt(i, new THREE.Color(col ?? 0xffffff)); }); this.meshes.push(m); };
       const [bus, taxi, sedan, pick, truck] = all, T = Math.PI / 2 - TERMINAL;
       if (bus) { add(dress('busA', bus[0], [0xe8b820, 0x1d4fa6, 0x1d4fa6]), [[986, 27, T], [978, 43, T], [1001.5, 41, T]]); add(dress('busB', bus[0], [0xe9ebea, 0x1b2c55, 0xb92a2a]), [[970.5, 26, T], [1008, 26, T + 0.05]]); }

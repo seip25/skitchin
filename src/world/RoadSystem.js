@@ -4,6 +4,7 @@ import { lerp, puddleThreshold, smoothstep, snoise } from '../utils/math.js';
 import { asphaltTextures, concreteTextures, grassTextures, roadMacroTexture } from './ProceduralTextures.js';
 import * as G from './shaders/road.glsl.js';
 import { CROSS_SLOTS } from './Crossings.js';
+import { ANCHO_GLSL, calzada } from './Calzada.js';
 
 const SEG = 48, ROWS = 24;
 const COUNT = Math.ceil((VIEW_AHEAD + VIEW_BEHIND) / SEG) + 1;
@@ -34,7 +35,7 @@ export class RoadSystem {
       uRiders: { value: Array.from({ length: 6 }, () => new THREE.Vector3(0, -1e5, 0)) },
       uCross: { value: Array.from({ length: CROSS_SLOTS }, () => new THREE.Vector2(-1e5, 0)) }, // cruces: s de cada cebra
       uLampColor: { value: new THREE.Color() }, uUrban: { value: 0 },
-      uSlab: { value: new THREE.Vector4() }, uVia: { value: new THREE.Vector3() }, uCordon: { value: new THREE.Vector2() },
+      uSlab: { value: new THREE.Vector4() }, uVia: { value: new THREE.Vector3() }, uCordon: { value: new THREE.Vector2() }, uAncho: calzada.u, uVerge: { value: new THREE.Vector2(1e6, 1e6) },
     };
     this.roadMaterial = this._roadMaterial();
     this.vergeMaterial = this._vergeMaterial();
@@ -78,21 +79,28 @@ export class RoadSystem {
     const m = new THREE.MeshStandardMaterial({ map: c.map, normalMap: c.normalMap, roughness: 0.5, metalness: 0, side: THREE.DoubleSide });
     const extra = { uGrass: { value: g.map }, uGrassN: { value: g.normalMap }, uGTile: { value: g.map.repeat } };
     m.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, extra, { uLampColor: this.uniforms.uLampColor, uUrban: this.uniforms.uUrban, uWet: this.uniforms.uWet, uCordon: this.uniforms.uCordon });
+      Object.assign(sh.uniforms, extra, { uLampColor: this.uniforms.uLampColor, uUrban: this.uniforms.uUrban, uWet: this.uniforms.uWet, uCordon: this.uniforms.uCordon, uAncho: calzada.u, uVerge: this.uniforms.uVerge });
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vRoad;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = uv;');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <normalmap_pars_fragment>', `#include <normalmap_pars_fragment>
-          varying vec2 vRoad; uniform sampler2D uGrass, uGrassN; uniform vec2 uGTile; uniform float uUrban, uWet; uniform vec2 uCordon;
+          varying vec2 vRoad; uniform sampler2D uGrass, uGrassN; uniform vec2 uGTile; uniform float uUrban, uWet; uniform vec2 uCordon, uVerge;
+          ${ANCHO_GLSL}
           ${G.LAMPS_GLSL}`)
         .replace('#include <map_fragment>', `
           float ax = abs(vRoad.x);
           float grass = smoothstep(${WALK_END.toFixed(2)}, ${(WALK_END + 0.25).toFixed(2)}, ax) * (1.0 - uUrban);
           vec3 con = texture2D(map, vMapUv).rgb * mix(0.62, 0.45, smoothstep(14.0, 30.0, ax));
-          con *= 1.0 - 0.35 * step(ax, 10.72); // cordón más sucio
-          float redc = step(ax, 10.74) * step(uCordon.x, vRoad.y) * step(vRoad.y, uCordon.y); // cordón pintado de rojo, gastado
+          float bordillo = ax - anchoAt(vRoad.y);
+          con *= 1.0 - 0.35 * step(bordillo, 0.22); // cordón más sucio
+          float gs = texture2D(uGrass, vRoad * vec2(0.031, 0.017)).g * 4.0 + texture2D(map, vRoad * 0.043).g;
+          float cantero = step(uVerge.x, vRoad.y) * step(vRoad.y, uVerge.y) * smoothstep(0.24, 0.34, bordillo) * (1.0 - smoothstep(10.2, 10.4, ax + 0.25 * sin(vRoad.y * 0.7) * gs)); // franja de tierra y pasto entre el cordón y la vereda
+          float redc = step(bordillo, 0.24) * step(uCordon.x, vRoad.y) * step(vRoad.y, uCordon.y); // cordón pintado de rojo, gastado
           con = mix(con, vec3(0.30, 0.055, 0.05) * (0.5 + 2.2 * con.g), redc * smoothstep(0.1, 0.32, texture2D(map, vMapUv * 0.23).g + 0.12));
           vec3 gr = texture2D(uGrass, vRoad * uGTile).rgb * (0.7 + 1.1 * texture2D(uGrass, vRoad * uGTile * 0.13).g * 4.0);
-          diffuseColor.rgb = mix(con * mix(1.5, 1.0, uWet), gr * mix(1.7, 1.0, uWet), grass); // seco: más claro`)
+          diffuseColor.rgb = mix(con * mix(1.5, 1.0, uWet), gr * mix(1.7, 1.0, uWet), grass); // seco: más claro
+          vec3 tierra = vec3(0.122, 0.098, 0.070) * (0.62 + 1.5 * texture2D(map, vRoad * 0.31).g) * mix(1.25, 0.7, uWet);
+          float yuyo = smoothstep(0.30, 0.62, texture2D(uGrass, vRoad * vec2(0.37, 0.21)).g * 2.6 + 0.30 * sin(vRoad.y * 0.21 + sin(vRoad.y * 0.053) * 3.0) + 0.16 * sin(ax * 2.1 + vRoad.y * 0.13));
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(tierra, gr * mix(1.7, 1.0, uWet), yuyo), cantero); grass = max(grass, cantero);`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(0.8, 0.24, uWet) + 0.5 * texture2D(map, vMapUv * 0.31).g * uWet, mix(0.95, 0.72, uWet), grass);')
         .replace('#include <normal_fragment_maps>', `
           vec3 mapN = mix(texture2D(normalMap, vNormalMapUv).xyz, texture2D(uGrassN, vRoad * uGTile).xyz, grass) * 2.0 - 1.0;
@@ -156,12 +164,12 @@ export class RoadSystem {
       mesh.geometry.computeBoundingSphere();
       mesh.position.copy(o); mesh.updateMatrixWorld();
     };
-    fill(seg.road, 9, (c) => [lerp(-ROAD_HALF, ROAD_HALF, c / 8), 0, 0, 1]);
+    fill(seg.road, 9, (c, s) => { const w = calzada.half(s); return [lerp(-w, w, c / 8), 0, 0, 1]; });
     const V = VERGE.length;
     fill(seg.verge, V * 2, (c, s) => {
       // El lado izquierdo recorre el perfil al revés para mantener el mismo sentido de los triángulos.
       const left = c < V, idx = left ? V - 1 - c : c - V;
-      let [l, y, nx, ny] = VERGE[idx];
+      let [l, y, nx, ny] = VERGE[idx]; if (idx < 3) l = calzada.half(s);
       if (this.real && idx >= 4) {
         // En barrios reales la acera termina en 15.5 m: así no tapa plazas, playas ni el río y nunca se pliega en curvas cerradas.
         if (idx === 4) { l = 15.1; y = 0.13; }
@@ -182,14 +190,14 @@ export class RoadSystem {
   }
 
   reset() { for (const s of this.segments) s.index = -999; }
-  groundHeight(s, lat) { return Math.abs(lat) > ROAD_HALF ? CURB_H : 0; }
+  groundHeight(s, lat) { return Math.abs(lat) > calzada.half(s) ? CURB_H : 0; }
 
   setStage(stage) {
     this.real = !!stage.real;
     this.hills = stage.hills ?? 1 - stage.urban;
     this.uniforms.uUrban.value = stage.grass !== undefined ? 1 - stage.grass : smoothstep(0.4, 0.8, stage.urban);
     const far = [-1e7, -1e7], u = this.uniforms;
-    u.uSlab.value.fromArray(stage.slab ?? [...far, ...far]); u.uVia.value.set(...(stage.oneWay ?? far), stage.singleLine ? 1 : 0); u.uCordon.value.fromArray(stage.cordon ?? far);
+    u.uSlab.value.fromArray(stage.slab ?? [...far, ...far]); u.uVia.value.set(...(stage.oneWay ?? far), stage.singleLine ? 1 : 0); u.uCordon.value.fromArray(stage.cordon ?? far); u.uVerge.value.fromArray(stage.verge ?? [1e6, 1e6]); // antes llama a calzada.setStage (main.js)
     for (const s of this.segments) s.rail.visible = stage.rail ?? stage.urban < 0.5;
     this.reset();
   }

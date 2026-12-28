@@ -1,4 +1,5 @@
-import { CURB_H, ROAD_HALF } from '../config.js';
+import { CURB_H } from '../config.js';
+import { calzada } from '../world/Calzada.js';
 import { clamp, damp, hash } from '../utils/math.js';
 import { camDist, LOD_DIST, pickLod } from '../utils/lod.js';
 import { CharacterRig, pose } from './CharacterRig.js';
@@ -50,7 +51,7 @@ export class StreetLife {
 
     const R = f.rig, show = ahead > -BEHIND && ahead < AHEAD; R.root.visible = show; if (!show) return;
     R.mesh.castShadow = Math.abs(ahead) < 45; R.setLod(pickLod(camDist(ahead), R.lod, LOD_DIST.person));
-    const lat = f.lat + side * f.back; this.path.toWorld(f.s, lat, Math.abs(lat) > ROAD_HALF ? CURB_H : 0, R.root.position);
+    const lat = f.lat + side * f.back; this.path.toWorld(f.s, lat, Math.abs(lat) > calzada.half(f.s) ? CURB_H : 0, R.root.position);
     f.yaw += Math.atan2(Math.sin(yaw - f.yaw), Math.cos(yaw - f.yaw)) * Math.min(1, dt * 9); R.root.rotation.y = -this.path.heading(f.s) + f.yaw;
     if (ahead > 80 && (f.tick = (f.tick ?? f.i) + 1) % 3) return;
     f.pv = damp(f.pv ?? 0, v, 8, dt); f.ph += f.pv * (f.pv > 3 ? 1.75 : 4.1) * dt * (ahead > 80 ? 3 : 1);

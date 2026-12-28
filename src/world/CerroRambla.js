@@ -15,9 +15,9 @@ import { relieve } from './Relieve.js';
  * sin copiar escudos. Todo en (s, lat); las piezas altas se nivelan para que un edificio no se incline con la cuesta.
  */
 const END = 5200, I = Math.PI / 2, D = -Math.PI / 2, yawOf = (k) => (k > 0 ? D : I);
-const CON = { color: 0xb1aca0, rough: 0.88, surf: SURF.concrete }, GREY = { color: 0x7d7b74, rough: 0.9, surf: SURF.concrete }, STEEL = { color: 0x4a5157, rough: 0.45, metal: 0.75 }, DARK = { color: 0x1d2023, rough: 0.6, metal: 0.4 };
-const GLASS = { color: 0x3c4a54, rough: 0.12, metal: 0.55, surf: SURF.metal }, WOOD = { color: 0x6e553c, rough: 0.9 }, BRICK = { color: 0x8f4534, rough: 0.92, surf: SURF.concrete }, WHITE = { color: 0xe2dfd4, rough: 0.88, surf: SURF.concrete };
-const wall = (color) => ({ color, rough: 0.9, surf: SURF.concrete });
+export const CON = { color: 0xb1aca0, rough: 0.88, surf: SURF.concrete }, GREY = { color: 0x7d7b74, rough: 0.9, surf: SURF.concrete }, STEEL = { color: 0x4a5157, rough: 0.45, metal: 0.75 }, DARK = { color: 0x1d2023, rough: 0.6, metal: 0.4 };
+export const GLASS = { color: 0x3c4a54, rough: 0.12, metal: 0.55, surf: SURF.metal }, WOOD = { color: 0x6e553c, rough: 0.9 }, BRICK = { color: 0x8f4534, rough: 0.92, surf: SURF.concrete }, WHITE = { color: 0xe2dfd4, rough: 0.88, surf: SURF.concrete };
+export const wall = (color) => ({ color, rough: 0.9, surf: SURF.concrete });
 const SEDE = { cerro: 2592, rampla: 2751 }, CANCHA = { s: 3318, lat: -138, y: 14.5 };
 
 /** Alturas reales de la avenida (metros sobre el agua), con el lomo del puente. */
@@ -53,7 +53,7 @@ function costa(R, P) {
 
 /** Datos del barrio: relieve, lotes que se modelan aparte y empresas en lugar de casas junto al Pantanoso. */
 export function ramblaCerro(R) {
-  R.relief = { profile: PROFILE, end: END, prepare: costa, pads: [[CANCHA.s, CANCHA.lat, 116, 150, CANCHA.y]] };
+  R.relief = { profile: PROFILE, end: END, early: [380, 580], prepare: costa, pads: [[CANCHA.s, CANCHA.lat, 116, 150, CANCHA.y]] };
   const gone = [[100, 706, 0, 82], [SEDE.cerro - 12, SEDE.cerro + 22, 14, 30], [SEDE.rampla - 18, SEDE.rampla + 14, -34, -14], [3290, 3352, -100, -14], [3232, 3402, -250, -62], [3196, 3230, -36, -14]];
   R.buildings = R.buildings.filter((b) => !gone.some(([a, z, l, m]) => b.s > a && b.s < z && b.lat > l && b.lat < m));
   // primera línea de casas de Suiza y la rambla, del lado de tierra
@@ -79,10 +79,14 @@ export class CerroRambla {
     this.put = (parts, s, lat, y = 0, yaw = 0, level = 1) => this.solid.push([s, place(merge(parts), s, lat, y, yaw, level)]);
     this.sign = (w, h, uv, s, lat, y, yaw = 0, off = [0, 0, 0]) => { let g = panel(w, h, uv).translate(off[0], off[1] + y, off[2]); this.flat.push(place(g, s, lat, 0, yaw, 2)); };
     if (!this.atlas) this._art();
-    this._patches(P, v); this._industria(); this._grecia(R); this._sedes(); this._estadio(P, v); this._costanera(); this._playa(); this._parque(); this._bahia(P); this._trees(P, v);
+    this._compose(R, P, v);
     const big = (m) => { m.receiveShadow = m.frustumCulled = true; m.geometry.computeBoundingSphere(); m.geometry.boundingSphere.radius += 25; return m; };
     for (let a = 0; a < 5000; a += 420) { const g = this.solid.filter(([s]) => s >= a && s < a + 420).map((q) => q[1]); if (g.length) big(C._add(merge(g), C.pbr, { cast: true })); }
     big(C._add(mergeUV(this.flat), this.signMat)); this.meshes = C.temp.slice(first).filter((m) => m.geometry.boundingSphere && !m.isInstancedMesh && m.material === C.pbr); this.solid = this.flat = null; this._vehicles();
+  }
+
+  _compose(R, P, v) {
+    this._patches(P, v); this._industria(); this._grecia(R); this._sedes(); this._estadio(P, v); this._costanera(); this._playa(); this._parque(); this._bahia(P); this._trees(P, v);
   }
 
   _art() {
@@ -136,17 +140,20 @@ export class CerroRambla {
   }
 
   // ------------------------------------------------------------------ calle Grecia: frentes sobre las casas reales
-  _grecia(R) {
+  /** Viste la casa más cercana: color, cornisa, cartel, vidriera o cortina, puerta y toldo. */
+  _frente(R, s, k, { c = 0xd8d2c2, t = 0x9a958a, uv, win, awn, wood, bal, h: hh, porch } = {}) {
     const U = this.atlas;
-    /** Viste la casa más cercana: color, cornisa, cartel, vidriera o cortina, puerta y toldo. */
-    const frente = (s, k, { c = 0xd8d2c2, t = 0x9a958a, uv, win, awn, wood, bal, h: hh, porch } = {}) => {
       const f = this._front(R, s, k); if (!f) return null; const h = Math.min(f.h - 0.1, hh ?? 4.6), w = f.d - 0.1, l = k * (f.lat - 0.1), yw = yawOf(k), o = [box(0.2, h, w, { ...wall(c), pos: [0, h / 2, 0] }), box(0.36, 0.26, w + 0.16, { ...wall(t), pos: [0, h, 0] }), box(0.26, 0.7, w + 0.04, { ...wall(t), pos: [0, 0.35, 0] })], y = Math.min(h - 0.65, 3.5), dz = w * 0.34;
       o.push(box(0.26, 2.15, 0.95, { ...(wood ? WOOD : DARK), pos: [0, 1.1, dz] })); if (!win && !uv) for (const z of [-w * 0.28, w * 0.04]) o.push(box(0.24, 1.35, 1.15, { ...GLASS, pos: [0, 1.75, z] }), box(0.34, 0.1, 1.35, { ...wall(t), pos: [0, 1.02, z] }), ...[-0.35, 0, 0.35].map((q) => box(0.3, 1.35, 0.03, { ...DARK, pos: [0, 1.75, z + q] })));
       if (porch) o.push(box(2.2, 0.14, w * 0.7, { color: 0x8a4a38, rough: 0.85, rot: [0, 0, k * -0.14], pos: [-k * 1.05, 2.85, -w * 0.1] }), rod([-k * 2, 0, -w * 0.42], [-k * 2, 2.7, -w * 0.42], 0.06, WHITE, 6), rod([-k * 2, 0, w * 0.22], [-k * 2, 2.7, w * 0.22], 0.06, WHITE, 6));
       if (awn) for (let i = 0; i < 6; i++) o.push(box(1.35, 0.05, (w * 0.7) / 6, { color: awn === 1 ? 0x868b8c : i % 2 ? 0xe4dfd2 : awn, rough: 0.85, rot: [0, 0, k * -0.28], pos: [-k * 0.7, y - 0.65, -w * 0.12 + (i - 2.5) * ((w * 0.7) / 6)] }));
       if (bal && f.h > 6) for (const z of [-w * 0.25, w * 0.25]) o.push(box(1, 0.16, 2.2, { ...wall(t), pos: [-k * 0.5, 3.9, z] }), box(0.05, 0.9, 2.2, { ...DARK, pos: [-k * 0.98, 4.4, z] }));
       this.put(o, f.s, l); if (uv) this.sign(Math.min(w * 0.86, 6.4), Math.min(w * 0.86, 6.4) * 0.177, uv, f.s, l, y, yw, [0, 0, 0.13]); if (win || uv) this.sign(w * 0.56, 1.9, win === 'shut' ? U.shut : U.win, f.s, l, 1.3, yw, [k * w * -0.14, 0, 0.13]); return { ...f, l };
-    };
+  }
+
+  _grecia(R) {
+    const U = this.atlas;
+    const frente = (s, k, o) => this._frente(R, s, k, o);
     const L = [[1250, -1, { c: 0xe8e6de, t: 0x173a86, uv: U.super, win: 1 }], [1252, 1, { c: 0x4a4e53, uv: U.bebe, win: 1, awn: 0x3a3f45 }], [1264, 1, { c: 0xb8c4cc, t: 0xb0302a, uv: U.almac, win: 1 }], [1272, 1, { c: 0xb0694c }], [1291, 1, { c: 0x8c8f8f, uv: U.cobra, win: 1 }], [1300, -1, { c: 0xd9cfb4, porch: 1 }], [1345, -1, { c: 0x1f7f7d, t: 0x2b3334, uv: U.vet, win: 1 }], [1400, -1, { c: 0xcfae5c }], [1412, 1, { c: 0xc9a764 }], [1428, -1, { c: 0xc7bca2 }], [1472, 1, { c: 0x85888a, uv: U.almac, win: 1, awn: 1 }], [1484, -1, { c: 0x9a5a44 }], [1520, 1, { c: 0xb9ab8c }], [1560, -1, { c: 0x9fb2a0, uv: U.pelu, win: 1 }], [1610, 1, { c: 0xcabda0, porch: 1 }], [1660, -1, { c: 0xb7c1c6, uv: U.pan, win: 1, awn: 0x8e231f }], [1716, 1, { c: 0xc48d6a }],
       [1776, 1, { c: 0xe6dcae, t: 0x7fb2d8, uv: U.comite, wood: 1 }], [1792, 1, { c: 0x8a5f48, uv: U.bici, win: 'shut' }], [1772, -1, { c: 0xb5b0a4, uv: U.goma, win: 'shut' }], [1840, -1, { c: 0xd8c9a0 }], [1885, 1, { c: 0xa8b7a4, uv: U.almac, win: 1 }], [1940, -1, { c: 0xc97f5c, porch: 1 }], [2000, 1, { c: 0xd9d5c8, uv: U.pelu, win: 1, awn: 0x15356f }], [2070, -1, { c: 0x8fa9b8 }], [2125, 1, { c: 0xcbb48a }], [2180, -1, { c: 0xe0d9c4, uv: U.pan, win: 1, awn: 0xc3201e }], [2250, 1, { c: 0xa65e48 }], [2300, -1, { c: 0xb9c4b0, uv: U.bici, win: 'shut' }], [2372, 1, { c: 0xd4c39a, porch: 1 }], [2440, -1, { c: 0xc9a07c }], [2500, 1, { c: 0x9db0b6, uv: U.almac, win: 1 }], [2572, 1, { c: 0xd8cda8, porch: 1 }], [2550, -1, { c: 0xe2dccb }],
       [2664, 1, { c: 0xa8201d, t: 0x6e1512, uv: U.roti, win: 1, awn: 0xa8201d }], [2712, 1, { c: 0xd2cdbf, bal: 1 }], [2700, -1, { c: 0xb3c2cc, uv: U.pelu, win: 1 }], [2768, 1, { c: 0xc9442e, uv: U.kiosco, win: 1, awn: 0xc3201e }], [2788, 1, { c: 0x2c7a64, t: 0x1f5fae, uv: U.ferre, win: 'shut' }], [2806, -1, { c: 0x2c5f9c }], [2846, -1, { c: 0xe6d9a8 }], [2858, -1, { c: 0xdcb548 }], [2872, -1, { c: 0xd99a9c }], [2874, 1, { c: 0xd9d6cc, t: 0x8b877c }], [2930, 1, { c: 0xb8a684 }], [2960, -1, { c: 0xa7b89c, porch: 1 }], [3010, 1, { c: 0xc48a5e }],
