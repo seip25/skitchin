@@ -7,6 +7,7 @@ import { facadeMaterial } from './shaders/facade.glsl.js';
 import { foliageMaterial } from './shaders/surface.glsl.js';
 import { palmTexture, canvasTexture, makeCanvas } from './ProceduralTextures.js';
 import { loadModel } from '../assets/AssetLoader.js';
+import { bridgeCerro, CerroPuente, dipStreets, holeFor } from './CerroPuente.js';
 import ciudadvieja from '../data/ciudadvieja.json';
 import cerro from '../data/cerro.json';
 import lateja from '../data/lateja.json';
@@ -33,7 +34,9 @@ export function realStage(id) {
   if (cache[id]) return cache[id]; const d = DATA[id], v = new DataView(bytes(d.b).buffer), buildings = [], sdiv = d.sdiv || 10;
   for (let o = 0; o < v.byteLength; o += 10) buildings.push({ s: v.getUint16(o, true) / sdiv - 300, lat: v.getInt16(o + 2, true) / 20, h: v.getUint16(o + 4, true) / 10, w: v.getUint8(o + 6) / 2, d: v.getUint8(o + 7) / 2, yaw: (v.getInt8(o + 8) / 127) * (Math.PI / 2) });
   const raw = i16(d.st), streets = []; for (let o = 0; o < raw.length;) { const n = raw[o], half = raw[o + 1] / 10, p = []; for (let i = 0; i < n; i++) p.push([raw[o + 2 + i * 2] / 5, raw[o + 3 + i * 2] / 5]); streets.push({ half, p }); o += 2 + n * 2; }
-  return (cache[id] = { heads: Float32Array.from(i16(d.h), (x) => x / 5000), buildings, streets, floors: d.f.map(([k, b]) => { const a = i16(b), p = []; for (let i = 0; i < a.length; i += 2) p.push(new THREE.Vector2(a[i] / 2.5, a[i + 1] / 2.5)); return { kind: k, p }; }), crossings: d.c, names: d.n, treeFirst: d.t[0], trees: i16(d.t[1]), tanks: d.k, marks: d.m });
+  const R = { heads: Float32Array.from(i16(d.h), (x) => x / 5000), buildings, streets, floors: d.f.map(([k, b]) => { const a = i16(b), p = []; for (let i = 0; i < a.length; i += 2) p.push(new THREE.Vector2(a[i] / 2.5, a[i + 1] / 2.5)); return { kind: k, p }; }), crossings: d.c, names: d.n, treeFirst: d.t[0], trees: i16(d.t[1]), tanks: d.k, marks: d.m };
+  if (id === 'cerro') bridgeCerro(R); // puente sobre los Accesos
+  return (cache[id] = R);
 }
 
 const MAXB = 6400, MAXT = 1800, MAXP = 260, MAXR = 1600, _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
@@ -72,13 +75,13 @@ export class RealCity {
     this.palmTrunks = new THREE.InstancedMesh(pm.trunk, vertexPBR(), MAXP);
     for (const m of [this.blocks, this.tanksOnRoof, this.roofs, this.palmLeaves, this.palmTrunks]) { m.frustumCulled = false; this.group.add(m); }
     this.palmLeaves.count = this.palmTrunks.count = 0;
-    this.time = { value: 0 }; this.wet = { value: 0 }; this.night = { value: 0 };
+    this.time = { value: 0 }; this.wet = { value: 0 }; this.night = { value: 0 }; this.hole = { value: new THREE.Vector4() }; this.holeHalf = { value: new THREE.Vector2() };
     this.asphalt = this._asphalt();
     this.floor = this._floorMat();
     this.plain = new THREE.Mesh(new THREE.CircleGeometry(4200, 48).rotateX(-Math.PI / 2), this._plainMat()); this.plain.position.y = -0.05; this.plain.layers.set(LAYER_NO_REFLECT); this.group.add(this.plain);
     this.time = { value: 0 }; this.wet = { value: 0 }; this.night = { value: 0 };
     this.horizonCol = { value: new THREE.Color(0x9ab0c4) };
-    this.water = this._water(); this.pbr = vertexPBR();
+    this.water = this._water(); this.pbr = vertexPBR(); this.puente = new CerroPuente(this);
     this.farU = { uSun: env.mtnUniforms.uSun, uSunCol: env.mtnUniforms.uSunCol, uHaze: env.mtnUniforms.uHaze, uHazeAmt: env.hazeAmt, uFlash: env.mtnUniforms.uFlash, uNight: this.night };
     this.far = new THREE.ShaderMaterial({ // hitos lejanos: calima propia para que El Cerro y el Palacio Legislativo se vean desde la largada
       side: THREE.DoubleSide, uniforms: this.farU,
@@ -117,13 +120,14 @@ export class RealCity {
     m.customProgramCacheKey = () => 'uy-floor';
     return m;
   }
-  _plainMat() { // base del terreno bajo los barrios: evita un plano liso uniforme
+  _plainMat() { // base del terreno bajo los barrios: evita un plano liso uniforme. uHole recorta donde hay un terreno propio
     const m = new THREE.MeshStandardMaterial({ color: 0x4b4f45, roughness: 0.96, metalness: 0 });
     m.onBeforeCompile = (sh) => {
-      sh.uniforms.uWet = this.wet;
+      sh.uniforms.uWet = this.wet; sh.uniforms.uHole = this.hole; sh.uniforms.uHoleHalf = this.holeHalf;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = (modelMatrix * vec4(transformed, 1.0)).xz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vW; uniform float uWet;\n${NOISE_GLSL}`)
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vW; uniform float uWet; uniform vec4 uHole; uniform vec2 uHoleHalf;\n${NOISE_GLSL}`)
         .replace('#include <color_fragment>', `#include <color_fragment>
+          vec2 hd = vW - uHole.xy; if (abs(dot(hd, uHole.zw)) < uHoleHalf.x && abs(dot(hd, vec2(uHole.w, -uHole.z))) < uHoleHalf.y) discard;
           float n = snoise(vW * 0.025) * 0.12 + snoise(vW * 0.22) * 0.08 + snoise(vW * 1.4) * 0.04;
           diffuseColor.rgb *= (0.92 + n) * mix(1.06, 0.72, uWet);`);
     };
@@ -168,20 +172,22 @@ export class RealCity {
   _block(i, x, y, z, yaw, w, h, d) { this.blocks.setMatrixAt(i, _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(0, yaw, 0)), _s.set(w, h, d))); }
 
   setStage(stage) {
-    for (const m of this.temp) { this.group.remove(m); m.geometry.dispose(); } this.temp = [];
-    for (const p of this.coastProps) this.group.remove(p); this.coastProps = [];
+    for (const m of this.temp) { this.group.remove(m); m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); } this.temp = [];
+    for (const p of this.coastProps) { this.group.remove(p); if (!p.userData.isCoast) p.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); if (o.material !== this.pbr) { o.material.map?.dispose(); o.material.dispose(); } } }); } this.coastProps = [];
     this.lighthouseBeam = null; this.currentStage = stage;
     this.group.visible = !!stage.real; if (!stage.real) return;
-    const R = realStage(stage.id), P = this.path; this.shop.value = stage.shops; this.plain.material.color.set(stage.ground ?? 0x4b4f45);
+    const R = realStage(stage.id), P = this.path, dip = R.dip ?? (() => 0); this.puente.on = !!R.dip; this.holeHalf.value.set(0, 0);
+    if (R.dip) { const h = holeFor(P); this.hole.value.copy(h.center); this.holeHalf.value.copy(h.half); }
+    this.shop.value = stage.shops; this.plain.material.color.set(stage.ground ?? 0x4b4f45);
     let n = 0, t = 0, rc = 0; const wantRoofs = ROOF_STAGES.has(stage.id);
     for (const [i, b] of R.buildings.entries()) {
-      if (n > MAXB - 60) break; P.toWorld(b.s, b.lat, 0, _p); const yaw = -P.heading(b.s) - b.yaw, x = _p.x, z = _p.z; this._block(n++, x, 0, z, yaw, b.w, b.h, b.d);
+      if (n > MAXB - 60) break; P.toWorld(b.s, b.lat, 0, _p); const yaw = -P.heading(b.s) - b.yaw, x = _p.x, z = _p.z, y0 = -dip(b.s, b.lat); this._block(n++, x, y0, z, yaw, b.w, b.h, b.d);
       if (wantRoofs && rc < MAXR && b.h < 6.8 && b.w >= 4 && b.w <= 18 && b.d >= 4 && b.d <= 18 && hash(i, 44) < 0.68) {
         const rh = 1.45 + hash(i, 45) * 1.35;
-        this.roofs.setMatrixAt(rc, _m.compose(_p.set(x, b.h - 0.05, z), _q.setFromEuler(_e.set(0, yaw + (b.w > b.d ? Math.PI / 2 : 0), 0)), _s.set(b.w > b.d ? b.d : b.w, rh, b.w > b.d ? b.w : b.d)));
+        this.roofs.setMatrixAt(rc, _m.compose(_p.set(x, y0 + b.h - 0.05, z), _q.setFromEuler(_e.set(0, yaw + (b.w > b.d ? Math.PI / 2 : 0), 0)), _s.set(b.w > b.d ? b.d : b.w, rh, b.w > b.d ? b.w : b.d)));
         this.roofs.setColorAt(rc++, _c.set(ROOF_COLORS[Math.floor(hash(i, 46) * ROOF_COLORS.length)]));
       } else if (Math.abs(b.lat) < 48 && b.h < 16 && b.w > 5 && b.d > 5 && t < MAXT && hash(i, 91) < 0.34) { // tanque de agua en la azotea
-        const k = 0.8 + hash(i, 92) * 0.35, u = (hash(i, 93) - 0.5) * (b.w - 3), v = (hash(i, 94) - 0.5) * (b.d - 3), c = Math.cos(yaw), q = Math.sin(yaw); this.tanksOnRoof.setMatrixAt(t, _m.compose(_p.set(x + u * c + v * q, b.h, z - u * q + v * c), _q.identity(), _s.setScalar(k))); this.tanksOnRoof.setColorAt(t++, _c.set(hash(i, 95) < 0.55 ? 0x9a968c : hash(i, 95) < 0.8 ? 0x3d6ea3 : 0x2a2c2e));
+        const k = 0.8 + hash(i, 92) * 0.35, u = (hash(i, 93) - 0.5) * (b.w - 3), v = (hash(i, 94) - 0.5) * (b.d - 3), c = Math.cos(yaw), q = Math.sin(yaw); this.tanksOnRoof.setMatrixAt(t, _m.compose(_p.set(x + u * c + v * q, y0 + b.h, z - u * q + v * c), _q.identity(), _s.setScalar(k))); this.tanksOnRoof.setColorAt(t++, _c.set(hash(i, 95) < 0.55 ? 0x9a968c : hash(i, 95) < 0.8 ? 0x3d6ea3 : 0x2a2c2e));
       }
     }
     n = this._landmarks(R, n, stage); this.blocks.count = n; this.blocks.instanceMatrix.needsUpdate = true;
@@ -189,17 +195,19 @@ export class RealCity {
     this.roofs.count = rc; this.roofs.instanceMatrix.needsUpdate = true; if (this.roofs.instanceColor) this.roofs.instanceColor.needsUpdate = true;
     this._streets(R, stage); this._floors(R); this._industry(R); this._palms(R, stage); this._furniture(R, stage); this._rambla(stage);
     this._extraLandmarks(stage); this._placeCoast(stage);
+    if (R.dip) this.puente.build();
   }
 
   /** Bocacalles: cintas de asfalto que siguen la calle real, y su paso a través de la acera. */
   _streets(R) {
-    const pos = [], nor = [], idx = [], strip = (L, y) => { const o = pos.length / 3; for (const [ax, az, bx, bz] of L) { pos.push(ax, y, az, bx, y, bz); nor.push(0, 1, 0, 0, 1, 0); } for (let i = 0; i < L.length - 1; i++) { const a = o + i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } };
-    for (const { half, p } of R.streets) strip(p.map(([x, z], i) => { const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1, nx = (-dz / l) * half, nz = (dx / l) * half; return [x - nx, z - nz, x + nx, z + nz]; }), CURB_H + 0.008);
+    const pos = [], nor = [], idx = [], strip = (L, y, ys) => { const o = pos.length / 3; for (const [i, [ax, az, bx, bz]] of L.entries()) { const h = y + (ys ? ys[i] : 0); pos.push(ax, h, az, bx, h, bz); nor.push(0, 1, 0, 0, 1, 0); } for (let i = 0; i < L.length - 1; i++) { const a = o + i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } };
+    const low = R.dip && dipStreets(this.path, R.streets); this.lowland = low?.inside;
+    for (const { half, p, y: ys } of low ? low.streets : R.streets) strip(p.map(([x, z], i) => { const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1, nx = (-dz / l) * half, nz = (dx / l) * half; return [x - nx, z - nz, x + nx, z + nz]; }), CURB_H + 0.008, ys);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx); this._add(g, this.asphalt, { layer: LAYER_NO_REFLECT }).receiveShadow = true;
   }
   _floors(R) {
     const land = { p: [], c: [], i: [] }, wat = { p: [], i: [] };
-    for (const { kind, p } of R.floors) { const T = kind === 'w' ? wat : land, o = T.p.length / 3, y = kind === 'w' ? 0.015 : 0.055, tri = THREE.ShapeUtils.triangulateShape(p, []); for (const v of p) { T.p.push(v.x, y, v.y); if (T.c) { _c.set(FLOOR[kind][0]).toArray(T.c, T.c.length); } } for (const f of tri) T.i.push(o + f[0], o + f[1], o + f[2]); }
+    for (const { kind, p } of R.floors) { if (kind !== 'w' && this.lowland?.(p[0].x, p[0].y)) continue; const T = kind === 'w' ? wat : land, o = T.p.length / 3, y = kind === 'w' ? 0.015 : 0.055, tri = THREE.ShapeUtils.triangulateShape(p, []); for (const v of p) { T.p.push(v.x, y, v.y); if (T.c) { _c.set(FLOOR[kind][0]).toArray(T.c, T.c.length); } } for (const f of tri) T.i.push(o + f[0], o + f[1], o + f[2]); }
     for (const [T, mat] of [[land, this.floor], [wat, this.water]]) { if (!T.i.length) continue; const g = new THREE.BufferGeometry(), n = T.p.length / 3; g.setAttribute('position', new THREE.Float32BufferAttribute(T.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(Float32Array.from({ length: n * 3 }, (_, i) => (i % 3 === 1 ? 1 : 0)), 3)); if (T.c) g.setAttribute('color', new THREE.Float32BufferAttribute(T.c, 3)); g.setIndex(T.i); this._add(g, mat, { layer: LAYER_NO_REFLECT }); }
   }
   /** Tanques de combustible de ANCAP en su sitio real y la antorcha de la refinería de La Teja. */
@@ -875,6 +883,7 @@ export class RealCity {
   }
   update(cam, time) {
     if (!this.group.visible) return;
+    if (this.puente.on) this.puente.update(Math.min(0.05, Math.max(0, time - (this.last ?? time))), cam); this.last = time;
     this.time.value = time % 900;
     this.plain.position.x = cam.x; this.plain.position.z = cam.z;
     if (this.lighthouseBeam) this.lighthouseBeam.rotation.y = time * 0.65;

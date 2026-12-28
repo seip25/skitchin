@@ -16,7 +16,7 @@ export function facadeMaterial({ far = false, real = false, uniforms }) {
         vec3 fs = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
         vFac = position * fs; vFacN = normal; vTop = fs.y * (1.0 - position.y); vTall = fs.y;
         vSeed = fract(dot(instanceMatrix[3].xz, vec2(0.01371, 0.02297)) + fs.y * 0.37);
-        vWorldY = (instanceMatrix * vec4(position, 1.0)).y;`);
+        vWorldY = (instanceMatrix * vec4(position, 1.0)).y - min(instanceMatrix[3].y, 0.0); // los barrios hundidos cuentan desde su propio piso`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vFac; varying vec3 vFacN; varying float vSeed; varying float vWorldY; varying float vTop, vTall;

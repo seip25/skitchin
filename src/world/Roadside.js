@@ -477,7 +477,7 @@ function coniferTree() {
   for (const a of [0, 1.05, 2.1]) list.push({ m: cardMatrix(0, H - 1.5, 0, a, 0), w: 0.9, h: 1.7, n: new THREE.Vector3(0, 1, 0) });
   return { leaves: cards(list), trunk: cyl(0.05, 0.24, H, 8, { color: 0x2b2019, rough: 0.75, pos: [0, H / 2, 0] }) };
 }
-function leafyTree(bush = false) {
+export function leafyTree(bush = false) {
   const list = [];
   if (bush) {
     for (let i = 0; i < 42; i++) {
