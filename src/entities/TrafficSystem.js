@@ -144,7 +144,7 @@ export class TrafficSystem {
     let n = 0;
     for (const c of near) {
       if (n > 1) break; if (c.dir < 0) continue;
-      const l = this.brakeLights[n++]; this.path.toWorld(c.s - c.L / 2 - 0.06, c.lat, 0.9, l.position); l.intensity = c.tail * 5; // pegada a la chapa: no se quema a sí misma
+      const l = this.brakeLights[n++]; this.path.toWorld(c.s - c.L / 2 + 0.35, c.lat, 0.75, l.position); l.intensity = c.tail * 5; // dentro de la carrocería: ilumina la calle y a los demás, no su propia chapa (ahí el brillo saltaba al cambiar de LOD)
     }
     const M = TrafficSystem._m, q = TrafficSystem._q, p = TrafficSystem._p, S = TrafficSystem._s, e = TrafficSystem._e;
     this.cars.forEach((c, i) => {
