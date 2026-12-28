@@ -229,7 +229,7 @@ export class Environment {
     const haze = look.fog.clone().lerp(look.horizon, 0.35); f.uHaze.value.copy(haze); m.uHaze.value.copy(haze);
     f.uLit.value = look.lit; f.uLitGain.value = lerp(0.3, 1, look.lamps); f.uShop.value = lerp(0.12, 1, look.lamps); f.uWall.value = look.wall;
     m.uSun.value.copy(this.sunDir); m.uSunCol.value.copy(look.sun).multiplyScalar(look.power * 0.5);
-    LOOK.uSkin.value = look.wet; LOOK.uRim.value.copy(look.horizon).lerp(look.sun, 0.35).multiplyScalar(look.rim);
+    LOOK.uSkin.value = look.wet; LOOK.uBusLamp.value = 0.9 * look.lamps; LOOK.uRim.value.copy(look.horizon).lerp(look.sun, 0.35).multiplyScalar(look.rim);
     this.renderer.toneMappingExposure = look.exposure; this.nextBolt = 3 + Math.random() * 6; this.boltT = 9;
     if (bakeSky || !this.envRT) this._bakeIBL(look);
     else this.scene.environmentIntensity = look.env;

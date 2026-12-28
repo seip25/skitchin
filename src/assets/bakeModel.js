@@ -30,7 +30,7 @@ export function bakeModel(root, { slots = {}, beams = {}, spin = false, panes = 
     const m = o.material, name = (m.name || '').toLowerCase(), src = o.geometry, P = src.attributes.position, N = src.attributes.normal, C = src.attributes.color, n = P.count;
     const slot = slots[name] ?? 0, base = m.color, em = m.emissive, maxB = Math.max(base.r, base.g, base.b, 1e-3), beam = beams[name];
     if (slot && !colors[slot]) colors[slot] = base.clone();
-    const glow = em ? (Math.max(em.r, em.g, em.b) / maxB) * (beam ? 1 : m.emissiveIntensity ?? 1) : 0, lit = glow > 0 && slot ? m.emissiveIntensity : glow, surf = surfaceOf(name);
+    const glow = em ? (Math.max(em.r, em.g, em.b) / maxB) * (beam ? 1 : m.emissiveIntensity ?? 1) : 0, lit = glow > 0 && slot ? m.emissiveIntensity : glow, surf = spin && (beam ? SURF.lamp : name === 'led_sign' && SURF.led) || surfaceOf(name);
     const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3), mat = new Float32Array(n * 3), sf = new Float32Array(n * 3);
     nm.getNormalMatrix(o.matrixWorld);
     for (let i = 0; i < n; i++) {
@@ -45,6 +45,7 @@ export function bakeModel(root, { slots = {}, beams = {}, spin = false, panes = 
     if (spin) { // centro y sentido de la rueda a la que pertenece la pieza
       let w = o; while (w && w !== root && !/^Wheel/i.test(w.name)) w = w.parent;
       const a = new Float32Array(n * 3); if (w && w !== root) { v.setFromMatrixPosition(w.matrixWorld); for (let i = 0; i < n; i++) { a[i * 3] = v.y; a[i * 3 + 1] = v.z; a[i * 3 + 2] = 1; } }
+      if (surf === SURF.lamp || surf === SURF.led) lensUV(pos, sf, g.index.array, a); // las ópticas no giran: guarda ahí su cuadrícula
       set('aSpin', a);
     }
     if (panes) set('aPane', surf === SURF.awning ? new Float32Array(n * 4) : paneUV(pos, nor, sf, g.index.array, surf), 4);
@@ -56,6 +57,19 @@ export function bakeModel(root, { slots = {}, beams = {}, spin = false, panes = 
   }
   const geometry = mergeGeometries(parts, false); geometry.computeBoundingSphere();
   return { geometry, colors };
+}
+
+/** Cada óptica suelta (izquierda, derecha…): posición 0…1 dentro de ella y proporción ancho/alto. */
+function lensUV(pos, sf, idx, out) {
+  for (const { of, b } of islands(pos, idx)) { const dx = b[3] - b[0], dz = b[5] - b[2], a = dx > dz ? 0 : 2, w = Math.max(dx, dz, 1e-4), h = Math.max(b[4] - b[1], 1e-4); for (const i of of) { out[i * 3] = (pos[i * 3 + a] - b[a]) / w; out[i * 3 + 1] = (pos[i * 3 + 1] - b[1]) / h; sf[i * 3 + 2] = w / h; } }
+}
+/** Piezas sueltas de una malla (vértices soldados por posición): sus índices y su caja. */
+function islands(pos, idx) {
+  const n = pos.length / 3, id = new Map(), up = Array.from({ length: n }, (_, i) => i), find = (x) => { while (up[x] !== x) x = up[x] = up[up[x]]; return x; }, out = new Map();
+  for (let i = 0; i < n; i++) { const k = `${Math.round(pos[i * 3] * 2e3)},${Math.round(pos[i * 3 + 1] * 2e3)},${Math.round(pos[i * 3 + 2] * 2e3)}`; if (id.has(k)) up[find(i)] = find(id.get(k)); else id.set(k, i); }
+  for (let t = 0; t < idx.length; t += 3) { const a = find(idx[t]); up[find(idx[t + 1])] = a; up[find(idx[t + 2])] = find(a); }
+  for (let i = 0; i < n; i++) { const r = find(i); let o = out.get(r); if (!o) out.set(r, (o = { of: [], b: [1e9, 1e9, 1e9, -1e9, -1e9, -1e9] })); o.of.push(i); for (let k = 0; k < 3; k++) { o.b[k] = Math.min(o.b[k], pos[i * 3 + k]); o.b[k + 3] = Math.max(o.b[k + 3], pos[i * 3 + k]); } }
+  return out.values();
 }
 
 /**

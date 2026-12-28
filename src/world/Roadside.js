@@ -102,6 +102,7 @@ export class Roadside {
     // Luces reales para autos y personajes: siguen a las 4 farolas más cercanas al jugador.
     this.spots = Array.from({ length: 4 }, () => {
       const l = new THREE.SpotLight(this.lampColor, 0, 34, 1.12, 0.7, 1.6);
+      l.shadow.mapSize.set(512, 512); l.shadow.bias = -0.0012; l.shadow.normalBias = 0.1; // sin margen, los costados claros salen rayados
       this.group.add(l, l.target); return l;
     });
   }
@@ -121,12 +122,6 @@ export class Roadside {
     }
     if (best && this.shadowSpots && this.lampLevel > 0.3) {
       best.castShadow = true;
-      if (best.shadow.mapSize.x !== 512) {
-        best.shadow.mapSize.set(512, 512);
-        best.shadow.bias = -0.0005;
-        best.shadow.normalBias = 0.03;
-        best.shadow.map?.dispose(); best.shadow.map = null;
-      }
     }
   }
 

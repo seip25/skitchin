@@ -6,6 +6,7 @@ import { foliageMaterial, SURF } from './shaders/surface.glsl.js';
 import { leafyTree } from './Roadside.js';
 import { bakeModel } from '../assets/bakeModel.js';
 import { loadLods } from '../assets/AssetLoader.js';
+import { PARKED, parkedMaterial } from '../entities/VehicleFactory.js';
 import { canvasTexture, leafyTexture, makeCanvas } from './ProceduralTextures.js';
 
 /*
@@ -70,10 +71,11 @@ export function holeFor(road, turn) {
 }
 
 /** Pinta de blanco la carrocería para que el color de cada auto salga de su instancia. */
+const KINDS = ['sedan', 'van', 'pickup'];
 export function whitePaint(g) { const c = g.attributes.color, f = g.attributes.aSurf; for (let i = 0; i < c.count; i++) if (Math.round(f.getX(i)) === SURF.paint) c.setXYZ(i, 0.82, 0.82, 0.82); return g; }
 
 export class CerroPuente {
-  constructor(city) { this.city = city; this.cars = null; this.fleet = []; this.lods = Promise.all(['sedan', 'van', 'pickup'].map((k) => loadLods(k))); }
+  constructor(city) { this.city = city; this.cars = null; this.fleet = []; this.lods = Promise.all(KINDS.map((k) => loadLods(k))); }
 
   build(R) {
     const C = this.city, first = C.temp.length, P = this.P = via(C.path, R.turn), v = new THREE.Vector3();
@@ -187,8 +189,8 @@ export class CerroPuente {
       if (id !== this.job || !this.on) return;
       const tint = [0xf2f2f0, 0x9aa1a8, 0x2b3036, 0x9c2f2b, 0xd9d5cc, 0x35557d];
       all.forEach((l, k) => {
-        if (!l) return; const n = k ? 5 : 9, geo = this.geo ??= []; geo[k] ??= whitePaint(bakeModel(l[1].scene).geometry);
-        const mesh = this._inst(geo[k], (this.mat ??= vertexPBR({ side: THREE.DoubleSide })), n), list = [];
+        if (!l) return; const n = k ? 5 : 9, geo = this.geo ??= []; geo[k] ??= whitePaint(bakeModel(l[1].scene, PARKED).geometry);
+        const mesh = this._inst(geo[k], parkedMaterial(KINDS[k]), n), list = [];
         for (let i = 0; i < n; i++) { const R = ROADS[(i + k) % 2]; list.push({ R, q: i % 4 < 2 ? 2.6 : -1.4, lat: (hash(i, 61 + k) - 0.5) * 2 * 330, v: 19 + hash(i, 71 + k) * 8 }); mesh.setColorAt(i, new THREE.Color(tint[Math.floor(hash(i, 81 + k) * tint.length)])); }
         this.fleet.push({ mesh, list });
       });

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../../utils/math.js';
+import { STREET, STREET_GLSL } from '../../rendering/StreetProbe.js';
+import { CABIN_GLSL } from './cabin.glsl.js';
 
 /*
  * Aspecto de los materiales por color de vértice: sin UV ni texturas propias, cada superficie recibe
@@ -8,7 +10,7 @@ import { mulberry32 } from '../../utils/math.js';
  */
 
 /** Tipo de superficie por vértice (aSurf.x). `auto` se deduce del metal y la rugosidad. */
-export const SURF = { auto: 0, cloth: 1, concrete: 2, paint: 3, metal: 4, matte: 5, glass: 6, lit: 7, skin: 8, awning: 9, hair: 10, balcony: 11 };
+export const SURF = { auto: 0, cloth: 1, concrete: 2, paint: 3, metal: 4, matte: 5, glass: 6, lit: 7, skin: 8, awning: 9, hair: 10, balcony: 11, lamp: 12, led: 13 };
 
 let grain;
 /** 256² repetible. R = trama de tela, G = grano fino, B = manchas suaves, A = vetas en una dirección. */
@@ -39,6 +41,7 @@ function grainTexture() {
 export const LOOK = {
   get uGrain() { return (this._g ??= { value: grainTexture() }); },
   uRim: { value: new THREE.Color(0, 0, 0) }, uSkin: { value: 0 }, // luz de contorno y película de agua
+  uBusLamp: { value: 0 }, // luz interior de los ómnibus
   uNightLit: { value: 0 }, uWinLit: { value: 0.1 }, // brillo de las ventanas y cuántas hay encendidas
 };
 
@@ -59,18 +62,20 @@ const RIM_GLSL = /* glsl */ `
 /**
  * Inyecta en un material estándar los atributos aMat (rugosidad, metal, emisión) y aSurf (superficie, ranura de color, barniz).
  *   slots: nº de colores intercambiables (pintura, acento, ropa…); spin: ruedas que giran en el vértice; rim: luz de contorno.
+ *   coat: barniz que refleja la calle de verdad (StreetProbe); cabin: vidrios con el interior del vehículo a la vista.
  */
-export function patchSurface(m, { slots = 0, spin = false, rim = false, coat = false } = {}) {
+export function patchSurface(m, { slots = 0, spin = false, rim = false, coat = false, cabin = null } = {}) {
   const u = m.userData.u = { uGlowGain: m.userData.glow ?? { value: 1 } };
   if (slots) { u.uSlot = { value: Array.from({ length: slots }, () => new THREE.Color(1, 1, 1)) }; u.uBeam = { value: new THREE.Vector2(1, 1) }; }
   if (spin) u.uRoll = { value: 0 };
+  if (coat) Object.assign(u, STREET); if (cabin) Object.assign(u, cabin);
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u, { uGrain: LOOK.uGrain, uRim: LOOK.uRim, uSkin: LOOK.uSkin });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec3 aMat, aSurf; varying vec3 vMat, vLoc, vLocN; varying vec2 vSurf;
         ${slots ? `uniform vec3 uSlot[${slots}]; uniform vec2 uBeam;` : ''}
-        ${spin ? 'attribute vec3 aSpin; uniform float uRoll;' : ''}`)
+        ${spin ? 'attribute vec3 aSpin; uniform float uRoll; varying vec2 vLens;' : ''} ${coat ? 'varying vec3 vFlat;' : ''} ${cabin ? 'varying vec3 vRay;' : ''}`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         ${spin ? 'float skC = cos(uRoll * aSpin.z), skS = sin(uRoll * aSpin.z); mat2 skR = mat2(skC, skS, -skS, skC); objectNormal.yz = skR * objectNormal.yz;' : ''}`)
       .replace('#include <color_vertex>', `#include <color_vertex>
@@ -78,11 +83,21 @@ export function patchSurface(m, { slots = 0, spin = false, rim = false, coat = f
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vMat = aMat; vSurf = aSurf.xz; vLoc = position; vLocN = normal;
         ${slots ? 'if (aSurf.y > 90.0) vMat.z *= aSurf.y < 91.5 ? uBeam.x : uBeam.y;' : ''}
-        ${spin ? 'transformed.yz = aSpin.xy + skR * (transformed.yz - aSpin.xy);' : ''}`);
+        ${spin ? 'transformed.yz = aSpin.xy + skR * (transformed.yz - aSpin.xy); vLens = aSpin.xy;' : ''}`)
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        ${coat ? `vec4 skP = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          skP = instanceMatrix * skP;
+        #endif
+        vFlat = (modelMatrix * skP).xyz;` : ''}
+        ${cabin ? `vRay = mvPosition.xyz * mat3(modelViewMatrix);
+        #ifdef USE_INSTANCING
+          vRay = vRay * mat3(instanceMatrix);
+        #endif` : ''}`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vMat, vLoc, vLocN; varying vec2 vSurf; uniform float uGlowGain, uSkin; uniform vec3 uRim;\n${GRAIN_GLSL}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vMat, vLoc, vLocN; varying vec2 vSurf; uniform float uGlowGain, uSkin; uniform vec3 uRim;\n${spin ? 'varying vec2 vLens;' : ''}\n${GRAIN_GLSL}\n${coat ? STREET_GLSL : ''}\n${cabin ? CABIN_GLSL : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        float skT = floor(vSurf.x + 0.5), skRough = vMat.x, skMetal = vMat.y, skH = 0.0, skCoat = vSurf.y;
+        float skT = floor(vSurf.x + 0.5), skRough = vMat.x, skMetal = vMat.y, skH = 0.0, skCoat = vSurf.y, skGlow = 1.0; vec3 skIn = vec3(0.0), skTilt = vec3(0.0);
         if (skT < 0.5) skT = skMetal > 0.5 ? 4.0 : skRough > 0.62 ? 5.0 : 0.0;
         vec3 skW = pow(abs(normalize(vLocN)), vec3(5.0)); skW /= skW.x + skW.y + skW.z;
         bool skCloth = skT == 1.0; vec4 skA = skTri(vLoc * (skCloth ? 6.5 : 3.6), skW), skB = skTri(vLoc * (skCloth ? 1.7 : 0.62) + 0.37, skW);
@@ -92,24 +107,44 @@ export function patchSurface(m, { slots = 0, spin = false, rim = false, coat = f
           diffuseColor.rgb *= (0.72 + 0.4 * skA.r) * (0.82 + 0.34 * skB.b) * (0.9 + 0.2 * smoothstep(0.0, 0.35, fold));
         } else if (skT == 2.0) { skH = skA.g * 0.0022; skRough = clamp(0.84 + (skB.b - 0.5) * 0.3, 0.0, 1.0); diffuseColor.rgb *= (0.8 + 0.4 * skB.b) * (0.9 + 0.2 * skA.g);
         } else if (skT == 3.0) { // laca: piel de naranja, roña que sube desde los zócalos y barniz más opaco donde está sucia
-          float dirt = smoothstep(0.78, 0.12, vLoc.y + (skB.b - 0.5) * 0.55) * (0.45 + 0.55 * skA.b); dirt = max(dirt * 0.8, smoothstep(0.62, 0.95, skB.b) * 0.16);
-          skH = skB.b * 0.0016 + skA.g * 0.00007; skRough = clamp(skRough + (skA.b - 0.5) * 0.16 + (skA.a - 0.5) * 0.08 + dirt * 0.5, 0.05, 1.0);
+          float dirt = smoothstep(0.78, 0.12, vLoc.y + (skB.b - 0.5) * 0.55) * (0.45 + 0.55 * skA.b); dirt = max(dirt * ${coat ? '0.6' : '0.8'}, smoothstep(0.62, 0.95, skB.b) * ${coat ? '0.07' : '0.16'});
+          skH = skB.b * 0.0016 + skA.g * 0.00007; skRough = clamp(skRough + (skA.b - 0.5) * ${coat ? '0.05' : '0.16 + (skA.a - 0.5) * 0.08'} + dirt * 0.5, 0.05, 1.0);
           skCoat *= 1.0 - dirt * 0.8; skMetal *= 1.0 - dirt * 0.7; diffuseColor.rgb = mix(diffuseColor.rgb * (0.93 + 0.14 * skB.b), vec3(0.085, 0.074, 0.062), dirt * 0.62);
         } else if (skT == 4.0) { skH = skA.g * 0.00012; skRough = clamp(skRough + (skA.a - 0.5) * 0.3 + (skB.b - 0.42) * 0.22, 0.06, 1.0); diffuseColor.rgb *= 0.78 + 0.32 * skB.b;
         } else if (skT == 5.0) { skH = skA.g * 0.0009; skRough = clamp(skRough + (skA.g - 0.5) * 0.24, 0.2, 1.0); diffuseColor.rgb *= 0.8 + 0.4 * skB.b;
         } else if (skT == 8.0) { skH = skA.g * 0.00025; skRough = clamp(skRough + 0.1 + (skA.b - 0.5) * 0.22, 0.3, 1.0); diffuseColor.rgb *= mix(vec3(0.93, 0.86, 0.84), vec3(1.05, 1.03, 1.02), skB.b);
         } else if (skT == 10.0) { float hv = texture2D(uGrain, vec2(atan(vLoc.x, vLoc.z) * 0.8, vLoc.y * 0.6)).a; skH = hv * 0.0035; skRough = 0.62 + hv * 0.25; diffuseColor.rgb *= 0.55 + 0.8 * hv;
+        ${spin ? `} else if (skT == 12.0) { // óptica: carcasa cromada, lupa o celdas de LED y borde encendido
+          float asp = max(vSurf.y, 0.2); vec2 lp = vec2(vLens.x * asp, vLens.y), lc = vec2(asp * 0.5, 0.5); bool front = vColor.b > vColor.r * 0.5; vec2 e = min(lp, vec2(asp, 1.0) - lp); float edge = 1.0 - smoothstep(0.10, 0.17, min(e.x, e.y));
+          if (front) { vec2 c = vec2(abs(lp.x - lc.x) - asp * 0.2, lp.y - 0.5); float r = length(c), core = 1.0 - smoothstep(0.2, 0.27, r), ring = smoothstep(0.27, 0.3, r) * (1.0 - smoothstep(0.34, 0.38, r)), drl = 1.0 - smoothstep(0.05, 0.1, abs(lp.y - 0.13));
+            diffuseColor.rgb = mix(vec3(0.42), vec3(0.03), max(ring, core * 0.6)); skRough = mix(0.16, 0.05, core); skMetal = 1.0 - core; skTilt = vec3(sin(lp.x * 40.0), sin(lp.y * 25.0), 0.0) * 0.3 * (1.0 - max(core, ring)); skGlow = core * 1.25 + drl * 0.55 + 0.05; }
+          else { vec2 g = abs(fract(lp * vec2(5.0, 4.0)) - 0.5); float cell = 1.0 - smoothstep(0.24, 0.46, max(g.x, g.y)); diffuseColor.rgb = vec3(0.24, 0.006, 0.005); skRough = 0.1; skMetal = 0.2; skGlow = 0.26 + 1.0 * cell + 1.1 * edge; }
+          skCoat = 1.0;
+        ${cabin ? `} else if (skT == 13.0) { // cartel de LED: una columna de 7 puntos por número de uLed
+          if (abs(vLocN.z) > 0.6 && uLedN > 0.0) { vec2 g = vec2((vLocN.z < 0.0 ? 1.0 - vLens.x : vLens.x) * (uLedN + 4.0) - 2.0, (1.0 - vLens.y) * 10.0 - 1.5), k = floor(g), fr = fract(g) - 0.5; float px = fwidth(g.x), on = 0.0;
+            if (k.x >= 0.0 && k.x < uLedN && k.y >= 0.0 && k.y < 7.0) on = mod(floor(uLed[int(k.x)] / exp2(k.y)), 2.0); on *= mix(1.0 - smoothstep(0.32, 0.5, length(fr)), 0.72, smoothstep(0.35, 0.9, px));
+            skGlow = uLedDark > 0.5 ? 0.03 + on * 1.6 : 0.42 * (1.0 - on * 0.96); diffuseColor.rgb *= uLedDark > 0.5 ? 0.2 : 1.0 - on * 0.95; }` : ''}` : ''}
         } else { skRough = clamp(skRough + (skB.b - 0.5) * 0.12, 0.03, 1.0); }
+        ${cabin ? `if (skT == 6.0) { // vidrio: se ve la cabina y, del otro lado, la calle
+          float far = length(vViewPosition); vec3 rd = normalize(vRay), wd = inverseTransformDirection(normalize(-vViewPosition), viewMatrix), amb = textureLod(uStreet, vec3(0.0, 1.0, 0.0), uStreetA.w).rgb * 0.6 + textureLod(uStreet, vec3(uStreetA.x, 0.25, uStreetA.y), uStreetA.w).rgb * 0.4;
+          vec4 cb = cabin(vLoc, rd, amb, uCabLamp, step(far, 60.0)); skIn = (cb.rgb + (cb.a > 0.0 ? streetTap(wd, 1.0) * cb.a * 0.5 : vec3(0.0))) * vec3(0.52, 0.56, 0.55); diffuseColor.rgb = vec3(0.004); skMetal = 0.0; skRough = 0.04; skCoat = 1.0; }` : ''}
+        ${coat ? `if (skT == 3.0) { float px = length(fwidth(vLoc)); if (px < 0.012) { vec3 fc = floor(vLoc * 260.0); vec3 fk = fract(sin(vec3(dot(fc, vec3(127.1, 311.7, 74.7)), dot(fc, vec3(269.5, 183.3, 246.1)), dot(fc, vec3(113.5, 271.9, 124.6)))) * 43758.5453) - 0.5; skTilt = fk * 0.34 * (1.0 - smoothstep(0.002, 0.012, px)); } } // escamas de la pintura metalizada` : ''}
         if (uSkin > 0.0 && skT != 6.0 && skMetal < 0.5) { // mojado: lo poroso oscurece, todo se alisa
           float wetK = uSkin * (0.55 + 0.45 * skB.b); diffuseColor.rgb *= 1.0 - wetK * (skT == 3.0 || skT == 0.0 ? 0.08 : 0.34); skRough = mix(skRough, skRough * 0.5, wetK * (skT == 8.0 || skT == 10.0 ? 0.6 : 0.85)); }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * skRough;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness * skMetal;')
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = skBump(normal, -vViewPosition, skH, faceDirection);')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vColor.rgb * vMat.z * uGlowGain;');
-    if (coat) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat *= clamp(skCoat, 0.0, 1.0); material.clearcoatRoughness = clamp(material.clearcoatRoughness + (skB.b - 0.4) * 0.12, 0.045, 1.0);');
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = skBump(normal, -vViewPosition, skH, faceDirection); normal = normalize(normal + skTilt);')
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vColor.rgb * vMat.z * uGlowGain * skGlow + skIn;');
+    if (coat) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat *= clamp(skCoat, 0.0, 1.0); material.clearcoatRoughness = clamp(material.clearcoatRoughness + (skB.b - 0.4) * 0.12, 0.03, 1.0); material.clearcoatF0 = vec3(0.065);')
+      .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+        if (uStreetP.w > 0.5) {
+          radiance = streetTap(inverseTransformDirection(reflect(-geometryViewDir, geometryNormal), viewMatrix), streetLod(material.roughness));
+          clearcoatRadiance = streetTap(inverseTransformDirection(reflect(-geometryViewDir, geometryClearcoatNormal), viewMatrix), streetLod(material.clearcoatRoughness) - 1.0);
+        }`);
+    if (cabin) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )', '#if 0')); // la luz de freno va dentro de la carrocería: no tiene que encender sus espejos ni su caja
     if (rim) sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', RIM_GLSL);
   };
-  m.customProgramCacheKey = () => `surface-${slots}-${+spin}-${+rim}-${+coat}`;
+  m.customProgramCacheKey = () => `surface-${slots}-${+spin}-${+rim}-${+coat}-${+!!cabin}`;
   return m;
 }
 

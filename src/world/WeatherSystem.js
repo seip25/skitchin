@@ -141,7 +141,7 @@ export class WeatherSystem {
     car.acc2 = (car.acc2 ?? 0) + k * dt * 260; const h = car.veh.group.rotation.y, sx = Math.cos(h), sz = -Math.sin(h), fx = -Math.sin(h), fz = -Math.cos(h), p = car.veh.group.position, sp = car.veh.spec;
     while (car.acc2 > 1) {
       car.acc2--; const side = Math.random() < 0.5 ? -1 : 1, rear = Math.random() < 0.7 ? 1 : 0, d = car.L / 2 - sp.axle[rear] - 0.35, lx = side * (car.W / 2 - 0.12);
-      const out = side * (0.5 + Math.random() * 1.9), carry = car.v * (0.5 + Math.random() * 0.35), up = 0.7 + Math.random() * 2.1;
+      const fan = Math.min(1.2, Math.max(0, k - 0.5)), out = side * (0.5 + Math.random() * 1.9) * (1 + fan * 1.3), carry = car.v * (0.5 + Math.random() * 0.35), up = (0.7 + Math.random() * 2.1) * (1 + fan * 0.5); // fan: al pisar un charco el agua se abre en abanico
       this.emit(p.x + sx * lx + fx * d, 0.12, p.z + sz * lx + fz * d, fx * carry + sx * out, up, fz * carry + sz * out, 0.55 + Math.random() * 0.75, 0.16 + Math.random() * 0.24, 0.27 + 0.27 * Math.min(k, 1.4), rear && car.dir > 0 ? car.tail * 0.18 : 0);
     }
   }

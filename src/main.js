@@ -22,6 +22,7 @@ import { StreetLife } from './entities/StreetLife.js';
 import { RealCity, realStage } from './world/Uruguay.js';
 import { TrafficSystem } from './entities/TrafficSystem.js';
 import { PlanarReflection } from './rendering/PlanarReflection.js';
+import { StreetProbe } from './rendering/StreetProbe.js';
 import { PostProcessing } from './rendering/PostProcessing.js';
 import { HUD } from './ui/HUD.js';
 import { HOUR_LABEL, SettingsPanel, SKY_LABEL } from './ui/SettingsPanel.js';
@@ -60,7 +61,7 @@ class Game {
     await say('CORREDORES…'); this.player = new Player(scene, this.path, this._events()); await nextFrame(); this.rivals = new Rivals(scene, this.path);
     this.rig = new CameraRig(this.path); this.camera = this.rig.camera; this.camera.layers.enableAll(); scene.add(this.camera);
 
-    this.reflection = new PlanarReflection(renderer, scene, this.road.uniforms);
+    this.reflection = new PlanarReflection(renderer, scene, this.road.uniforms); this.street = new StreetProbe(renderer, scene, this.road.uniforms); this.street.hidden = [this.traffic.group];
     this.post = new PostProcessing(renderer, scene, this.camera, this.settings);
     this.hud = new HUD(renderer, scene, this.rig.mirror, this.road.uniforms); this.panel = new SettingsPanel(this.settings);
     this.touch = new TouchControls(this.input); addEventListener('touchstart', () => { this.coarse = true; }, { once: true, passive: true, capture: true }); // portátiles con pantalla táctil
@@ -77,7 +78,7 @@ class Game {
       if (n) { l.shadow.mapSize.set(n, n); l.shadow.map?.dispose(); l.shadow.map = null; }
     });
     s.watch('rain', () => this._water()); s.watch('puddles', () => this._water()); s.watch('hour', () => this._look()); s.watch('sky', () => this._look());
-    s.watch('reflections', (v) => this.reflection.setScale(v));
+    s.watch('reflections', (v) => { this.reflection.setScale(v); this.street.setSize(v >= 0.6 ? 192 : 96); this.street.every = v >= 0.6 ? 3 : 5; });
     s.watch('scale', () => { this.dyn = 1; this.ceil = 1; this.resize(); }); s.watch('adaptive', (v) => { if (!v) { this.dyn = 1; this.resize(); } });
     addEventListener('resize', () => this.resize());
     this.env.onThunder = (d) => this.audio.thunder(d); this.traffic.onHonk = () => this.audio.honk(); this.crossings.onScare = () => this.audio.scare(); this.life.onSteal = () => { this.audio.scare(); this.hud.toast('¡LE ARREBATARON EL CELULAR!', 0, 1); }; this.life.onRescue = () => this.audio.punch(true); this.audio.onSong = (s) => this.hud.toast(`♪ ${s.name}`, 0, 1);
@@ -95,7 +96,7 @@ class Game {
     this.stageIndex = i; this.stage = STAGES[i]; const real = this.stage.real ? realStage(this.stage.id) : null; this.path.reset(11 + i * 37 + this.level * 5, real?.heads); setRoute(real?.crossings ?? null); relieve.setStage(real, this.path);
     this.slowT = 0; this.tempo = 1;
     calzada.setStage(this.stage); this.road.setStage(this.stage); this.env.setStage(this.stage); this.roadside.setStage(this.stage); this.uruguay.setStage(this.stage); this.traffic.setStage(this.stage); this._look();
-    this.player.reset(); this.rivals.reset(this.level); this.traffic.reset(0); this.crossings.reset(); this.life.setStage(real && this.uruguay.people); this.hud.frame = 0; this.raceTime = 0; this.hurt = 0; this._syncMenu();
+    this.player.reset(); this.rivals.reset(this.level); this.traffic.reset(0); this.crossings.reset(); this.life.setStage(real && this.uruguay.people); this.hud.frame = 0; this.raceTime = 0; this.hurt = 0; this.street.reset(); this._syncMenu();
   }
   /** Hora y clima. En AUTO la hora sale del reloj del dispositivo y el clima se sortea antes de cada carrera. */
   _look() {
@@ -105,7 +106,7 @@ class Game {
       const skyKey = (this.stage.hours?.[hour] ? this.stage.id : '') + hour + sky, bake = skyKey !== this.skyBakeKey; this.skyBakeKey = skyKey;
       this.env.setLook(look, bake);
       for (const x of [this.roadside, this.traffic, this.crossings, this.weather, this.uruguay]) x.setLook(look);
-      this.road.uniforms.uWet.value = look.wet; s.factor = { rain: look.rain, puddles: look.puddles }; this._water();
+      this.road.uniforms.uWet.value = look.wet; s.factor = { rain: look.rain, puddles: look.puddles }; this._water(); this.street.reset();
     }
     this._syncMenu();
   }
@@ -220,7 +221,7 @@ class Game {
 
   render(dt) {
     const r = this.renderer; r.info.reset(); r.shadowMap.needsUpdate = this.settings.get('shadows') > 0; // la consume el primer pase
-    relieve.flat(() => this.reflection.render(relieve.on ? this.rig.flat : this.camera)); this.post.render(dt);
+    this.street.update(this.path, this.player.s); relieve.flat(() => this.reflection.render(relieve.on ? this.rig.flat : this.camera)); this.post.render(dt);
     if (this.state !== 'menu' && !$('hud').hidden) this.hud.renderMirror();
   }
 

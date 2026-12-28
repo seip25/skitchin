@@ -39,7 +39,7 @@ uniform float uTime, uRain, uPuddleTh, uPlanarOn, uFlash, uWet; uniform vec2 uCr
 uniform vec2 uTile, uFocal;
 uniform vec4 uCars[${MAX_ROAD_CARS}];   // lat, s, semiancho, semilargo
 uniform vec3 uRiders[6];                 // lat, s, opacidad de la sombra de contacto
-uniform vec4 uCarFx[${MAX_ROAD_CARS}];  // sentido, luz trasera, faros, -
+uniform vec4 uCarFx[${MAX_ROAD_CARS}];  // sentido, luz trasera, faros, velocidad
 ${NOISE_GLSL}
 ${ANCHO_GLSL}
 ${PUDDLE_GLSL}
@@ -96,8 +96,8 @@ alb *= 1.0 - ruts * 0.14;
 alb = mix(alb, vec3(0.006), macro.r * 0.75);            // brea en las grietas
 
 // --- agua ---
-float field = puddleField(rp) + (0.5 - orm.b) * 0.12 + macro.r * 0.12;
-float water = smoothstep(uPuddleTh, uPuddleTh + 0.24, field) * smoothstep(0.0, 0.2, uWet);
+float field = puddleField(rp) + (0.5 - orm.b) * 0.1 + macro.r * 0.1;
+float water = smoothstep(uPuddleTh, uPuddleTh + 0.15, field) * smoothstep(0.0, 0.2, uWet);
 float film = clamp(0.25 + smoothstep(uPuddleTh - 1.1, uPuddleTh + 0.1, field) * 0.75, 0.0, 1.0) * uWet;
 
 // --- pintura vial gastada, con antialiasing analítico ---
@@ -130,7 +130,7 @@ alb = mix(alb, vec3(0.55, 0.56, 0.54), white);
 alb = mix(alb, vec3(0.58, 0.34, 0.035), yellow);
 float paint = max(white, yellow);
 
-alb *= mix(1.0, 0.5, film) * mix(1.0, 0.55, water);     // el agua oscurece el poro y absorbe luz
+alb *= mix(1.0, 0.5, film) * mix(1.0, 0.42, water);     // el agua oscurece el poro y absorbe luz
 diffuseColor.rgb = alb * mix(1.45, 1.0, uWet); // seco: gris más claro
 `;
 export const ROAD_ROUGHNESS = /* glsl */ `
@@ -150,6 +150,13 @@ vec2 wn = vec2(0.0);
 if (near > 0.0 && uRain > 0.0) wn += rainRipples(rp) * near * 0.42;
 float wt = uTime * 1.3;
 wn += vec2(snoise(rp * vec2(1.3, 0.7) + vec2(wt * 0.5, wt)), snoise(rp * vec2(0.9, 0.8) + vec2(-wt * 0.7, wt * 0.6) + 31.0)) * 0.012;
+if (near > 0.0 && water > 0.02) { // estela en V que abren las ruedas y los patines
+  for (int i = 0; i < ${MAX_ROAD_CARS}; i++) {
+    vec4 c = uCars[i]; if (c.w <= 0.0) continue; vec2 d = rp - c.xy; d.y *= uCarFx[i].x; float b = c.w * 0.65 - d.y; if (b < 0.0 || b > 16.0 || abs(d.x) > 7.0) continue;
+    float e = abs(d.x) - c.z * 0.8 - b * 0.2; wn += vec2(sign(d.x), -0.35) * sin(e * 8.0 - b * 0.6) * exp(-e * e * 0.7 - b * 0.2) * min(uCarFx[i].w * 0.1, 1.0) * near * 0.24;
+  }
+  for (int i = 0; i < 6; i++) { vec2 d = rp - uRiders[i].xy; float b = -d.y + 0.3; if (b < 0.0 || b > 7.0 || abs(d.x) > 3.0) continue; float e = abs(d.x) - 0.12 - b * 0.16; wn += vec2(sign(d.x), -0.3) * sin(e * 20.0) * exp(-e * e * 7.0 - b * 0.45) * uRiders[i].z * near * 0.16; }
+}
 wn = wn * (0.12 + 0.88 * water) + nb.xy * (1.0 - water) * 0.34;
 clearcoatNormal = normalize(tbn * vec3(wn, 1.0));
 `;
@@ -157,7 +164,7 @@ export const ROAD_PHYSICAL = /* glsl */ `
 float farBlur = smoothstep(14.0, 120.0, camDist);
 material.clearcoat = mix((0.35 + 0.65 * film) * smoothstep(0.0, 0.6, uWet), 1.0, water); // seco: sin barniz
 material.clearcoatRoughness = clamp(mix(0.4 - 0.2 * film + 0.08 * orm.g, 0.02 + 0.07 * farBlur * uRain, water), 0.02, 1.0);
-material.clearcoatF0 = vec3(0.03); // agua: IOR 1.33 da 0.02, algo exagerado a propósito
+material.clearcoatF0 = vec3(mix(0.03, 0.06, water)); // agua: IOR 1.33 da 0.02, algo exagerado a propósito
 `;
 export const ROAD_REFLECTION = /* glsl */ `
 if (uPlanarOn > 0.5) {

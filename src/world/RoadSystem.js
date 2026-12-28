@@ -59,7 +59,8 @@ export class RoadSystem {
         .replace('#include <common>', `#include <common>\n${G.ROAD_VERT_PARS}`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>\n${G.ROAD_VERT_MAIN}`);
       // Las farolas llegan por lampPools(); quitar los SpotLight reales del asfalto ahorra mucho en fragment.
-      const lights = THREE.ShaderChunk.lights_fragment_begin.replace('#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )', '#if 0');
+      // La luz de freno (puntual) tiñe la calle, pero su brillo en el agua lo da el reflejo planar: sin esto queda un punto rojo suelto.
+      const lights = THREE.ShaderChunk.lights_fragment_begin.replace('#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )', 'clearcoatSpecularDirect = vec3( 0.0 );\n#if 0');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <clearcoat_pars_fragment>', `#include <clearcoat_pars_fragment>\n${G.ROAD_FRAG_PARS}`)
         .replace('#include <map_fragment>', G.ROAD_ALBEDO)

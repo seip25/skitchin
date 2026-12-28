@@ -34,7 +34,7 @@ const HOURS = {
 // cover = nubosidad, wet = película de agua, puddles y rain multiplican lo elegido en Ajustes. odds = probabilidad en AUTO.
 const SKIES = {
   despejado: { cover: 0.24, wet: 0, puddles: 0, rain: 0, wind: 0.8, haze: 0.55, odds: 0.4 },
-  nublado: { cover: 0.72, wet: 0.3, puddles: 0.45, rain: 0, wind: 1.4, haze: 0.8, odds: 0.25 }, // paró de llover hace un rato
+  nublado: { cover: 0.72, wet: 0.3, puddles: 0.62, rain: 0, wind: 1.4, haze: 0.8, odds: 0.25 }, // paró de llover hace un rato
   lluvia: { cover: 0.92, wet: 1, puddles: 0.9, rain: 0.6, wind: 1.6, haze: 1, odds: 0.2 },
   tormenta: { cover: 1, wet: 1, puddles: 1, rain: 1, wind: 2.6, haze: 1, thunder: true, dim: 0.72, odds: 0.15 },
 };

@@ -4,6 +4,7 @@ import { box, cyl, merge, part, rbox, rod, tube, vertexPBR } from '../utils/geom
 import { canvasTexture, dropletNormals, makeCanvas } from '../world/ProceduralTextures.js';
 import { ASSETS, fitToLength, loadLods, loadModel } from '../assets/AssetLoader.js';
 import { BEAM, bakeModel } from '../assets/bakeModel.js';
+import { LOOK } from '../world/shaders/surface.glsl.js';
 
 /*
  * Autos procedurales. La carrocería es un loft: para cada distancia d desde la trompa se arma una sección
@@ -341,6 +342,28 @@ function bakedCar(kind, length, level, gltf) {
   })());
 }
 
+/** Letras de 5 × 7 puntos: cinco columnas por letra, el bit bajo es la fila de arriba. */
+const FONT = { 1: [0, 66, 127, 64, 0], 2: [66, 97, 81, 73, 70], 5: [39, 69, 69, 69, 57], C: [62, 65, 65, 65, 34], E: [127, 73, 73, 73, 65], R: [127, 9, 25, 41, 70], O: [62, 65, 65, 65, 62], T: [1, 1, 127, 1, 1], A: [126, 17, 17, 17, 126], X: [99, 20, 8, 20, 99], I: [0, 65, 127, 65, 0], Y: [7, 8, 112, 8, 7], ' ': [0, 0, 0] };
+const TRUCK_DECK = [[0, 1.75], [0.9, 2.4], [1.5, 2.9], [1.95, 3.25], [7.6, 3.25]];
+const BUS_SIGN = { intl: '25 CITY', uy: '125 CERRO' };
+const ledText = (t) => { const c = [...t].flatMap((k) => [...FONT[k], 0]).slice(0, 64), n = Math.max(0, c.length - 1); while (c.length < 64) c.push(0); return { uLed: { value: c }, uLedN: { value: n } }; };
+
+/** Cabina de cada vehículo para cabin.glsl.js: z delantera y trasera, semiancho, techo · cintura, asiento, z de la primera fila, paso · filas, x de butaca. */
+const CABIN = {
+  sedan: [-0.72, 1.5, 0.8, 1.4, 0.93, 0.5, 0.2, 0.95, 2, 0.38], suv: [-0.85, 2.3, 0.84, 1.66, 1.12, 0.68, 0.1, 1.0, 2, 0.41], van: [-1.5, -0.35, 0.88, 2.1, 1.22, 0.86, -0.6, 1.0, 1, 0.45],
+  sport: [-0.55, 1.4, 0.82, 1.2, 0.86, 0.33, 0.42, 1.0, 1, 0.38], pickup: [-1.05, 0.62, 0.86, 1.74, 1.14, 0.72, -0.2, 0.75, 2, 0.42], bus: [-5.8, 5.8, 1.24, 2.62, 1.2, 0.98, -4.75, 0.9, 12, 0.72], truck: [-3.78, -1.95, 1.04, 2.24, 1.34, 0.98, -2.45, 1.0, 1, 0.5],
+};
+CABIN.taxi = CABIN.sedan;
+const cabinOf = (kind, people) => { const c = CABIN[kind]; return { uCabA: { value: new THREE.Vector4(...c.slice(0, 4)) }, uCabB: { value: new THREE.Vector4(...c.slice(4, 8)) }, uCabC: { value: new THREE.Vector4(c[8], c[9], people, Math.random() * 50) }, uCabLamp: kind === 'bus' ? LOOK.uBusLamp : NO_LAMP, ...ledText(kind === 'bus' ? BUS_SIGN.intl : kind === 'taxi' ? 'TAXI' : ''), uLedDark: { value: +(kind === 'bus') } }; }, NO_LAMP = { value: 0 };
+
+const parked = {};
+/** Material de los vehículos quietos o lejanos, instanciados: mismos reflejos y vidrios, sin nadie adentro y con las luces apagadas. */
+export function parkedMaterial(kind) {
+  if (!parked[kind]) { const m = parked[kind] = vertexPBR({ coat: true, rim: true, spin: true, slots: 1, cabin: cabinOf(kind, 0), side: THREE.DoubleSide }); m.userData.u.uBeam.value.set(0.02, 0.12); }
+  return parked[kind];
+}
+export const PARKED = { beams: { headlight: BEAM.head, taillight: BEAM.tail }, spin: true }; // opciones de bakeModel que pide ese material
+
 // Ómnibus de Montevideo sin logos: [carrocería, pollera, filete]
 const UY_BUS = [[0xe9ebea, 0x1b2c55, 0xb92a2a], [0xe8b820, 0x1d4fa6, 0x1d4fa6], [0xe9ebea, 0xb81822, 0x1e82d2]];
 
@@ -350,7 +373,8 @@ export class Vehicle {
     const a = assets(kind), v = a.v;
     this.kind = kind; this.spec = v; this.region = 'intl'; this.length = v.L; this.width = v.W; this.height = a.height - 0.06;
     // Altura a la que pisa el patinador si aterriza encima.
-    this.deck = (d) => (v.roof ? interp(v.roof, clamp(d, 0, v.L)) : kind === 'truck' && d < 1.9 ? 2.25 : v.H);
+    // Alturas pisables: siguen los modelos (caja abierta de la pickup, cabina con deflector del camión).
+    this.deck = (d) => (v.bed && d > v.bed[0] + 0.12 && d < v.bed[1] - 0.08 ? 0.79 : v.roof ? interp(v.roof, clamp(d, 0, v.L)) : kind === 'truck' ? interp(TRUCK_DECK, clamp(d, 0, v.L)) : v.H);
     this.material = bodyMaterial(a, 0xffffff);
     detailMat ??= vertexPBR();
     this.group = new THREE.Group(); this.chassis = new THREE.Group();
@@ -375,13 +399,14 @@ export class Vehicle {
     if (this.kind === 'taxi') {
       this.material.color.set(uy ? 0xeeeeea : 0xe0a008); c[S.paint_roof - 1].set(uy ? 0xf0a41c : 0xe0a008); // taxi montevideano actual: blanco con techo amarillo
     } else if (this.kind === 'bus') {
+      const u = this.modelMat.userData.u, t = ledText(BUS_SIGN[this.region] ?? BUS_SIGN.intl); u.uLed.value = t.uLed.value; u.uLedN.value = t.uLedN.value;
       const l = uy ? UY_BUS[this.busLivery ?? 0] : [null, 0x0d4c8c, 0xf2b01e]; c[S.paint_accent - 1].set(l[1]); c[S.paint_stripe - 1].set(l[2]); this.material.color.set(l[0] ?? this.spec.paint ?? 0xffffff);
     }
   }
   /** Sustituye la malla procedural por un .glb (ver AssetLoader.js), fundido en una sola malla: una llamada por auto y por pase. */
   attachModel(gltf) {
     const b = bakedCar(this.kind, this.length, 0, gltf), S = CAR_SLOTS;
-    const m = this.modelMat = vertexPBR({ coat: true, rim: true, spin: true, slots: 4, side: THREE.DoubleSide }), u = m.userData.u;
+    const m = this.modelMat = vertexPBR({ coat: true, rim: true, spin: true, slots: 4, cabin: cabinOf(this.kind, this.kind === 'bus' ? 0.75 : this.kind === 'taxi' ? 0.6 : 0.45), side: THREE.DoubleSide }), u = m.userData.u;
     for (const k in b.colors) u.uSlot.value[k - 1].copy(b.colors[k]);
     u.uSlot.value[S.paint - 1] = this.material.color; // el mismo objeto: repaint() y setRegion() llegan solos
     this.lod = 0; this.lods = [b.geometry]; this.modelLoaded = true;

@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { CURB_H, LAMP_SPACING, LAYER_NO_REFLECT } from '../config.js';
-import { box, cyl, merge, part, rod, vertexPBR } from '../utils/geometry.js';
+import { box, cyl, merge, part, rod } from '../utils/geometry.js';
 import { hash } from '../utils/math.js';
 import { SURF } from './shaders/surface.glsl.js';
 import { bakeModel } from '../assets/bakeModel.js';
 import { loadLods } from '../assets/AssetLoader.js';
 import { whitePaint } from './CerroPuente.js';
+import { PARKED, parkedMaterial } from '../entities/VehicleFactory.js';
 import { canvasTexture, makeCanvas } from './ProceduralTextures.js';
 
 /*
@@ -77,8 +78,8 @@ export function mergeUV(gs) {
 
 /** Modelo con pintura propia (ómnibus, taxi): el color de cada ranura queda en los vértices. */
 export function dressed(l, pal) {
-  const g = bakeModel(l.scene, { slots: { bus_body: 1, paint_accent: 2, paint_stripe: 3, paint: 1, paint_roof: 2 } }).geometry, c = g.attributes.color, f = g.attributes.aSurf, t = pal.map((x) => new THREE.Color(x));
-  for (let i = 0; i < c.count; i++) { const k = f.getY(i); if (k) { c.setXYZ(i, c.getX(i) * t[k - 1].r, c.getY(i) * t[k - 1].g, c.getZ(i) * t[k - 1].b); f.setY(i, 0); } } return g;
+  const g = bakeModel(l.scene, { slots: { bus_body: 1, paint_accent: 2, paint_stripe: 3, paint: 1, paint_roof: 2 }, ...PARKED }).geometry, c = g.attributes.color, f = g.attributes.aSurf, t = pal.map((x) => new THREE.Color(x));
+  for (let i = 0; i < c.count; i++) { const k = f.getY(i); if (k && k < 90) { c.setXYZ(i, c.getX(i) * t[k - 1].r, c.getY(i) * t[k - 1].g, c.getZ(i) * t[k - 1].b); f.setY(i, 0); } } return g;
 }
 
 export class CerroAvenida {
@@ -317,13 +318,13 @@ export class CerroAvenida {
     const id = (this.job = (this.job ?? 0) + 1), P = this.city.path, v = new THREE.Vector3(), M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1);
     this.lods.then((all) => {
       if (id !== this.job || !this.on) return; const G = this.geo ??= {}, dress = (key, l, pal) => (G[key] ??= dressed(l, pal));
-      const add = (geo, list) => { const m = this._inst(geo, (this.carMat ??= vertexPBR({ side: THREE.DoubleSide })), list.length); list.forEach(([s, lat, yaw, col], i) => { P.toWorld(s, lat, 0.1, v); m.setMatrixAt(i, M.compose(v, q.setFromEuler(e.set(0, -P.heading(s) + yaw, 0)), one)); m.setColorAt(i, new THREE.Color(col ?? 0xffffff)); }); this.meshes.push(m); };
+      const add = (kind, geo, list) => { const m = this._inst(geo, parkedMaterial(kind), list.length); list.forEach(([s, lat, yaw, col], i) => { P.toWorld(s, lat, 0.1, v); m.setMatrixAt(i, M.compose(v, q.setFromEuler(e.set(0, -P.heading(s) + yaw, 0)), one)); m.setColorAt(i, new THREE.Color(col ?? 0xffffff)); }); this.meshes.push(m); };
       const [bus, taxi, sedan, pick, truck] = all, T = Math.PI / 2 - TERMINAL;
-      if (bus) { add(dress('busA', bus[0], [0xe8b820, 0x1d4fa6, 0x1d4fa6]), [[986, 27, T], [978, 43, T], [1001.5, 41, T]]); add(dress('busB', bus[0], [0xe9ebea, 0x1b2c55, 0xb92a2a]), [[970.5, 26, T], [1008, 26, T + 0.05]]); }
-      if (taxi) add(dress('taxi', taxi[0], [0xeeeeea, 0xf0a41c]), [[757, 17, 0], [763, 17, 0], [769, 17, 0], [1140, 23.4, Math.PI]]);
-      if (sedan) add((G.sedan ??= whitePaint(bakeModel(sedan[1].scene).geometry)), [[752, 24, 1.57, 0xf2f2f0], [758, 24, 1.57, 0x9aa1a8], [764, 24, 1.57, 0x9c2f2b], [773, 24, 1.57, 0x2b3036], [779, 24, 1.57, 0xd9d5cc], [788, 24, 1.57, 0x35557d], [1004, -27, 0, 0xc9ccce]]);
-      if (pick) add((G.pick ??= whitePaint(bakeModel(pick[1].scene).geometry)), [[687, 19.8, 0.5, 0xc22a24], [681, 23, 0.7, 0x2f6470], [784, 30, 1.57, 0xf2f2f0]]);
-      if (truck) add((G.truck ??= bakeModel(truck[1].scene).geometry), [[1014, -18.2, 0]]);
+      if (bus) { add('bus', dress('busA', bus[0], [0xe8b820, 0x1d4fa6, 0x1d4fa6]), [[986, 27, T], [978, 43, T], [1001.5, 41, T]]); add('bus', dress('busB', bus[0], [0xe9ebea, 0x1b2c55, 0xb92a2a]), [[970.5, 26, T], [1008, 26, T + 0.05]]); }
+      if (taxi) add('taxi', dress('taxi', taxi[0], [0xeeeeea, 0xf0a41c]), [[757, 17, 0], [763, 17, 0], [769, 17, 0], [1140, 23.4, Math.PI]]);
+      if (sedan) add('sedan', (G.sedan ??= whitePaint(bakeModel(sedan[1].scene, PARKED).geometry)), [[752, 24, 1.57, 0xf2f2f0], [758, 24, 1.57, 0x9aa1a8], [764, 24, 1.57, 0x9c2f2b], [773, 24, 1.57, 0x2b3036], [779, 24, 1.57, 0xd9d5cc], [788, 24, 1.57, 0x35557d], [1004, -27, 0, 0xc9ccce]]);
+      if (pick) add('pickup', (G.pick ??= whitePaint(bakeModel(pick[1].scene, PARKED).geometry)), [[687, 19.8, 0.5, 0xc22a24], [681, 23, 0.7, 0x2f6470], [784, 30, 1.57, 0xf2f2f0]]);
+      if (truck) add('truck', (G.truck ??= bakeModel(truck[1].scene, PARKED).geometry), [[1014, -18.2, 0]]);
     });
   }
 

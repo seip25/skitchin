@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { CURB_H, LAYER_NO_REFLECT } from '../config.js';
-import { box, cyl, part, rod, vertexPBR } from '../utils/geometry.js';
+import { box, cyl, part, rod } from '../utils/geometry.js';
 import { hash } from '../utils/math.js';
 import { SURF } from './shaders/surface.glsl.js';
 import { bakeModel } from '../assets/bakeModel.js';
 import { bridgeCerro, whitePaint } from './CerroPuente.js';
+import { PARKED, parkedMaterial } from '../entities/VehicleFactory.js';
 import { Atlas, dressed } from './CerroAvenida.js';
 import { BRICK, CerroRambla, CON, DARK, GLASS, GREY, STEEL, wall, WHITE, WOOD } from './CerroRambla.js';
 import { canvasTexture } from './ProceduralTextures.js';
@@ -202,11 +203,11 @@ export class LaTeja extends CerroRambla {
   _vehicles() {
     const id = (this.job = (this.job ?? 0) + 1), P = this.city.path, v = new THREE.Vector3(), M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1);
     this.city.avenida.lods.then(([bus, taxi, sedan, pick, truck]) => {
-      if (id !== this.job || !this.on) return; const G = this.geo ??= {}, mat = (this.carMat ??= vertexPBR({ side: THREE.DoubleSide })), cs = [0xf2f2f0, 0x9aa1a8, 0x9c2f2b, 0x2b3036, 0xd9d5cc, 0x35557d, 0x4d5a40];
-      const add = (geo, list) => { if (!list.length) return; const m = this._inst(geo, mat, list.length); list.forEach(([, s, lat, yaw, col], i) => { P.toWorld(s, lat, 0.12, v); m.setMatrixAt(i, M.compose(v, q.setFromEuler(e.set(0, -P.heading(s) + yaw, 0)), one)); m.setColorAt(i, new THREE.Color(col ?? 0xffffff)); }); }, of = (k) => QUIETOS.filter((x) => x[0] === k);
+      if (id !== this.job || !this.on) return; const G = this.geo ??= {}, cs = [0xf2f2f0, 0x9aa1a8, 0x9c2f2b, 0x2b3036, 0xd9d5cc, 0x35557d, 0x4d5a40];
+      const add = (kind, geo, list) => { if (!list.length) return; const m = this._inst(geo, parkedMaterial(kind), list.length); list.forEach(([, s, lat, yaw, col], i) => { P.toWorld(s, lat, 0.12, v); m.setMatrixAt(i, M.compose(v, q.setFromEuler(e.set(0, -P.heading(s) + yaw, 0)), one)); m.setColorAt(i, new THREE.Color(col ?? 0xffffff)); }); }, of = (k) => QUIETOS.filter((x) => x[0] === k);
       const lot = []; for (let i = 0; i < 11; i++) if (i % 4 !== 2) lot.push([0, 1281.5 + i * 3 + (i > 6 ? 21 : 0), -23.4, I, cs[(i * 3) % 7]]); lot.push([0, 1066, -19.4, 0, 0xf2f2f0]);
-      if (sedan) add((G.sedan ??= whitePaint(bakeModel(sedan[1].scene).geometry)), [...of('sedan'), ...lot]); if (pick) add((G.pick ??= whitePaint(bakeModel(pick[1].scene).geometry)), of('pick')); if (truck) add((G.truck ??= bakeModel(truck[1].scene).geometry), of('truck'));
-      if (bus) add((G.bus ??= dressed(bus[1] ?? bus[0], [0xe9ebea, 0x1f6b43, 0xb92a2a])), of('bus')); if (taxi) { add((G.taxi ??= dressed(taxi[1] ?? taxi[0], [0xeeeeea, 0xf0a41c])), of('taxi')); add((G.taxiE ??= dressed(taxi[1] ?? taxi[0], [0xf2f2f0, 0xe07a1c])), of('taxiE')); }
+      if (sedan) add('sedan', (G.sedan ??= whitePaint(bakeModel(sedan[1].scene, PARKED).geometry)), [...of('sedan'), ...lot]); if (pick) add('pickup', (G.pick ??= whitePaint(bakeModel(pick[1].scene, PARKED).geometry)), of('pick')); if (truck) add('truck', (G.truck ??= bakeModel(truck[1].scene, PARKED).geometry), of('truck'));
+      if (bus) add('bus', (G.bus ??= dressed(bus[1] ?? bus[0], [0xe9ebea, 0x1f6b43, 0xb92a2a])), of('bus')); if (taxi) { add('taxi', (G.taxi ??= dressed(taxi[1] ?? taxi[0], [0xeeeeea, 0xf0a41c])), of('taxi')); add('taxi', (G.taxiE ??= dressed(taxi[1] ?? taxi[0], [0xf2f2f0, 0xe07a1c])), of('taxiE')); }
     });
   }
 }

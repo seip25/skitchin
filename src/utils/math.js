@@ -61,11 +61,11 @@ export const puddleThreshold = (level) => lerp(1.15, -0.2, level);
 
 /** Profundidad de agua 0..1 en coordenadas de pista. Debe coincidir con puddleField() en GLSL. */
 export function waterAt(lat, s, level, half = 10.5) {
-  const qx = lat * 0.16, qy = s * 0.055;
-  let n = snoise(qx, qy) * 0.62 + snoise(qx * 2.7 + 17.3, qy * 2.7 + 17.3) * 0.28 + snoise(qx * 6.1 - 4.1, qy * 6.1 - 4.1) * 0.1;
+  const qx = lat * 0.13, qy = s * 0.05;
+  let n = snoise(qx, qy) * 0.7 + snoise(qx * 2.7 + 17.3, qy * 2.7 + 17.3) * 0.26 + snoise(qx * 6.1 - 4.1, qy * 6.1 - 4.1) * 0.08;
   const lane = Math.abs(fract(lat / 3.5) - 0.5) * 3.5;
   const r = (lane - 0.8) / 0.35;
   n += Math.exp(-r * r) * 0.2 + smoothstep(half - 1.9, half, Math.abs(lat)) * 0.5;
   const th = puddleThreshold(level);
-  return smoothstep(th, th + 0.24, n);
+  return smoothstep(th, th + 0.15, n);
 }

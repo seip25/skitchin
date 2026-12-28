@@ -147,8 +147,8 @@ export class TrafficSystem {
       c.tail = 0.42 + c.brake * 1.25 + blinkOn; c.veh.tail = c.tail; c.veh.head = this.headLevel;
 
       // --- spray: abanicos de agua desde las ruedas, más densos sobre charcos
-      if (rain > 0.02 && Math.abs(rel) < 75 && c.v > 7) {
-        const w = waterAt(c.lat + 0.8, c.s, puddles, half), k = (0.35 + 1.5 * w) * smoothstep(7, 26, c.v) * rain;
+      if ((rain > 0.02 || puddles > 0.02) && Math.abs(rel) < 75 && c.v > 5) {
+        const w = waterAt(c.lat + 0.8, c.s, puddles, half), k = 0.35 * smoothstep(7, 26, c.v) * rain + 1.25 * w * smoothstep(4, 18, c.v); // sobre un charco salpica aunque ya no llueva
         weather.wheelSpray(c, c.hitched ? k * 0.42 : k, dt); // enganchado va justo delante: menos bruma para ver la pista
       }
     }
@@ -170,7 +170,7 @@ export class TrafficSystem {
     near.sort((a, b) => Math.abs(a.s - player.s - 12) - Math.abs(b.s - player.s - 12));
     for (let i = 0; i < MAX_ROAD_CARS; i++) {
       const c = near[i]; if (!c) { this.u.uCars.value[i].set(0, 0, 0, 0); continue; }
-      this.u.uCars.value[i].set(c.lat, c.s, c.W / 2, c.L / 2); this.u.uCarFx.value[i].set(c.dir, c.tail * 2.6 * this.glow, 4.2 * this.headLevel * this.glow, 0);
+      this.u.uCars.value[i].set(c.lat, c.s, c.W / 2, c.L / 2); this.u.uCarFx.value[i].set(c.dir, c.tail * 2.6 * this.glow, 4.2 * this.headLevel * this.glow, c.v);
     }
     let n = 0;
     for (const c of near) {
