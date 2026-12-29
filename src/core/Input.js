@@ -9,7 +9,7 @@ const PAD = { 0: ['jump', 'confirm'], 1: ['punch'], 2: ['hitch', 'star'], 3: ['t
 export class Input {
   constructor() {
     this.down = new Map(); this.edge = new Set(); this.axis = 0; this.touchAxis = 0; this.touchY = 0; this.padY = 0; this.padDown = new Set(); this.autoPush = false;
-    addEventListener('keydown', (e) => { const a = KEYS[e.code]; if (!a || e.ctrlKey || e.metaKey || /INPUT|SELECT/.test(e.target.tagName) && e.code !== 'KeyH') return; e.preventDefault(); if (!e.repeat) a.forEach((k) => this.press(k, e.code)); });
+    addEventListener('keydown', (e) => { const a = KEYS[e.code]; if (!a || document.querySelector('dialog[open]') || e.ctrlKey || e.metaKey || /INPUT|SELECT/.test(e.target.tagName) && e.code !== 'KeyH') return; e.preventDefault(); if (!e.repeat) a.forEach((k) => this.press(k, e.code)); });
     addEventListener('keyup', (e) => KEYS[e.code]?.forEach((k) => this.release(k, e.code)));
     addEventListener('blur', () => this.down.clear());
   }

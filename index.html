@@ -66,7 +66,7 @@
       <dt>H · V · P</dt><dd>ajustes, cámara, pausa</dd>
       <dt>M · N · T</dt><dd>silencio, otra canción, hablar en la sala</dd>
     </dl>
-    <p class="credits">Barrios de Uruguay: © colaboradores de <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>, vía <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps</a>, con contornos de Microsoft y Google (ODbL). Alturas: <a href="https://sites.research.google/gr/open-buildings/temporal/" target="_blank" rel="noopener">Google Open Buildings 2.5D</a> (CC BY 4.0).</p>
+    <p class="credits">Creado por seip25 · <button type="button" id="vercreditos" aria-haspopup="dialog">Créditos</button></p>
   </main>
   <section id="online" hidden aria-labelledby="ontitulo">
     <h2 id="ontitulo"></h2>
@@ -86,6 +86,35 @@
   <p id="onaviso" role="status" hidden></p>
   <div id="hablan" aria-live="off"></div>
   <button id="hablar" type="button" hidden>HABLAR</button>
+  <dialog id="creditos" closedby="any" aria-labelledby="crtitulo">
+    <header><h1 id="crtitulo">Créditos</h1><form method="dialog"><button aria-label="Cerrar" autofocus>✕</button></form></header>
+    <div class="texto">
+      <p class="autor">Creado por <strong><a href="https://github.com/seip25" target="_blank" rel="noopener">seip25</a></strong></p>
+      <p>Idea, dirección, referencias de los barrios y pruebas: seip25.<br />Programación, modelos, música y efectos hechos con <a href="https://claude.com/claude-code" target="_blank" rel="noopener">Claude</a>, de Anthropic.</p>
+      <h2>Barrios de Uruguay</h2>
+      <ul>
+        <li>Calles, esquinas, agua y árboles: © colaboradores de <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>, vía <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps</a> (<a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL</a>).</li>
+        <li>Contornos de edificios: OpenStreetMap, Microsoft y Google Open Buildings, vía Overture Maps (ODbL).</li>
+        <li>Alturas: <a href="https://sites.research.google/gr/open-buildings/temporal/" target="_blank" rel="noopener">Google Open Buildings 2.5D Temporal</a> (<a href="https://creativecommons.org/licenses/by/4.0/deed.es" target="_blank" rel="noopener">CC BY 4.0</a>).</li>
+        <li>Los datos ya adaptados al juego están en <a href="https://github.com/seip25/skitchin/tree/main/src/data" target="_blank" rel="noopener">GitHub</a>, bajo ODbL.</li>
+      </ul>
+      <h2>Modelos</h2>
+      <ul>
+        <li>Personas y patinadores: hechos con <a href="https://static.makehumancommunity.org/mpfb.html" target="_blank" rel="noopener">MPFB</a> y los cuerpos, la ropa y los peinados de <a href="https://static.makehumancommunity.org/" target="_blank" rel="noopener">MakeHuman</a> (CC0), adaptados para el juego.</li>
+        <li>Vehículos, casco, edificios, árboles y calles: hechos para este juego, con <a href="https://www.blender.org/" target="_blank" rel="noopener">Blender</a> o por código.</li>
+      </ul>
+      <h2>Música y sonido</h2>
+      <ul><li>Cinco canciones originales, tocadas en vivo por el navegador, sin grabaciones ni samples.</li></ul>
+      <h2>Programas</h2>
+      <ul>
+        <li><a href="https://threejs.org/" target="_blank" rel="noopener">Three.js</a>, de mrdoob y colaboradores (MIT).</li>
+        <li><a href="https://github.com/pmndrs/postprocessing" target="_blank" rel="noopener">postprocessing</a>, de Raoul van Rüschen (Zlib).</li>
+        <li><a href="https://github.com/N8python/n8ao" target="_blank" rel="noopener">N8AO</a>, de N8python (CC0).</li>
+        <li><a href="https://github.com/ashima/webgl-noise" target="_blank" rel="noopener">webgl-noise</a>, de Ian McEwan y Stefan Gustavson (MIT).</li>
+        <li><a href="https://vite.dev/" target="_blank" rel="noopener">Vite</a> para compilar y <a href="https://bun.sh/" target="_blank" rel="noopener">Bun</a> para las salas en línea (MIT).</li>
+      </ul>
+    </div>
+  </dialog>
   <aside id="settings" hidden></aside>
   <button id="gear" aria-label="Ajustes">⚙</button>
   <button id="full" type="button" aria-label="Pantalla completa" title="Pantalla completa" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="abre" d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5" /><path class="cierra" d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5" /></svg></button>

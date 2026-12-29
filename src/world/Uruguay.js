@@ -29,7 +29,7 @@ import { pascual, PlayaPascual } from './PlayaPascual.js';
  *   calles, esquinas, semáforos, agua y árboles: © colaboradores de OpenStreetMap, vía Overture Maps (ODbL)
  *   contornos de edificios: OpenStreetMap, Microsoft y Google Open Buildings, vía Overture Maps (ODbL)
  *   alturas: Google Open Buildings 2.5D Temporal (CC BY 4.0)
- * La mención en el menú es obligatoria: no la quites si publicas el juego.
+ * La mención en los créditos del menú es obligatoria: no la quites si publicas el juego.
  */
 export const DATA = { playapascual, cerro, lateja, pasomolino, centro };
 

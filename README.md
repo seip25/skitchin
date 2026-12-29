@@ -57,7 +57,7 @@ Siete recorridos sobre calles reales: Centro (18 de Julio hasta el Obelisco), Tr
 
 Los datos ya están en `src/data`: el juego no pide nada a la red. Para rehacerlos o agregar un barrio hace falta Python con `pyarrow numpy shapely imagecodecs`: baja los recortes con `tools/descargar.py` (tipos `segment`, `building`, `infrastructure`, `land`, `land_use` y `water`), suma el recorrido a la tabla `S` de `tools/uruguay.py`, copia el resultado a `src/data` y anótalo en `src/world/Uruguay.js` y `src/config.js`.
 
-**Créditos (no los quites):** © colaboradores de OpenStreetMap, vía Overture Maps, con contornos de Microsoft y Google Open Buildings (ODbL). Alturas: Google Open Buildings 2.5D Temporal (CC BY 4.0). La base derivada en `src/data` queda bajo ODbL.
+**Créditos (no los quites; en el juego están en el enlace `Créditos` del menú):** © colaboradores de OpenStreetMap, vía Overture Maps, con contornos de Microsoft y Google Open Buildings (ODbL). Alturas: Google Open Buildings 2.5D Temporal (CC BY 4.0). La base derivada en `src/data` queda bajo ODbL.
 
 ## Música
 
