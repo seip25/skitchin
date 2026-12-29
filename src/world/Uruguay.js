@@ -21,6 +21,7 @@ import lateja from '../data/lateja.json';
 import pasomolino from '../data/pasomolino.json';
 import centro from '../data/centro.json';
 import playapascual from '../data/playapascual.json';
+import { pascual, PlayaPascual } from './PlayaPascual.js';
 
 /**
  * Barrios reales. Cada .json lo genera tools/uruguay.py a partir de datos abiertos:
@@ -40,6 +41,7 @@ export function realStage(id) {
   const raw = i16(d.st), streets = []; for (let o = 0; o < raw.length;) { const n = raw[o], half = raw[o + 1] / 10, p = []; for (let i = 0; i < n; i++) p.push([raw[o + 2 + i * 2] / 5, raw[o + 3 + i * 2] / 5]); streets.push({ half, p }); o += 2 + n * 2; }
   const R = { heads: Float32Array.from(i16(d.h), (x) => x / 5000), buildings, streets, floors: d.f.map(([k, b]) => { const a = i16(b), p = []; for (let i = 0; i < a.length; i += 2) p.push(new THREE.Vector2(a[i] / 2.5, a[i + 1] / 2.5)); return { kind: k, p }; }), crossings: d.c, names: d.n, treeFirst: d.t[0], trees: i16(d.t[1]), tanks: d.k, marks: d.m };
   if (id === 'cerro') { bridgeCerro(R); avenidaCerro(R); ramblaCerro(R); } // puente sobre los Accesos, avenida, Grecia y la rambla
+  if (id === 'playapascual') pascual(R);
   if (id === 'lateja') avenidaTeja(R);
   if (id === 'pasomolino') avenidaMolino(R);
   if (id === 'centro') avenida18(R);
@@ -69,7 +71,7 @@ export class RealCity {
     for (const k of ['lifeguard', 'boat', 'parador']) loadModel(k).then((g) => {
       if (!g) return;
       this.coastGLB[k] = g;
-      if (this.currentStage && (this.currentStage.id === 'playapascual' || this.currentStage.id === 'cerro')) this._placeCoast(this.currentStage);
+      if (this.currentStage?.id === 'cerro') this._placeCoast(this.currentStage);
     });
     for (const m of [this.tanksOnRoof, this.roofs]) { m.frustumCulled = false; this.group.add(m); }
     this.time = { value: 0 }; this.wet = { value: 0 }; this.night = { value: 0 }; this.hole = { value: new THREE.Vector4() }; this.holeHalf = { value: new THREE.Vector2() };
@@ -78,7 +80,7 @@ export class RealCity {
     this.plain = new THREE.Mesh(new THREE.CircleGeometry(4200, 48).rotateX(-Math.PI / 2), this._plainMat()); this.plain.position.y = -0.05; this.plain.layers.set(LAYER_NO_REFLECT); this.group.add(this.plain);
     this.time = { value: 0 }; this.wet = { value: 0 }; this.night = { value: 0 };
     this.horizonCol = { value: new THREE.Color(0x9ab0c4) };
-    this.water = this._water(); this.pbr = vertexPBR(); this.puente = new CerroPuente(this); this.avenida = new CerroAvenida(this); this.rambla = new CerroRambla(this); this.teja = new LaTeja(this); this.viaducto = new Viaducto(this); this.molino = new PasoMolino(this); this.julio = new DieciochoDeJulio(this);
+    this.water = this._water(); this.pbr = vertexPBR(); this.puente = new CerroPuente(this); this.avenida = new CerroAvenida(this); this.rambla = new CerroRambla(this); this.teja = new LaTeja(this); this.viaducto = new Viaducto(this); this.molino = new PasoMolino(this); this.julio = new DieciochoDeJulio(this); this.pascual = new PlayaPascual(this);
     this.farU = { uSun: env.mtnUniforms.uSun, uSunCol: env.mtnUniforms.uSunCol, uHaze: env.mtnUniforms.uHaze, uHazeAmt: env.hazeAmt, uFlash: env.mtnUniforms.uFlash, uNight: this.night };
     this.far = new THREE.ShaderMaterial({ // hitos lejanos: calima propia para que El Cerro y el Palacio Legislativo se vean desde la largada
       side: THREE.DoubleSide, uniforms: this.farU,
@@ -201,8 +203,9 @@ export class RealCity {
     this.people = R.avenida ? GENTE : null; this.avenida.on = !!R.avenida; this.avenida.shown = undefined;
     if (this.puente.on) this.puente.build(R); if (this.viaducto.on) this.viaducto.build(R);
     if (R.avenida) { this.avenida.build(R); if (this.look) this.avenida.setLook(this.look); }
-    this.rambla.on = stage.id === 'cerro'; this.teja.on = stage.id === 'lateja'; this.molino.on = stage.id === 'pasomolino'; this.julio.on = stage.id === 'centro';
-    for (const z of [this.rambla, this.teja, this.molino, this.julio]) if (z.on) { z.build(R); this.people = [...(this.people ?? []), ...z.people]; if (this.look) z.setLook(this.look); }
+    this.rambla.on = stage.id === 'cerro'; this.teja.on = stage.id === 'lateja'; this.molino.on = stage.id === 'pasomolino'; this.julio.on = stage.id === 'centro'; this.pascual.on = stage.id === 'playapascual';
+    for (const z of [this.rambla, this.teja, this.molino, this.julio, this.pascual]) if (z.on) { z.build(R); this.people = [...(this.people ?? []), ...z.people]; if (this.look) z.setLook(this.look); }
+    const X = R.solids ?? [], L = this.paradas.sort((a, b) => a.s - b.s); this.paradas = L.filter((q, i) => !(L[i - 1] && q.s - L[i - 1].s < 60) && q.s > 60 && q.s < stage.length - 60 && !X.some((p) => p[1] > 0 && Math.abs(p[1]) - p[3] < calzada.half(q.s) + 2.2 && Math.abs(p[0] - q.s + 3) < p[2] + 4.5) && !R.crossings.some((c) => Math.abs(c[0] - q.s) < 14));
     this.frentes.cerrar(n); // después de que cada barrio vistió sus frentes
   }
 
@@ -691,21 +694,15 @@ export class RealCity {
         this.path.toWorld(s, -19.0 - hash(s, 11) * 6.5, 0, _p);
         pts.push([_p.x, _p.z, 0.62 + hash(s, 13) * 0.3]);
       }
-      for (const [s, lat, sc, tall] of R.palms ?? []) { this.path.toWorld(s, lat, 0, _p); pts.push([_p.x, _p.z, sc, tall]); }
     }
-    if (stage.id === 'playapascual') {
-      for (let s = 2920; s <= 3720; s += 44) {
-        this.path.toWorld(s, -19.5 - hash(s, 3) * 8, 0, _p);
-        pts.push([_p.x, _p.z, 0.85 + hash(s, 5) * 0.35]);
-      }
-    }
+    for (const [s, lat, sc, tall] of R.palms ?? []) { this.path.toWorld(s, lat, 0, _p); pts.push([_p.x, _p.z, sc, tall]); }
     pts.forEach(([x, z, sc, tall = 1], k) => { // las altas y finas son Washingtonia; las demás, Phoenix
       const h = sc * tall * (0.95 + hash(k, 19) * 0.18), alta = tall >= 1.3, w = alta ? h * 0.95 : sc * 1.12; arboleda.plantar(alta ? 'washi' : 'phoenix', x, 0, z, { giro: hash(k, 17) * 6.283, ancho: w, alto: alta ? h * 0.92 : h * 1.05 });
     });
   }
 
   /** Paradas de ómnibus (refugios STM) en la vereda de los barrios montevideanos. */
-  _furniture(R, stage) {
+  _furniture(R, stage) { this.paradas = [];
     if (stage.wild) return; // Ciudad del Plata y Playa Pascual son más abiertas
     const steel = { color: 0x262c32, rough: 0.42, metal: 0.78 }, glass = { color: 0x3b4d58, rough: 0.18, metal: 0.25 }, wood = { color: 0x735234, rough: 0.75 };
     const blue = { color: 0x124999, rough: 0.38 }, ad = { color: 0xffe8ba, glow: 1.5, rough: 0.35 };
@@ -736,6 +733,7 @@ export class RealCity {
       const side = stage.id === 'pocitos' ? -1 : hash(s, 61) < 0.65 ? 1 : -1;
       if (!clear(s, side)) continue;
       P.toWorld(s, side * 15.05, CURB_H, _p);
+      if (side > 0) this.paradas.push({ s: s - 2 });
       const g = shelter.clone();
       g.rotateY(-P.heading(s) + (side < 0 ? Math.PI : 0));
       g.translate(_p.x, _p.y, _p.z);
@@ -745,10 +743,9 @@ export class RealCity {
     if (parts.length) this._add(merge(parts), this.pbr, { cast: true });
   }
 
-  /** Muro bajo costero de la Rambla (Pocitos, Ciudad Vieja, Playa del Cerro y Playa Pascual). */
+  /** Muro bajo costero de la Rambla (Pocitos, Ciudad Vieja y Playa del Cerro). */
   _rambla(stage) {
     const runs = {
-      playapascual: [[2900, 3720, -1]],
       pocitos: [[80, 2510, 1], [2630, 4420, 1]],
       ciudadvieja: [[1380, 2210, -1]],
     }[stage.id];
@@ -770,7 +767,7 @@ export class RealCity {
     if (parts.length) this._add(merge(parts), this.pbr, { cast: true });
   }
 
-  /** Elementos icónicos extra para Playa Pascual y Villa del Cerro. */
+  /** Elementos icónicos extra para Villa del Cerro. */
   _extraLandmarks(stage) {
     const P = this.path;
     const gantry = (s, title, sub, bg = '#0f5c35') => {
@@ -797,48 +794,6 @@ export class RealCity {
       this.group.add(g); this.coastProps.push(g);
     };
 
-    if (stage.id === 'playapascual') {
-      gantry(180, 'PLAYA PASCUAL', 'RUTA 1 · KM 32 · SAN JOSÉ', '#0e5b34');
-      // Franja de arena dorada y dunas bajas costeras a lo largo de la Rambla (lado -lat)
-      const sandMat = new THREE.MeshStandardMaterial({ color: 0xcab07d, roughness: 0.96, metalness: 0 });
-      const sandParts = [];
-      for (let s = 2820; s <= 3720; s += 38) {
-        P.toWorld(s, -34, -0.02, _p);
-        const g = new THREE.BoxGeometry(36, 0.22, 44).rotateY(-P.heading(s)).translate(_p.x, 0.04, _p.z);
-        sandParts.push(g);
-      }
-      this._add(merge(sandParts.map((x) => part(x, { color: 0xcab07d, rough: 0.96 }))), sandMat);
-
-      // Cartel monumental 3D "PLAYA PASCUAL" en la Rambla mirando a la pista
-      P.toWorld(2940, -21, 0, _p);
-      const h = -P.heading(2940);
-      const signParts = [
-        box(28.5, 1.0, 4.0, { color: 0x7b6346, rough: 0.85, pos: [0, 0.5, 0] }),
-        box(26.0, 0.16, 0.4, { color: 0xffd796, glow: 2.2, pos: [0, 1.05, 1.4] }),
-        ...letters3d('PLAYA PASCUAL', 2.05, 0.48, { color: 0xf7f5ef, rough: 0.34, glow: 0.25 }, 1.0),
-      ];
-      const lm = this._add(merge(signParts), this.pbr, { cast: true });
-      lm.position.set(_p.x, 0, _p.z); lm.rotation.y = h + Math.PI * 0.42;
-
-      // Muelle artesanal de madera adentrándose en el Río de la Plata
-      P.toWorld(3260, -28, 0, _p);
-      const deck = { color: 0x6f5336, rough: 0.84 }, post = { color: 0x4c3723, rough: 0.88 };
-      const pier = [
-        box(5.2, 0.35, 76, { ...deck, pos: [0, 1.45, -36] }),
-        box(10.5, 0.38, 12, { ...deck, pos: [0, 1.45, -76] }), // cabeza del muelle
-        ...Array.from({ length: 12 }, (_, i) => i * -6.5 - 2).flatMap((z, i) => [
-          cyl(0.22, 0.24, 3.2, 8, { ...post, pos: [-2.2, 0.4, z] }),
-          cyl(0.22, 0.24, 3.2, 8, { ...post, pos: [2.2, 0.4, z] }),
-          ...(i % 3 === 0 ? [
-            cyl(0.08, 0.10, 2.8, 8, { color: 0x353b42, pos: [2.2, 2.9, z] }),
-            part(new THREE.SphereGeometry(0.24, 8, 8), { color: 0xffd58a, glow: 4.5, pos: [2.2, 4.35, z] }),
-          ] : []),
-        ]),
-      ];
-      const pierMesh = this._add(merge(pier), this.pbr, { cast: true });
-      pierMesh.position.set(_p.x, 0, _p.z); pierMesh.rotation.y = -P.heading(3260) - Math.PI / 2;
-    }
-
     if (stage.id === 'cerro') {
       gantry(720, 'VILLA DEL CERRO', 'AV. CARLOS MARÍA RAMÍREZ · GRECIA', '#13427a');
       // Teatro Florencio Sánchez (fachada neoclásica crema/ocre con arcadas y marquesina cálida sobre Grecia)
@@ -857,7 +812,7 @@ export class RealCity {
     }
   }
 
-  /** Ubica los .glb costeros (guardavidas, parador, botes) en Playa Pascual y Playa del Cerro. */
+  /** Ubica los .glb costeros (guardavidas, parador, botes) en Playa del Cerro. */
   _placeCoast(stage) {
     for (const p of this.coastProps) if (p.userData.isCoast) this.group.remove(p);
     this.coastProps = this.coastProps.filter((p) => !p.userData.isCoast);
@@ -871,15 +826,7 @@ export class RealCity {
       o.userData.isCoast = true;
       this.group.add(o); this.coastProps.push(o);
     };
-    if (stage.id === 'playapascual') {
-      putGLB('lifeguard', 3060, -24.5, 0, Math.PI * 0.5, 1.05);
-      putGLB('lifeguard', 3520, -25.0, 0, Math.PI * 0.5, 1.05);
-      putGLB('parador',   3165, -24.0, 0, Math.PI * 0.5, 1.05);
-      putGLB('parador',   3445, -23.5, 0, Math.PI * 0.5, 1.0);
-      putGLB('boat',      3315, -42.0, 0.04, 0.4, 1.1);
-      putGLB('boat',      3365, -52.0, 0.02, -0.35, 1.05);
-      putGLB('boat',      3580, -34.0, 0.04, 0.9, 1.0);
-    } else if (stage.id === 'cerro') {
+    if (stage.id === 'cerro') {
       putGLB('lifeguard', 4078, -40.0, 0, Math.PI * 0.5, 1.0);
       putGLB('parador',   4290, -27.0, 0, Math.PI * 0.5, 1.0);
       putGLB('boat',      4120, -47.0, 0.04, 0.5, 1.1);
@@ -890,7 +837,7 @@ export class RealCity {
   /** Nombre de la próxima esquina. */
   corner(id, s) { const n = realStage(id).names; let r = ''; for (const [at, name] of n) if (at > s - 8) { if (at - s < 260) r = name; break; } return r; }
   setLook(look) {
-    this.look = look; this.avenida.setLook(look); this.rambla.setLook(look); this.teja.setLook(look); this.molino.setLook(look); this.julio.setLook(look);
+    this.look = look; this.avenida.setLook(look); this.rambla.setLook(look); this.teja.setLook(look); this.molino.setLook(look); this.julio.setLook(look); this.pascual.setLook(look);
     this.wet.value = look.wet;
     this.night.value = look.lamps;
     this.horizonCol.value.copy(look.horizon);
@@ -900,7 +847,7 @@ export class RealCity {
   update(cam, time) {
     if (!this.group.visible) return;
     this.frentes.update(cam); if (this.puente.on) this.puente.update(Math.min(0.05, Math.max(0, time - (this.last ?? time))), cam); if (this.viaducto.on) this.viaducto.update(Math.min(0.05, Math.max(0, time - (this.last ?? time))), cam); this.last = time;
-    if (this.avenida.on) this.avenida.update(cam); if (this.rambla.on) this.rambla.update(cam, time); if (this.teja.on) this.teja.update(cam, time); if (this.molino.on) this.molino.update(cam, time); if (this.julio.on) this.julio.update(cam, time);
+    if (this.avenida.on) this.avenida.update(cam); if (this.rambla.on) this.rambla.update(cam, time); if (this.teja.on) this.teja.update(cam, time); if (this.molino.on) this.molino.update(cam, time); if (this.julio.on) this.julio.update(cam, time); if (this.pascual.on) this.pascual.update(cam, time);
     this.time.value = time % 900;
     this.plain.position.x = cam.x; this.plain.position.z = cam.z;
     if (this.lighthouseBeam) this.lighthouseBeam.rotation.y = time * 0.65;

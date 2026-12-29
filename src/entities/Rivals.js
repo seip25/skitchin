@@ -8,20 +8,21 @@ const CAST = [
   ['KUERVO', 'inline', 0x14181d, 0xb01020], ['VOLTIA', 'scooter', 0x0d6e74, 0x1fe0ff], ['MALDITA', 'inline', 0xa11646, 0xffd21f], ['TURBINA', 'moto', 0x20252b, 0xe01020], ['ROXX', 'eskate', 0xc65a10, 0x29f39a],
   ['BÚFALO', 'inline', 0x35502a, 0xff8a1f], ['REPARTO', 'bmx', 0xd8a20c, 0xffa31f], ['SKARLET', 'scooter', 0x8a1020, 0xff3fa4], ['TÓXICO', 'inline', 0x4c7a10, 0xb6ff2a],
 ];
-const SKINS = [0x8a5a3c, 0xc08a68, 0x5d3a26, 0xa8714f, 0xd2a07c];
+const SKINS = [0xb98562, 0xc99674, 0x7a4e33, 0xa8714f, 0xcb9a78, 0x8a5a3c, 0xb67f5a, 0x5d3a26, 0xbf8f6b];
+const PELO = [0x0d0b0c, 0x153a44, 0x14100e, 0x2a1a10, 0x8a3a12, 0x23150d, 0x2e2118, 0x6a0f16, 0x7c6a2a];
 
 /** Nueve corredores con IA: esquivan tráfico, se enganchan a autos (también al tuyo) y se pelean con vos y entre ellos. */
 export class Rivals {
   constructor(scene, path) {
     this.path = path;
     this.list = CAST.map(([name, ride, jacket, accent], i) => {
-      const rider = new Rider({ ride, tint: accent, palette: { jacket, accent, skin: SKINS[i % 5], hair: [0x120e0c, 0x4a2c18, 0x0e0c0b, 0x2a1a10, 0x8a6236][i % 5], pants: [0x23272e, 0x3a3326, 0x1b2430][i % 3], helmet: i % 2 ? accent : 0x17191c, light: accent, pack: 0x1c1f24 } });
+      const rider = new Rider({ ride, tint: accent, cara: name, palette: { jacket, accent, skin: SKINS[i], hair: PELO[i], pants: [0x23272e, 0x3a3326, 0x1b2430][i % 3], helmet: i % 2 ? accent : 0x17191c, light: accent, pack: 0x1c1f24 } });
       scene.add(rider.root); return { name, rider, i };
     });
   }
   reset(level = 0) {
     this.level = level; this.caza = null; this.tCaza = 2.5; this.tDuelo = 5;
-    this.list.forEach((r, i) => Object.assign(r, { s: 14 + i * 19, lat: Math.min([-1.6, 1.8, 7, 3.4, 8.8, 5.2, 1.6, 8.2, 3.6][i], calzada.half(14 + i * 19) - 0.9), v: 8, vl: 0, health: 100, mode: 'ride', t: 0, y: 0, vy: 0, base: 16.8 + level * 1.4 + (i / 8) * 4.2, tAct: 3 + Math.random() * 4, tHit: 2, lean: 0, car: null, want: 5, flip: 0, cd: 0, hop: null, tHop: 3 + Math.random() * 9, roll: 0, spin: 0, wob: Math.random() * 9, fall: null, side: 1, off: 0, gap: 0.5, conP: false, agarre: 100, foe: null, foeT: 0, paz: Math.random() * 5, strike: 0, contra: null }));
+    this.list.forEach((r, i) => Object.assign(r, { s: 14 + i * 19, lat: Math.min([-1.6, 1.8, 7, 3.4, 8.8, 5.2, 1.6, 8.2, 3.6][i], calzada.half(14 + i * 19) - 0.9), v: 8, vl: 0, health: 100, mode: 'ride', t: 0, y: 0, vy: 0, base: 16.8 + level * 1.4 + (i / 8) * 4.2, tAct: 3 + Math.random() * 4, tHit: 2, lean: 0, car: null, want: 5, flip: 0, cd: 0, hop: null, tHop: 3 + Math.random() * 9, roll: 0, spin: 0, wob: Math.random() * 9, fall: null, side: 1, off: 0, gap: 0.5, conP: false, agarre: 100, foe: null, foeT: 0, paz: Math.random() * 5, strike: 0, contra: null, multa: 0, festeja: 0, empuje: 0 }));
   }
   rankOf(s) { return 1 + this.list.filter((r) => r.s > s).length; }
   nearest(p) { let b = null, d = 34; for (const r of this.list) { const k = Math.abs(r.s - p.s); if (k < d) { d = k; b = r; } } return b; }
@@ -29,14 +30,18 @@ export class Rivals {
   /** Golpe recibido, del jugador o de otro rival (de). Colgado de un auto, además gasta el agarre. Devuelve true si cae. */
   hit(r, dmg, side, de = null) {
     r.health -= dmg * (r.car ? 0.6 : 1); r.vl += side * 5; r.lean += side * 0.4; r.cd = Math.min(r.cd, 0.5 + Math.random() * 0.5); if (r.car) r.agarre -= dmg * 0.8; if (de) { r.foe = de; r.foeT = Math.max(r.foeT, 5); }
+    if (!r.car) { r.empuje = 0.9; r.empujo = de ?? 'vos'; } // trastabilla: si hay algo duro al lado, se lo lleva puesto
     if (r.health > 0 && (!r.car || r.agarre > 0)) return false;
     r.mode = 'crash'; r.pisado = false; r.hop = r.car = r.foe = null; r.strike = r.roll = r.spin = 0; r.t = 0; r.vy = 3; r.vl = side * 5; tirar(r, side); return true;
   }
 
+  /** Lo empujaron contra algo macizo (contenedor, volqueta, valla). */
+  estampa(r, side) { r.mode = 'crash'; r.pisado = false; r.hop = r.car = r.foe = null; r.strike = r.roll = r.spin = r.empuje = 0; r.t = 0; r.vy = 2.2; r.v = 0.4; r.vl = 0; tirar(r, side); }
+
   /** Los que van colgados de este auto. */
   enAuto(c) { return this.list.filter((r) => r.car === c); }
   /** Lado libre del paragolpes (-1 | 1), o 0 si ya van dos. */
-  _lugar(c, p) { const o = this.enAuto(c).map((r) => r.off); if (p.car === c) o.push(p.offset); return o.length > 1 ? 0 : !o.length ? (Math.random() < 0.5 ? -1 : 1) : o[0] > 0 ? -1 : 1; }
+  _lugar(c, p) { if (c.veh.chico || c.caza) return 0; const o = this.enAuto(c).map((r) => r.off); if (p.car === c) o.push(p.offset); return o.length > 1 ? 0 : !o.length ? (Math.random() < 0.5 ? -1 : 1) : o[0] > 0 ? -1 : 1; }
   _colgar(r, c, side) {
     r.car = c; r.side = side; r.off = r.lat - c.lat; r.gap = c.s - c.L / 2 - r.s; r.agarre = 100; r.health = Math.max(r.health, 75); r.conP = false; r.tAct = 5 + Math.random() * 5; r.cd = 0.7 + Math.random() * 0.6; r.foe = null; r.vl = 0;
     const o = this.enAuto(c).find((k) => k !== r); if (o) { r.foe = o; o.foe = r; r.foeT = o.foeT = 9; }
@@ -44,7 +49,7 @@ export class Rivals {
 
   /** Quién va a buscar al jugador cuando se engancha, y qué rivales se agarran a trompadas entre ellos. */
   _broncas(dt, p) {
-    const c = p.mode === 'skitch' ? p.car : null, z = this.caza;
+    const c = p.mode === 'skitch' && !p.car.veh.chico ? p.car : null, z = this.caza;
     if (!c) { this.caza = null; this.tCaza = clamp(this.tCaza, 0.7, 3); } else if (this.enAuto(c).length) { this.caza = null; this.tCaza = 2.5 + Math.random() * 3; } else if (z) { if ((z.t += dt) > 9 || z.r.mode !== 'ride' || Math.abs(z.r.s - p.s) > 90) { this.caza = null; this.tCaza = 2; } } else if ((this.tCaza -= dt) < 0) {
       const r = this.list.filter((q) => q.mode === 'ride' && !q.car && !q.hop && q.s - p.s > -45 && q.s - p.s < 75).sort((a, b) => Math.abs(a.s - p.s) - Math.abs(b.s - p.s))[0]; this.tCaza = 0.5; if (r) { this.caza = { r, t: 0 }; r.foe = null; }
     }
@@ -69,14 +74,14 @@ export class Rivals {
     if (o !== p) { if (o.mode !== 'ride') return; const ko = this.hit(o, 6 + Math.random() * 7, k, r); this.onPelea?.(r, o, ko, Math.abs(r.s - p.s)); return; }
     if (p.safe > 0 || p.mode === 'crash') return; p._damage(6 + this.level * 2); p.shake = 0.8; p.on.punched?.();
     if (p.mode !== 'skitch') { p.vl += k * 4; return; }
-    p.offset += k * 0.14; p.stamina -= 9; if (p.stamina < 6) p.crash(6, `¡${r.name} TE TIRÓ!`); // sin fuerza para agarrarse: al piso
+    p.offset += k * 0.14; p.stamina -= 9; if (p.stamina < 6) { p.crash(6, `¡${r.name} TE TIRÓ!`); r.festeja = 1.8; this.onBurla?.(r); } // sin fuerza para agarrarse: al piso
   }
 
   update(dt, p, traffic, weather, settings, running, people = [], roadside = null) {
     const caidos = this.list.filter((r) => r.mode === 'crash'), tirado = (q) => ({ s: q.s, lat: q.lat, v: 0, dir: 1, L: 1.6, W: 0.9 }); traffic.caidos = caidos; // esquivan a los que están en el piso
-    const obs = traffic.cars.concat(people.filter((q) => q.cr && q.walk), caidos.map(tirado), p.mode === 'crash' ? [tirado(p)] : []); if (running) this._broncas(dt, p);
+    const obs = traffic.cars.concat(people.filter((q) => q.cr && q.walk), caidos.map(tirado), traffic.obras?.obs ?? [], p.mode === 'crash' ? [tirado(p)] : []); if (running) this._broncas(dt, p);
     for (const r of this.list) {
-      const st = r.rider.st, rel = r.s - p.s, half = calzada.half(r.s); r.t += dt; r.cd -= dt;
+      const st = r.rider.st, rel = r.s - p.s, half = calzada.half(r.s); r.t += dt; r.cd -= dt; r.festeja = Math.max(0, (r.festeja ?? 0) - dt); st.fiesta = r.festeja > 0 && r.festeja < 1.3 && !r.car ? 1 : 0;
       if (r.mode === 'crash') {
         r.vy -= 15 * dt; r.y = Math.max(0, r.y + r.vy * dt); const dePie = rodar(r, dt, r.y < 0.05), lim = calzada.borde(r.s) - 0.6; r.s += r.v * dt; r.lat = clamp(r.lat + r.vl * dt * 0.6, -lim, lim); r.lean = damp(r.lean, 0, 4, dt); empujar(r, traffic.cars, dt);
         if (!r.pisado && Math.abs(r.s - p.s) < 0.8 && Math.abs(r.lat - p.lat) < 0.6 && p.y < 0.5 && p.v > 4 && (p.mode === 'ride' || p.mode === 'drift')) { r.pisado = true; p.v *= 0.7; p.vl += (Math.sign(p.lat - r.lat) || 1) * 4; p.shake = 0.9; p.on.scrape?.(p); } // pasarle por encima te frena
@@ -103,11 +108,13 @@ export class Rivals {
           else if (r.foe && !r.car) { const o = r.foe, k = Math.sign(r.lat - o.lat) || (r.i > o.i ? 1 : -1); r.want = clamp(o.lat + k * 1.05, 0.5 - half, half - 0.6); speed = clamp(o.v + (o.s - r.s) * 1.1, 4, top + 4); } // va a buscar pelea
           else if (r.want < 0 || r.want > half - 0.6) r.want = half / 3 + Math.random() * (half - 1) * 0.55;
           if (g < 5 && gv >= 0 && !cazando && !r.car) { speed = Math.min(speed, Math.max(gv, 3.5)); if (g < 2.2 && g > -0.6 && r.tAct < 0 && !traffic.cars.some((c) => c.hitched && Math.abs(c.s - r.s) < 9)) { const c = traffic.cars.find((k) => k.dir > 0 && k.v > 10 && Math.abs(k.lat - r.lat) < 1.3 && k.s > r.s && k.s - k.L / 2 - r.s < 3); const k = c && this._lugar(c, p); if (k) this._colgar(r, c, k); } }
-          r.tAct -= dt; r.v += clamp(speed - r.v, -9, 5.5) * dt * 1.4;
+          if (r.multa > 0) { r.multa -= dt; speed = 0; r.want = half - 1; } // haciéndole la boleta
+          r.tAct -= dt; r.v += clamp(speed - r.v, -9, 5.5) * dt * (r.multa > 0 ? 2.4 : 1.4);
           // No atravesar a otros corredores
           for (const o of this.list) if (o !== r && Math.abs(o.s - r.s) < 1.6 && Math.abs(o.lat - r.lat) < 0.9) r.vl += Math.sign(r.lat - o.lat || r.i - o.i) * dt * 14;
-          if (Math.abs(rel) < 1.4 && Math.abs(p.lat - r.lat) < 0.85 && p.y < 1) r.vl += Math.sign(r.lat - p.lat || 1) * dt * 26;
-          const k = this.path.curvature(r.s); r.vl = damp(r.vl, clamp((r.want + Math.sin(r.t * 0.8 + r.wob) * 0.35 - r.lat) * 1.5, -6.5, 6.5), 4.5, dt); r.lat = clamp(r.lat + r.vl * dt, 0.5 - half, Math.min(13.6, calzada.borde(r.s) - 0.9)); r.s += r.v * dt; r.lean = damp(r.lean, clamp(r.vl * 0.06 + r.v * r.v * k * 0.03, -0.55, 0.55), 7, dt);
+          r.empuje = Math.max(0, (r.empuje ?? 0) - dt); if (Math.abs(rel) < 1.4 && Math.abs(p.lat - r.lat) < 0.95 && p.y < 1 && p.mode !== 'crash') { // hombro con hombro: si doblás hacia el otro, lo empujás
+            const k = Math.sign(r.lat - p.lat || 1), carga = (p.steer ?? 0) * k > 0.25 || p.vl * k > 1.4; if (!carga) r.vl += k * dt * 26; else { r.vl += (k * 3.6 - r.vl) * Math.min(1, dt * 9); if (!(r.empuje > 0)) this.onEmpujon?.(r); r.empuje = 0.75; r.empujo = 'vos'; p.vl -= k * dt * 10; } }
+          const k = this.path.curvature(r.s); r.vl = damp(r.vl, clamp((r.want + Math.sin(r.t * 0.8 + r.wob) * 0.35 - r.lat) * 1.5, -6.5, 6.5), r.empuje > 0 ? 1.1 : 4.5, dt); r.lat = clamp(r.lat + r.vl * dt, 0.5 - half, Math.min(13.6, calzada.borde(r.s) - 0.9)); r.s += r.v * dt; r.lean = damp(r.lean, clamp(r.vl * 0.06 + r.v * r.v * k * 0.03, -0.55, 0.55), 7, dt);
         }
         // De vez en cuando se lucen con una pirueta.
         r.tHop -= dt; if (r.tHop < 0 && !r.car && !r.hop && !r.foe && !cazando && Math.abs(rel) > 3 && Math.abs(rel) < 70) { r.hop = { t: 0, k: Math.floor(Math.random() * 4), d: Math.random() < 0.5 ? -1 : 1 }; r.tHop = 6 + Math.random() * 12; }
@@ -118,7 +125,7 @@ export class Rivals {
       const near = Math.abs(r.s - p.s) < 330; r.rider.root.visible = near; if (!near) continue;
       r.rider.setLod(pickLod(camDist(r.s - p.s), r.rider.lod, LOD_DIST.person));
       const ramp = !r.hop && roadside ? roadside.rampAt(r.s, r.lat) : null;
-      const baseY = ramp ? Math.max(Math.abs(r.lat) > half ? 0.14 : 0, ramp.y) : Math.abs(r.lat) > half ? 0.14 : 0;
+      const baseY = (r.y < 0.05 ? traffic.obras?.alto(r.s) ?? 0 : 0) + (ramp ? Math.max(Math.abs(r.lat) > half ? 0.14 : 0, ramp.y) : Math.abs(r.lat) > half ? 0.14 : 0);
       this.path.toWorld(r.s, r.lat, r.y + baseY, r.rider.root.position);
       r.rider.root.rotation.y = -this.path.heading(r.s) - Math.atan2(r.vl, Math.max(r.v, 6)) * 0.8;
       Object.assign(st, { v: r.v, steer: clamp(r.vl / 6, -1, 1), lean: r.lean, mode: r.mode === 'crash' ? 'crash' : r.car ? 'skitch' : r.hop ? 'air' : 'ride', air: r.hop ? ['ball', 'layout', 'tight', 'layout'][r.hop.k] : 'tuck', spin: r.spin, roll: r.roll, push: running && r.v < r.base * 1.05, flip: r.flip, handY: r.car ? (r.car.veh.spec.H ? 0.68 : r.car.veh.spec.yb + 0.36) : 0.6, fall: r.fall, shake: r.car ? 0.7 : 0 });

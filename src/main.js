@@ -22,6 +22,10 @@ import { StreetLife } from './entities/StreetLife.js';
 import { Ciclistas } from './entities/Ciclistas.js';
 import { RealCity, realStage } from './world/Uruguay.js';
 import { TrafficSystem } from './entities/TrafficSystem.js';
+import { Caminera } from './entities/Caminera.js';
+import { Obras } from './entities/Obras.js';
+import { Esquineros } from './entities/Esquineros.js';
+import { Globos } from './entities/Globos.js';
 import { PlanarReflection } from './rendering/PlanarReflection.js';
 import { StreetProbe } from './rendering/StreetProbe.js';
 import { PostProcessing } from './rendering/PostProcessing.js';
@@ -58,7 +62,7 @@ class Game {
     const scene = this.scene = new THREE.Scene(); this.path = new RoadPath(7);
     await say('ASFALTO…'); this.road = new RoadSystem(scene, this.path);
     await say('CIUDAD…'); this.env = new Environment(scene, renderer); this.roadside = new Roadside(scene, this.path, this.env, this.road.uniforms); this.weather = new WeatherSystem(scene, scene.fog); this.uruguay = new RealCity(scene, this.path, this.env);
-    await say('TRÁFICO…'); this.traffic = new TrafficSystem(scene, this.path, this.road.uniforms); this.crossings = this.traffic.crossings = new Crossings(scene, this.path, this.road.uniforms); this.life = new StreetLife(scene, this.path, this.crossings); this.bicis = new Ciclistas(scene, this.path, this.crossings);
+    await say('TRÁFICO…'); this.traffic = new TrafficSystem(scene, this.path, this.road.uniforms); this.crossings = this.traffic.crossings = new Crossings(scene, this.path, this.road.uniforms); this.life = new StreetLife(scene, this.path, this.crossings); this.bicis = new Ciclistas(scene, this.path, this.crossings); this.ley = new Caminera(scene, this.path, this.traffic, this.crossings); this.obras = this.traffic.obras = new Obras(scene, this.path); this.oficios = new Esquineros(scene, this.path, this.crossings, this.traffic); this.globos = new Globos(scene);
     await say('CORREDORES…'); this.player = new Player(scene, this.path, this._events()); await nextFrame(); this.rivals = new Rivals(scene, this.path);
     this.rig = new CameraRig(this.path); this.camera = this.rig.camera; this.camera.layers.enableAll(); scene.add(this.camera);
 
@@ -82,8 +86,19 @@ class Game {
     s.watch('reflections', (v) => { this.reflection.setScale(v); this.street.setSize(v >= 0.6 ? 192 : 96); this.street.every = v >= 0.6 ? 3 : 5; });
     s.watch('scale', () => { this.dyn = 1; this.ceil = 1; this.resize(); }); s.watch('adaptive', (v) => { if (!v) { this.dyn = 1; this.resize(); } });
     addEventListener('resize', () => this.resize());
-    this.env.onThunder = (d) => this.audio.thunder(d); this.traffic.onHonk = () => this.audio.honk(); this.crossings.onScare = this.bicis.onRoce = () => this.audio.scare(); this.rivals.onPelea = (r, o, ko, d) => { if (d < 22) { this.audio.punch(true); if (ko) this.weather.burst(o.rider.root.position, 30, 1); } if (ko && d < 90) this.hud.toast(`${r.name} TIRÓ A ${o.name}`, 0, 1); }; this.rivals.onColgado = (r) => { this.player.stamina = Math.min(100, this.player.stamina + 25); this.audio.hitch(); this.hud.toast(`¡${r.name} SE COLGÓ!${this.coarse ? '' : ' · F: GOLPE'}`, 0, 1); };
-    this.life.onSteal = () => { this.audio.scare(); this.hud.toast('¡LE ARREBATARON EL CELULAR!', 0, 1); }; this.life.onRescue = () => this.audio.punch(true); this.audio.onSong = (s) => this.hud.toast(`♪ ${s.name}`, 0, 1);
+    this.env.onThunder = (d) => this.audio.thunder(d); this.traffic.onHonk = () => this.audio.honk(); this.crossings.onScare = (f) => { this.audio.scare(); this.globos.dice('susto', f.rig.root); }; this.bicis.onRoce = () => this.audio.scare(); this.rivals.onPelea = (r, o, ko, d) => { if (d < 22) { this.audio.punch(true); if (ko) this.weather.burst(o.rider.root.position, 30, 1); } if (ko) r.festeja = 1.6; if (ko && d < 60) this.globos.dice('rival', r.rider.root); if (ko && d < 90) this.hud.toast(`${r.name} TIRÓ A ${o.name}`, 0, 1); }; this.rivals.onColgado = (r) => { this.player.stamina = Math.min(100, this.player.stamina + 25); this.audio.hitch(); this.hud.toast(`¡${r.name} SE COLGÓ!${this.coarse ? '' : ' · F: GOLPE'}`, 0, 1); };
+    this.oficios.onSusto = (f) => { this.audio.scare(); this.globos.dice('susto', f.rig.root); }; this.oficios.onDice = (t, de) => { this.globos.dice(t, de); if (t === 'poli') this.audio.silbato(); };
+    this.obras.onPozo = (vos) => { this.audio.pozo(); if (vos) this.hud.toast('POZO', 0, 1); }; this.obras.onCono = () => this.audio.scrape();
+    this.rivals.onEmpujon = () => this.audio.punch(false);
+    this.obras.onEstampa = (r, c, de) => { // alguien se llevó puesto el contenedor o la volqueta
+      const p = this.player, d = r ? Math.abs(r.s - p.s) : 0; if (d > 70) return; this.audio.tacho(1 - d / 70); if (!r) return; this.weather.burst(r.rider.root.position, 26, 1); this.globos.dice('estampa', r.rider.root);
+      const que = { contenedor: 'AL CONTENEDOR', volqueta: 'A LA VOLQUETA', obra: 'A LA ZANJA' }[c.k]; if (de === 'vos') { p.addScore(750, `¡${r.name} ${que}!`); p.shake = Math.max(p.shake, 0.4); } else if (de) { de.festeja = 1.6; this.hud.toast(`${de.name} MANDÓ A ${r.name} ${que}`, 0, 1); }
+    };
+    this.traffic.onTaxi = (c) => this.globos.dice('taxi', c.veh.group, 1.75); this.audio.onTema = (c) => this.globos.dice('musica', c.veh.group, 1.75);
+    this.rivals.onBurla = (r) => this.globos.dice('rival', r.rider.root);
+    this.ley.onSale = (q, m) => { const vos = q === this.player; this.audio.sirena(); this.hud.toast(vos ? (m === 'colgado' ? '¡EL PATRULLERO TE VIO COLGADO! SOLTATE' : `¡${this.ley.uy ? 'LA CAMINERA' : 'LA POLICÍA'}! ACELERÁ`) : `¡LOS CHANCHOS ATRÁS DE ${q.name}!`, 0, 1); };
+    this.ley.onFin = (como, q, m) => { const p = this.player; if (q !== p) { if (como === 'multa') this.hud.toast(`MULTARON A ${q.name}`, 0, 1); return; } if (como === 'multa') { this.audio.silbato(); this.hud.toast('¡MULTA! −500', 0, 1); } else if (como === 'zafo') { this.audio.perfect(); p.addScore(400, 'LOS PERDISTE'); } else if (como === 'disimulo') p.addScore(150, 'TE HICISTE EL DISTRAÍDO'); };
+    this.life.onSusto = (f) => this.globos.dice('susto', f.rig.root); this.life.onSteal = (v) => { this.audio.scare(); if (v) this.globos.dice('robo', v.rig.root); this.hud.toast('¡LE ARREBATARON EL CELULAR!', 0, 1); }; this.life.onRescue = () => this.audio.punch(true); this.audio.onSong = (s) => this.hud.toast(`♪ ${s.name}`, 0, 1);
 
     this.time = 0; this.state = 'menu'; this.level = 0; this.stageIndex = +(query.get('stage') ?? 0) % STAGES.length; this.fps = 60; this.acc = { t: 0, n: 0 };
     await say('CLIMA…'); this._menu(); this.load(this.stageIndex); this.resize();
@@ -97,8 +112,8 @@ class Game {
   load(i) {
     this.stageIndex = i; this.stage = STAGES[i]; const real = this.stage.real ? realStage(this.stage.id) : null; this.path.reset(11 + i * 37 + this.level * 5, real?.heads); setRoute(real?.crossings ?? null); relieve.setStage(real, this.path);
     this.slowT = 0; this.tempo = 1;
-    calzada.setStage(this.stage); this.road.setStage(this.stage); this.env.setStage(this.stage); this.roadside.setStage(this.stage); this.uruguay.setStage(this.stage); this.traffic.setStage(this.stage); this._look();
-    this.player.reset(); this.rivals.reset(this.level); this.traffic.reset(0); this.crossings.reset(); this.life.setStage(real && this.uruguay.people); this.bicis.setStage(this.stage); this.hud.frame = 0; this.raceTime = 0; this.hurt = 0; this.street.reset(); this._syncMenu();
+    calzada.setStage(this.stage); this.road.setStage(this.stage); this.env.setStage(this.stage); this.roadside.setStage(this.stage); this.uruguay.setStage(this.stage); this.obras.setStage(this.stage, real && this.uruguay.paradas); this.oficios.setStage(this.stage, real); this.globos.limpia(); this.traffic.setStage(this.stage, this.uruguay.paradas); this._look();
+    this.player.reset(); this.rivals.reset(this.level); this.traffic.reset(0); this.crossings.reset(); this.life.setStage(real && this.uruguay.people, real && this.uruguay.paradas); this.bicis.setStage(this.stage); this.ley.setStage(this.stage); this.hud.frame = 0; this.raceTime = 0; this.hurt = 0; this.street.reset(); this._syncMenu();
   }
   /** Hora y clima. En AUTO la hora sale del reloj del dispositivo y el clima se sortea antes de cada carrera. */
   _look() {
@@ -107,7 +122,7 @@ class Game {
       this.lookKey = key; const look = this.look = atmosphere(this.stage, hour, sky);
       const skyKey = (this.stage.hours?.[hour] ? this.stage.id : '') + hour + sky, bake = skyKey !== this.skyBakeKey; this.skyBakeKey = skyKey;
       this.env.setLook(look, bake);
-      for (const x of [this.roadside, this.traffic, this.crossings, this.weather, this.uruguay]) x.setLook(look);
+      for (const x of [this.roadside, this.traffic, this.crossings, this.oficios, this.weather, this.uruguay]) x.setLook(look);
       this.road.uniforms.uWet.value = look.wet; s.factor = { rain: look.rain, puddles: look.puddles }; this._water(); this.street.reset();
     }
     this._syncMenu();
@@ -121,12 +136,13 @@ class Game {
   resume() { this.state = 'race'; this.touch.show(this.coarse); $('menu').hidden = true; $('result').hidden = true; $('play').textContent = 'CORRER'; }
   finish(ko) {
     this.state = 'over'; const rank = this.finalRank = this.rivals.rankOf(this.player.s), t = this.raceTime, m = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+    this.player.rider.st.fiesta = ko ? 0 : rank <= 3 ? 1 : -1; if (!ko) (rank <= 3 ? this.audio.fury() : this.audio.silbato());
     this.hud.big(ko ? 'K.O.' : rank === 1 ? '¡1º!' : `${rank}º`, 2200); if (this.player.car) this.player._release(false);
     setTimeout(() => {
       const won = !ko && rank <= 3, name = this.stage.name; if (won) { const n = (this.stageIndex + 1) % STAGES.length; if (n === 0) this.level++; this.stageIndex = n; }
       $('result').innerHTML = `<strong>${ko ? 'FUERA DE CARRERA' : `${rank}º EN ${name}`}</strong>${m} · ${this.player.score} puntos<br>${won ? `Siguiente: ${STAGES[this.stageIndex].name}` : 'Termina entre los tres primeros para avanzar'}`;
       $('result').hidden = false; $('play').textContent = won ? 'SIGUIENTE CIUDAD' : 'REINTENTAR'; $('menu').hidden = false; $('hud').hidden = true; this.touch.show(false); this.skyRoll = rollSky(); this.state = 'menu'; this.load(this.stageIndex); $('play').focus();
-    }, 2400);
+    }, ko ? 2400 : 3400);
   }
 
   _menu() {
@@ -190,8 +206,9 @@ class Game {
       p.update(dt, this.state === 'over' ? IDLE : i, this);
       if (this.state === 'race') { if (p.s >= this.stage.length) this.finish(false); else if (p.health <= 0) this.finish(true); }
     } else { p.v = 0; p.steer = 0; p._visual(dt, IDLE); }
-    this.crossings.update(dt, p, this.traffic, this.time); this.life.update(dt, p); this.bicis.update(dt, p);
-    this.rivals.update(dt, p, this.traffic, this.weather, this.settings, racing, this.bicis.zona ? this.crossings.peds.concat(this.bicis.list) : this.crossings.peds, this.roadside);
+    this.obras.update(dt, p, this.traffic, this.rivals, this.roadside); this.ley.update(dt, p, this.rivals, this, this.state === 'race', this.stage.length); this.crossings.update(dt, p, this.traffic, this.time); this.life.update(dt, p); this.bicis.update(dt, p);
+    this.oficios.update(dt, p, this.obras); this.globos.update(dt, this.camera);
+    this.rivals.update(dt, p, this.traffic, this.weather, this.settings, racing, this.oficios.on ? this.crossings.peds.concat(this.oficios.list, this.bicis.zona ? this.bicis.list : []) : this.bicis.zona ? this.crossings.peds.concat(this.bicis.list) : this.crossings.peds, this.roadside);
 
     if (racing && p.y < 0.05 + (Math.abs(p.lat) > calzada.half(p.s) ? 0.14 : 0) && p.v > 3 && p.mode !== 'roof') { const dr = p.mode === 'drift'; this.weather.footSpray(p.pos, this.path.heading(p.s), p.v, p.water * 1.3 + 0.1 + (dr ? 1.1 : 0), dt, 0.24, dr ? -p.driftDir : 0); }
     if (p.mode === 'grind') this.weather.sparks(p.pos, this.path.heading(p.s), p.v, dt * 260); else if (p.fury > 0 && p.mode === 'ride') this.weather.sparks(p.pos, this.path.heading(p.s), p.v, dt * 70);
@@ -201,7 +218,7 @@ class Game {
     const u = this.road.uniforms.uRiders.value; u[0].set(p.lat, p.s, Math.max(0, 1 - p.y * 0.6)); [...this.rivals.list].sort((a, b) => Math.abs(a.s - p.s) - Math.abs(b.s - p.s)).slice(0, 5).forEach((r, k) => u[k + 1].set(r.lat, r.s, 1));
     relieve.setRef(p.pos.x, p.pos.z);
     this.road.update(p.s, this.time); this.roadside.update(p.s, this.time);
-    this.rig.update(dt, p, this.state === 'menu' || (this.state === 'paused' && this.raceTime === 0) ? 'menu' : 'chase', innerWidth / innerHeight);
+    this.rig.update(dt, p, this.state === 'menu' || (this.state === 'paused' && this.raceTime === 0) ? 'menu' : this.state === 'over' && p.mode === 'ride' && p.health > 0 ? 'final' : 'chase', innerWidth / innerHeight);
     this.env.update(dt, this.time, this.focus.copy(p.pos).addScaledVector(this.camera.getWorldDirection(this.dir), 14), this.camera.position, clamp(p.s / this.stage.length));
     this.uruguay.update(this.camera.position, this.time);
     this.weather.update(dt, this.time, this.camera, this.roadside.spots, this.env.flash, this.stage);
@@ -216,7 +233,7 @@ class Game {
         this.headlight.target.updateMatrixWorld();
       }
     }
-    if (this.state !== 'menu') this.hud.update(p, this.rivals.nearest(p), this.state === 'over' ? this.finalRank : this.rivals.rankOf(p.s), this.raceTime, this.stage, this.stage.real ? this.uruguay.corner(this.stage.id, p.s) : '');
+    if (this.state !== 'menu') this.hud.update(p, this.rivals.nearest(p), this.state === 'over' ? this.finalRank : this.rivals.rankOf(p.s), this.raceTime, this.stage, this.stage.real ? this.uruguay.corner(this.stage.id, p.s) : '', this.ley);
     if (this.coarse && this.state !== 'menu') this.touch.update(p, this.rivals.nearest(p));
     const boost = clamp((p.v - 15) / 24); this.post.update(dt, this.time, { speed: racing ? boost : 0, hitched: p.mode === 'skitch', hurt: this.hurt, rain: this.settings.level('rain'), wetBase: this.settings.get('lens') });
     i.endFrame();

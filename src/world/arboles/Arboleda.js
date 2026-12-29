@@ -89,4 +89,4 @@ const MEZCLA = {
 };
 export const especieDe = (lugar, azar) => (MEZCLA[lugar] ?? MEZCLA.newyork).find((e) => azar < e[1])[0];
 /** Escala para que cada especie tenga el porte que le corresponde donde antes iba un árbol genérico de 9,6 m. */
-export const PORTE = { platano: 1, tipa: 0.92, paraiso: 1.12, eucalipto: 0.8, pino: 0.86, cipres: 1, abeto: 1, phoenix: 1, washi: 0.9 };
+export const PORTE = { platano: 1, palo: 1, otonal: 1.1, pelado: 1.05, tipa: 0.92, paraiso: 1.12, eucalipto: 0.8, pino: 0.86, cipres: 1, abeto: 1, phoenix: 1, washi: 0.9 };

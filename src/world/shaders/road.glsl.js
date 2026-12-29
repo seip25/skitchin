@@ -34,7 +34,8 @@ export const ROAD_FRAG_PARS = /* glsl */ `
 varying vec2 vRoad;
 varying vec4 vPlanarPos;
 uniform sampler2D uMacro, uPlanarTex;
-uniform float uTime, uRain, uPuddleTh, uPlanarOn, uFlash, uWet; uniform vec2 uCross[5]; uniform vec4 uSlab; uniform vec3 uVia; // uSlab: dos tramos de hormigón (s). uVia: mano única desde, hasta; 1 = una sola línea amarilla
+uniform float uTime, uRain, uPuddleTh, uPlanarOn, uFlash, uWet; uniform vec2 uCross[5]; uniform vec4 uSlab; uniform vec3 uVia, uTierra; // uTierra: calle de tierra desde, hasta; 0 = sin rayas pintadas.
+// uSlab: dos tramos de hormigón (s). uVia: mano única desde, hasta; 1 = una sola línea amarilla
 // uWet: 0 seco, 1 empapado
 uniform vec2 uTile, uFocal;
 uniform vec4 uCars[${MAX_ROAD_CARS}];   // lat, s, semiancho, semilargo
@@ -125,7 +126,7 @@ if ((rp.y > uSlab.x && rp.y < uSlab.y) || (rp.y > uSlab.z && rp.y < uSlab.w)) { 
 float white = band(ax - ancho + 0.38, 0.07, fwx) + (band(axl - 3.5, 0.065, fwx) * step(7.2, ancho) + band(axl - 7.0, 0.065, fwx) * step(10.0, ancho - eje)) * dash;
 white += (band(rp.x, 0.065, fwx) * dash + wayArrow(rp, max(fwx, fwy * 0.5)) * step(ax, floor(ancho / 3.5) * 3.5)) * oneway;
 float yellow = (uVia.z > 0.5 ? band(rp.x, 0.08, fwx) : band(ax - 0.15, 0.06, fwx)) * (1.0 - oneway) * step(eje, 0.02);
-float verde = 0.0;
+white *= uTierra.z; yellow *= uTierra.z; float verde = 0.0;
 if (eje > 0.02) { // ciclovía de doble mano: piso verde, bordes blancos, raya cortada al medio y una bicicleta por mano cada 36 m
   float mano = rp.x < 0.0 ? -1.0 : 1.0, f = max(fwx, fwy * 0.4); vec2 q = vec2((rp.x - mano * eje * 0.5) * mano, mod(rp.y * mano, 36.0) - 18.0);
   verde = clamp((eje + fwx * 0.5 - ax) / fwx, 0.0, 1.0);
@@ -143,6 +144,12 @@ for (int i = 0; i < 5; i++) { // cebras y línea de detención de cada sentido
 float worn = smoothstep(0.12, 0.6, macro.b * 0.75 + orm.b * 0.4) * (1.0 - macro.r * 0.8) * 0.88;
 white *= worn; yellow *= worn;
 alb = mix(alb, vec3(0.028, 0.125, 0.052) * (0.8 + big * 2.2), verde * (0.62 + 0.38 * worn / 0.88) * (1.0 - macro.r * 0.8));
+float barro = smoothstep(uTierra.x - 4.0, uTierra.x + 4.0, rp.y + 5.0 * (big - 0.12) * 8.0) * step(rp.y, uTierra.y);
+if (barro > 0.0) { // tierra apisonada: huellas claras de las ruedas, pedregullo suelto en el medio y en los bordes
+  float gr = texture2D(map, tuv * 0.53 + 0.11).g, n1 = snoise(rp * vec2(0.22, 0.05)), n2 = snoise(rp * vec2(0.9, 0.35) + 7.0), n3 = snoise(vec2(rp.x * 0.35 + 3.0, rp.y * 0.021)), dx = laneOff - 0.82 + 0.34 * snoise(vec2(floor(rp.x / 3.5) * 5.0, rp.y * 0.03)), h = 0.42 * exp(-dx * dx * 7.0) * smoothstep(-0.5, 0.7, n3) + 0.42 * smoothstep(-0.5, 0.9, n1) + 0.12 * n2;
+  vec3 seco = mix(vec3(0.150, 0.107, 0.066), vec3(0.236, 0.175, 0.112), clamp(h, 0.0, 1.0)) * (0.62 + 2.2 * gr + 2.4 * big); seco *= mix(1.0, 0.72 + 0.56 * orm.b, 1.0 - smoothstep(12.0, 40.0, camDist));
+  alb = mix(alb, seco, barro); white *= 1.0 - barro; yellow *= 1.0 - barro;
+}
 alb = mix(alb, vec3(0.55, 0.56, 0.54), white);
 alb = mix(alb, vec3(0.58, 0.34, 0.035), yellow);
 float paint = max(max(white, yellow), verde * 0.55);

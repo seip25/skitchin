@@ -160,6 +160,7 @@ export class Roadside {
     this._field(0.22, (i, slot, s) => {
       const side = hash(i, 21) < 0.5 ? 1 : -1, h = 0.55 + hash(i, 22) * 0.8, m = this._matrix(s, side * (15.4 + Math.pow(hash(i, 23), 2) * 9), 0, hash(i, 24) * 6, h);
       if (this.stage.urban > 0.5 && !this.stage.wild) m.makeScale(0, 0, 0);
+      if ((s > (this.stage.tierra?.[0] ?? 1e9) && hash(i, 25) < 0.72) || this.real?.limpio?.some((q) => s > q[0] && s < q[1] && side === q[2])) m.makeScale(0, 0, 0); // en la costanera manda la arena, y sobre canchas y explanadas no crece nada
       tufts.setMatrixAt(slot, m);
     }, { meshes: [tufts], ahead: 152, behind: 14 });
   }

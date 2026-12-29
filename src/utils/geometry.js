@@ -56,9 +56,9 @@ export function tube(points, r, o, seg = 24, rad = 8) {
 }
 
 /** Material estándar que lee aMat (rugosidad, metal y emisión por vértice) y suma la micro-variación de surface.glsl.js. */
-export function vertexPBR({ physical = false, glow = 1, slots, spin, rim, coat, cabin, ...params } = {}) {
+export function vertexPBR({ physical = false, glow = 1, slots, spin, rim, coat, cabin, livery, ...params } = {}) {
   const m = new (physical || coat ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial)({ vertexColors: true, roughness: 1, metalness: 1, ...(coat && { clearcoat: 1, clearcoatRoughness: 0.045 }), ...params });
   m.userData.glow = { value: glow };
-  patchSurface(m, { slots, spin, rim, coat, cabin });
+  patchSurface(m, { slots, spin, rim, coat, cabin, livery });
   return m;
 }

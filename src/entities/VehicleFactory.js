@@ -5,6 +5,7 @@ import { canvasTexture, dropletNormals, makeCanvas } from '../world/ProceduralTe
 import { ASSETS, fitToLength, loadLods, loadModel } from '../assets/AssetLoader.js';
 import { BEAM, bakeModel } from '../assets/bakeModel.js';
 import { LOOK } from '../world/shaders/surface.glsl.js';
+import { librea } from './Libreas.js';
 
 /*
  * Autos procedurales. La carrocería es un loft: para cada distancia d desde la trompa se arma una sección
@@ -334,18 +335,19 @@ function bodyMaterial(a, paint) {
 
 /** Ranuras de color que cambian por vehículo. Las usan todos sus niveles de detalle. */
 const CAR_SLOTS = { paint: 1, paint_roof: 2, paint_accent: 3, paint_stripe: 4 }, carGeo = {}, carFit = {};
-function bakedCar(kind, length, level, gltf) {
-  return (carGeo[kind + level] ??= (() => {
+function bakedCar(kind, length, level, gltf, quita = null) {
+  return (carGeo[kind + level + (quita ?? '')] ??= (() => {
     const holder = new THREE.Group(), model = gltf.scene.clone(true);
     if (level) { model.scale.copy(carFit[kind].scale); model.position.copy(carFit[kind].position); } else carFit[kind] = fitToLength(model, length);
-    holder.add(model); return bakeModel(holder, { slots: CAR_SLOTS, beams: { headlight: BEAM.head, taillight: BEAM.tail }, spin: true });
+    if (quita) { const fuera = []; model.traverse((o) => { if (o.isMesh && quita.test(o.material.name)) fuera.push(o); }); for (const o of fuera) o.removeFromParent(); }
+    holder.add(model); return bakeModel(holder, { slots: kind === 'bus' ? { ...CAR_SLOTS, bus_body: CAR_SLOTS.paint } : CAR_SLOTS, beams: { headlight: BEAM.head, taillight: BEAM.tail }, spin: true });
   })());
 }
 
 /** Letras de 5 × 7 puntos: cinco columnas por letra, el bit bajo es la fila de arriba. */
-const FONT = { 1: [0, 66, 127, 64, 0], 2: [66, 97, 81, 73, 70], 5: [39, 69, 69, 69, 57], C: [62, 65, 65, 65, 34], E: [127, 73, 73, 73, 65], R: [127, 9, 25, 41, 70], O: [62, 65, 65, 65, 62], T: [1, 1, 127, 1, 1], A: [126, 17, 17, 17, 126], X: [99, 20, 8, 20, 99], I: [0, 65, 127, 65, 0], Y: [7, 8, 112, 8, 7], ' ': [0, 0, 0] };
+const FONT = { 0: [62, 81, 73, 69, 62], 3: [33, 65, 69, 75, 49], 4: [24, 20, 18, 127, 16], 6: [60, 74, 73, 73, 48], 7: [1, 113, 9, 5, 3], 8: [54, 73, 73, 73, 54], 9: [6, 73, 73, 41, 30], B: [127, 73, 73, 73, 54], D: [127, 65, 65, 34, 28], G: [62, 65, 73, 73, 122], J: [32, 64, 65, 63, 1], L: [127, 64, 64, 64, 64], M: [127, 2, 12, 2, 127], N: [127, 4, 8, 16, 127], P: [127, 9, 9, 9, 6], S: [70, 73, 73, 73, 49], U: [63, 64, 64, 64, 63], V: [31, 32, 64, 32, 31], 1: [0, 66, 127, 64, 0], 2: [66, 97, 81, 73, 70], 5: [39, 69, 69, 69, 57], C: [62, 65, 65, 65, 34], E: [127, 73, 73, 73, 65], R: [127, 9, 25, 41, 70], O: [62, 65, 65, 65, 62], T: [1, 1, 127, 1, 1], A: [126, 17, 17, 17, 126], X: [99, 20, 8, 20, 99], I: [0, 65, 127, 65, 0], Y: [7, 8, 112, 8, 7], ' ': [0, 0, 0] };
 const TRUCK_DECK = [[0, 1.75], [0.9, 2.4], [1.5, 2.9], [1.95, 3.25], [7.6, 3.25]];
-const BUS_SIGN = { intl: '25 CITY', uy: '125 CERRO' };
+const BUS_SIGN = { intl: '25 CITY' };
 const ledText = (t) => { const c = [...t].flatMap((k) => [...FONT[k], 0]).slice(0, 64), n = Math.max(0, c.length - 1); while (c.length < 64) c.push(0); return { uLed: { value: c }, uLedN: { value: n } }; };
 
 /** Cabina de cada vehículo para cabin.glsl.js: z delantera y trasera, semiancho, techo · cintura, asiento, z de la primera fila, paso · filas, x de butaca. */
@@ -353,8 +355,9 @@ const CABIN = {
   sedan: [-0.72, 1.5, 0.8, 1.4, 0.93, 0.5, 0.2, 0.95, 2, 0.38], suv: [-0.85, 2.3, 0.84, 1.66, 1.12, 0.68, 0.1, 1.0, 2, 0.41], van: [-1.5, -0.35, 0.88, 2.1, 1.22, 0.86, -0.6, 1.0, 1, 0.45],
   sport: [-0.55, 1.4, 0.82, 1.2, 0.86, 0.33, 0.42, 1.0, 1, 0.38], pickup: [-1.05, 0.62, 0.86, 1.74, 1.14, 0.72, -0.2, 0.75, 2, 0.42], bus: [-5.8, 5.8, 1.24, 2.62, 1.2, 0.98, -4.75, 0.9, 12, 0.72], truck: [-3.78, -1.95, 1.04, 2.24, 1.34, 0.98, -2.45, 1.0, 1, 0.5],
 };
-CABIN.taxi = CABIN.sedan;
-const cabinOf = (kind, people) => { const c = CABIN[kind]; return { uCabA: { value: new THREE.Vector4(...c.slice(0, 4)) }, uCabB: { value: new THREE.Vector4(...c.slice(4, 8)) }, uCabC: { value: new THREE.Vector4(c[8], c[9], people, Math.random() * 50) }, uCabLamp: kind === 'bus' ? LOOK.uBusLamp : NO_LAMP, ...ledText(kind === 'bus' ? BUS_SIGN.intl : kind === 'taxi' ? 'TAXI' : ''), uLedDark: { value: +(kind === 'bus') } }; }, NO_LAMP = { value: 0 };
+export { CABIN as CABINAS };
+CABIN.taxi = CABIN.sedan; CABIN.cachila = [-0.46, 1.34, 0.64, 1.74, 1.28, 0.78, 0.28, 0.8, 2, 0.3];
+export const cabinOf = (kind, people) => { const c = CABIN[kind]; return { uCabA: { value: new THREE.Vector4(...c.slice(0, 4)) }, uCabB: { value: new THREE.Vector4(...c.slice(4, 8)) }, uCabC: { value: new THREE.Vector4(c[8], c[9], people, Math.random() * 50) }, uCabLamp: kind === 'bus' ? LOOK.uBusLamp : NO_LAMP, ...ledText(kind === 'bus' ? BUS_SIGN.intl : kind === 'taxi' ? 'TAXI' : ''), uLedDark: { value: +(kind === 'bus') } }; }, NO_LAMP = { value: 0 };
 
 const parked = {};
 /** Material de los vehículos quietos o lejanos, instanciados: mismos reflejos y vidrios, sin nadie adentro y con las luces apagadas. */
@@ -365,13 +368,18 @@ export function parkedMaterial(kind) {
 export const PARKED = { beams: { headlight: BEAM.head, taillight: BEAM.tail }, spin: true }; // opciones de bakeModel que pide ese material
 
 // Ómnibus de Montevideo sin logos: [carrocería, pollera, filete]
-const UY_BUS = [[0xe9ebea, 0x1b2c55, 0xb92a2a], [0xe8b820, 0x1d4fa6, 0x1d4fa6], [0xe9ebea, 0xb81822, 0x1e82d2]];
+const UY_BUS = [
+  [0xe9ebea, 0x1b2c55, 0xb92a2a, '125 CERRO'], [0xe8b820, 0x1d4fa6, 0x1d4fa6, '195 PRADO'], [0xe9ebea, 0xb81822, 0x1e82d2, '128 PASO'], [0xd8d2bd, 0xb9252b, 0xb9252b, '306 CASABO'], [0xc3202a, 0xb01a24, 0xf0ece0, 'D10 CENTRO'], [0xf0b81c, 0xe0a010, 0xc3202a, '427 PORTON'],
+  [0xf2f3f0, 0x1f7f48, 0xf0b920, 'SAN JOSE'], [0xf2f3f0, 0x23529e, 0xe87a1c, 'LAS PIEDRAS'], [0x2a7fc0, 0xf2f3f0, 0xf2f3f0, 'LIBERTAD'], // interdepartamentales
+  [0xe85f1c, 0xd9531a, 0x23262b, 'PASCUAL'], // los naranjas de Playa Pascual: ver TrafficSystem
+];
 
 /** Instancia de vehículo: grupo con carrocería, accesorios y dos ejes. */
 export class Vehicle {
-  constructor(kind) {
+  /** esp: { paint, livery: { uy, intl }, gente, quita } de los vehículos de servicio (Criollos.js). */
+  constructor(kind, esp = null) {
     const a = assets(kind), v = a.v;
-    this.kind = kind; this.spec = v; this.region = 'intl'; this.length = v.L; this.width = v.W; this.height = a.height - 0.06;
+    this.kind = this.tipo = kind; this.esp = esp; this.spec = this.base = v; this.region = 'intl'; this.length = v.L; this.width = v.W; this.height = a.height - 0.06;
     // Altura a la que pisa el patinador si aterriza encima.
     // Alturas pisables: siguen los modelos (caja abierta de la pickup, cabina con deflector del camión).
     this.deck = (d) => (v.bed && d > v.bed[0] + 0.12 && d < v.bed[1] - 0.08 ? 0.79 : v.roof ? interp(v.roof, clamp(d, 0, v.L)) : kind === 'truck' ? interp(TRUCK_DECK, clamp(d, 0, v.L)) : v.H);
@@ -393,20 +401,22 @@ export class Vehicle {
     this.material.map = t.map; this.material.roughnessMap = t.orm; this.material.metalnessMap = t.orm; this.material.emissiveMap = t.emi;
     this._applyModelRegion();
   }
+  _librea() { return librea(this.esp.livery[this.region], { L: this.length, W: this.width, H: this.spec.H ?? Math.max(...this.spec.roof.map((r) => r[1])) }); }
   _applyModelRegion() {
     if (!this.modelLoaded) return;
+    if (this.esp) { if (this.esp.livery) this.modelMat.userData.u.uLib.value = this._librea().uLib.value; return; }
     const uy = this.region === 'uy', c = this.modelMat.userData.u.uSlot.value, S = CAR_SLOTS;
     if (this.kind === 'taxi') {
       this.material.color.set(uy ? 0xeeeeea : 0xe0a008); c[S.paint_roof - 1].set(uy ? 0xf0a41c : 0xe0a008); // taxi montevideano actual: blanco con techo amarillo
     } else if (this.kind === 'bus') {
-      const u = this.modelMat.userData.u, t = ledText(BUS_SIGN[this.region] ?? BUS_SIGN.intl); u.uLed.value = t.uLed.value; u.uLedN.value = t.uLedN.value;
-      const l = uy ? UY_BUS[this.busLivery ?? 0] : [null, 0x0d4c8c, 0xf2b01e]; c[S.paint_accent - 1].set(l[1]); c[S.paint_stripe - 1].set(l[2]); this.material.color.set(l[0] ?? this.spec.paint ?? 0xffffff);
+      const u = this.modelMat.userData.u, t = ledText(uy ? UY_BUS[this.busLivery ?? 0][3] : BUS_SIGN.intl); u.uLed.value = t.uLed.value; u.uLedN.value = t.uLedN.value;
+      const l = uy ? UY_BUS[this.busLivery ?? 0] : [null, 0x0d4c8c, 0xf2b01e]; c[S.paint_accent - 1].set(l[1]); c[S.paint_stripe - 1].set(l[2]); this.material.color.set(l[0] ?? 0xebeef0);
     }
   }
   /** Sustituye la malla procedural por un .glb (ver AssetLoader.js), fundido en una sola malla: una llamada por auto y por pase. */
   attachModel(gltf) {
-    const b = bakedCar(this.kind, this.length, 0, gltf), S = CAR_SLOTS;
-    const m = this.modelMat = vertexPBR({ coat: true, rim: true, spin: true, slots: 4, cabin: cabinOf(this.kind, this.kind === 'bus' ? 0.75 : this.kind === 'taxi' ? 0.6 : 0.45), side: THREE.DoubleSide }), u = m.userData.u;
+    const b = bakedCar(this.kind, this.base.L, 0, gltf, this.esp?.quita), S = CAR_SLOTS;
+    const m = this.modelMat = vertexPBR({ coat: true, rim: true, spin: true, slots: 4, livery: this.esp?.livery && this._librea(), cabin: cabinOf(this.kind, this.esp?.gente ?? (this.kind === 'bus' ? 0.75 : this.kind === 'taxi' ? 0.6 : 0.45)), side: THREE.DoubleSide }), u = m.userData.u;
     for (const k in b.colors) u.uSlot.value[k - 1].copy(b.colors[k]);
     u.uSlot.value[S.paint - 1] = this.material.color; // el mismo objeto: repaint() y setRegion() llegan solos
     this.lod = 0; this.lods = [b.geometry]; this.modelLoaded = true;
@@ -415,11 +425,12 @@ export class Vehicle {
     this.body.visible = this.trim.visible = false; this.axles.forEach((x) => (x.visible = false)); this.chassis.add(this.model);
   }
   /** Versiones livianas del modelo ya montado: misma escala y apoyo que el completo. */
-  attachLods(gltfs) { gltfs.forEach((g, i) => this.lods.push(bakedCar(this.kind, this.length, i + 1, g).geometry)); }
+  attachLods(gltfs) { gltfs.forEach((g, i) => this.lods.push(bakedCar(this.kind, this.base.L, i + 1, g, this.esp?.quita).geometry)); }
   setLod(l) { if (this.lods?.[l] && l !== this.lod) { this.lod = l; this.model.geometry = this.lods[l]; } }
   repaint(rng) {
+    if (this.esp) { this.material.color.set(this.esp.paint); return; }
     if (this.modelLoaded && this.kind === 'taxi' && this.region === 'uy') { this.material.color.set(0xeeeeea); return; }
-    if (this.modelLoaded && this.kind === 'bus' && this.region === 'uy') { this.busLivery = Math.floor(rng() * UY_BUS.length); this._applyModelRegion(); return; }
+    if (this.modelLoaded && this.kind === 'bus' && this.region === 'uy') { this.busLivery = this.zona === 'playapascual' && rng() < 0.7 ? 9 : Math.floor(rng() * 9); this._applyModelRegion(); return; }
     this.material.color.set(this.spec.paint ?? PAINTS[Math.floor(rng() * PAINTS.length)]);
   }
   set tail(x) {

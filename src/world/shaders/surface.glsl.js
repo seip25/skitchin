@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mulberry32 } from '../../utils/math.js';
 import { STREET, STREET_GLSL } from '../../rendering/StreetProbe.js';
 import { CABIN_GLSL } from './cabin.glsl.js';
+import { LIBREA_GLSL } from '../../entities/Libreas.js';
 
 /*
  * Aspecto de los materiales por color de vértice: sin UV ni texturas propias, cada superficie recibe
@@ -62,13 +63,14 @@ const RIM_GLSL = /* glsl */ `
 /**
  * Inyecta en un material estándar los atributos aMat (rugosidad, metal, emisión) y aSurf (superficie, ranura de color, barniz).
  *   slots: nº de colores intercambiables (pintura, acento, ropa…); spin: ruedas que giran en el vértice; rim: luz de contorno.
+ *   livery: pintura proyectada de un vehículo de servicio (Libreas.js).
  *   coat: barniz que refleja la calle de verdad (StreetProbe); cabin: vidrios con el interior del vehículo a la vista.
  */
-export function patchSurface(m, { slots = 0, spin = false, rim = false, coat = false, cabin = null } = {}) {
+export function patchSurface(m, { slots = 0, spin = false, rim = false, coat = false, cabin = null, livery = null } = {}) {
   const u = m.userData.u = { uGlowGain: m.userData.glow ?? { value: 1 } };
   if (slots) { u.uSlot = { value: Array.from({ length: slots }, () => new THREE.Color(1, 1, 1)) }; u.uBeam = { value: new THREE.Vector2(1, 1) }; }
   if (spin) u.uRoll = { value: 0 };
-  if (coat) Object.assign(u, STREET); if (cabin) Object.assign(u, cabin);
+  if (coat) Object.assign(u, STREET); if (cabin) Object.assign(u, cabin); if (livery) Object.assign(u, livery);
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u, { uGrain: LOOK.uGrain, uRim: LOOK.uRim, uSkin: LOOK.uSkin });
     sh.vertexShader = sh.vertexShader
@@ -95,10 +97,10 @@ export function patchSurface(m, { slots = 0, spin = false, rim = false, coat = f
           vRay = vRay * mat3(instanceMatrix);
         #endif` : ''}`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vMat, vLoc, vLocN; varying vec2 vSurf; uniform float uGlowGain, uSkin; uniform vec3 uRim;\n${spin ? 'varying vec2 vLens;' : ''}\n${GRAIN_GLSL}\n${coat ? STREET_GLSL : ''}\n${cabin ? CABIN_GLSL : ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vMat, vLoc, vLocN; varying vec2 vSurf; uniform float uGlowGain, uSkin; uniform vec3 uRim;\n${spin ? 'varying vec2 vLens;' : ''}\n${GRAIN_GLSL}\n${coat ? STREET_GLSL : ''}\n${cabin ? CABIN_GLSL : ''}\n${livery ? 'uniform sampler2D uLib; uniform vec3 uLibR;' : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         float skT = floor(vSurf.x + 0.5), skRough = vMat.x, skMetal = vMat.y, skH = 0.0, skCoat = vSurf.y, skGlow = 1.0; vec3 skIn = vec3(0.0), skTilt = vec3(0.0);
-        if (skT < 0.5) skT = skMetal > 0.5 ? 4.0 : skRough > 0.62 ? 5.0 : 0.0;
+        if (skT < 0.5) skT = skMetal > 0.5 ? 4.0 : skRough > 0.62 ? 5.0 : 0.0;${livery ? LIBREA_GLSL : ''}
         vec3 skW = pow(abs(normalize(vLocN)), vec3(5.0)); skW /= skW.x + skW.y + skW.z;
         bool skCloth = skT == 1.0; vec4 skA = skTri(vLoc * (skCloth ? 6.5 : 3.6), skW), skB = skTri(vLoc * (skCloth ? 1.7 : 0.62) + 0.37, skW);
         if (skCloth) { // trama de hilo + pliegues anchos; la tela nunca brilla parejo
@@ -144,7 +146,7 @@ export function patchSurface(m, { slots = 0, spin = false, rim = false, coat = f
     if (cabin) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )', '#if 0')); // la luz de freno va dentro de la carrocería: no tiene que encender sus espejos ni su caja
     if (rim) sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', RIM_GLSL);
   };
-  m.customProgramCacheKey = () => `surface-${slots}-${+spin}-${+rim}-${+coat}-${+!!cabin}`;
+  m.customProgramCacheKey = () => `surface-${slots}-${+spin}-${+rim}-${+coat}-${+!!cabin}-${+!!livery}`;
   return m;
 }
 

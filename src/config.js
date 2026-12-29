@@ -44,14 +44,14 @@ export const STAGES = [
     towers: 1.7, density: 0.95, exits: ['Midtown', 'Brooklyn Br', 'Holland Tunnel', 'Canal St'],
   },
   // Barrios reales de Uruguay, de oeste a este (datos en src/data, dibujados por world/Uruguay.js). `shops`: proporción de plantas bajas con comercio.
-  // `lanes`: carriles por mano, o [antes, desde, hasta, después]. `verge`: tramo con cantero de tierra y pasto junto al cordón.
+  // `lanes`: carriles por mano, o [antes, desde, hasta, después]. `sinLineas`: sin rayas pintadas, sólo cebras. `tierra`: tramo de calle de tierra. `verge`: tramo con cantero de tierra y pasto junto al cordón.
   // Guardados para más adelante (falta volver a importarlos en Uruguay.js): ciudadvieja, pocitos, trescruces y ciudadplata.
   ...[
-    { id: 'playapascual', name: 'PLAYA PASCUAL', length: 3700, fogScale: 0.65, urban: 0.6, grass: 1, wild: true, shops: 0.06, ground: 0x44502f, tree: 'conifer', verge: [-400, 1e5] },
+    { id: 'playapascual', name: 'PLAYA PASCUAL', length: 2360, fogScale: 0.65, urban: 0.6, grass: 0.45, wild: true, shops: 0.06, ground: 0x565a38, verge: [150, 1512], cordon: [560, 1060], sinLineas: true, tierra: [1512, 1e7] }, // la avenida no tiene rayas y la costanera es de tierra
     { id: 'cerro', name: 'CERRO', length: 4600, fogScale: 0.62, urban: 0.9, grass: 0.35, shops: 0.18, ground: 0x4a4c43, lanes: [2, 3400, 3450, 1], verge: [352, 1158],
       oneWay: [700, 1154], slab: [-60, 140, 226, 1030], cordon: [575, 3330], singleLine: true }, // mano única entre la rotonda y la segunda estación; tramos de hormigón
     { id: 'lateja', name: 'LA TEJA', length: 2750, fogScale: 0.62, urban: 0.9, grass: 0.2, shops: 0.22, ground: 0x4a4c43, verge: [92, 1936], cordon: [180, 2750], slab: [-200, 1060, 1e6, 1e6], singleLine: true }, // sale del puente de los Accesos y llega a donde empieza Paso Molino
-    { id: 'pasomolino', name: 'PASO MOLINO', length: 4800, fogScale: 0.75, urban: 1, shops: 0.5, ground: 0x4b4c48, singleLine: true, angosto: VIADUCTO },
-    { id: 'centro', name: '18 DE JULIO', length: 3400, fogScale: 0.85, urban: 1, shops: 0.85, ground: 0x4d4d4b, singleLine: true, ciclovia: [1062, 1092, 1.35] }, // la ciclovía va por el medio desde Carlos Quijano hasta el Obelisco
+    { id: 'pasomolino', name: 'PASO MOLINO', length: 2440, separador: [40, 456], fogScale: 0.75, urban: 1, shops: 0.5, ground: 0x4b4c48, singleLine: true, angosto: VIADUCTO },
+    { id: 'centro', name: '18 DE JULIO', length: 3400, fogScale: 0.85, urban: 1, shops: 0.85, ground: 0x4d4d4b, cordon: [690, 1062], ciclovia: [1062, 1092, 1.35] }, // la ciclovía va por el medio desde Carlos Quijano hasta el Obelisco
   ].map((s) => ({ lanes: 2, ...s, real: true, unit: 'KM', mountains: null, tree: s.tree ?? 'leafy', towers: 0, density: 0, hills: 0, rail: false, exits: ['Centro'] })),
 ];

@@ -46,11 +46,11 @@ export class Player {
       boost: 0, boostBank: 0, lean: 0, spin: 0, flip: 0, roll: 0, airT: 0, crashT: 0, safe: 0, fall: null, driftT: 0, driftDir: 1,
       steer: 0, water: 0, hitchT: 0, tension: 0, shake: 0, punch: 0, air: 'tuck', score: 0, combo: 1, comboT: 0,
       lastCar: null, relT: 0, deck: null, rail: null, flow: 0, fury: 0, jumps: 0, holdT: 0,
-      onRamp: false, lastSlope: 0, lastY: 0, lastRamp: null, lastLaunchRamp: null, lastU: 0, rampCool: 0,
+      multa: 0, onRamp: false, lastSlope: 0, lastY: 0, lastRamp: null, lastLaunchRamp: null, lastU: 0, rampCool: 0,
       railCool: 0, lastRail: null, passT: 0, calm: 0, yaw: 0, roofLat: undefined, big: false, low: false, landCool: 0,
     });
     this.tricks.reset();
-    this.items = { bate: 0, cadena: 0, turbo: 1 }; this.weapon = null;
+    this.items = { bate: 0, cadena: 0, turbo: 1 }; this.weapon = null; this.rider.st.fiesta = 0;
   }
 
   addScore(n, label, flow = 1) { this.combo = this.comboT > 0 ? Math.min(this.combo + 0.5 * flow, 6) : 1; this.comboT = 4; this._flow((n / 1900) * flow); const p = Math.round(n * this.combo * (this.fury > 0 ? 2 : 1)); this.score += p; this.on.toast?.(label, p, this.combo); }
@@ -105,6 +105,7 @@ export class Player {
     // Por encima de la velocidad propia se decae despacio: la inercia ganada al soltarse vale oro.
     if (this.v > max) a -= 0.55 + (this.v - max) * 0.16; else if (!input.hold('push')) a -= 0.35 + this.v * 0.035;
     if (input.hold('brake')) a -= 9.5;
+    if (this.multa > 0) { this.multa -= dt; a = this.v > 1.5 ? -15 : 0; } // te pararon los chanchos
     a -= this.water * this.v * 0.022;
     const hill = relieve.slope(this.s); if (hill && this.v > 1) a -= hill * (hill > 0 ? 16 : 26); // cuesta arriba cuesta un poco; cuesta abajo regala bastante
     this.v = Math.max(0, this.v + a * dt); this.acc = a;
@@ -259,7 +260,7 @@ export class Player {
     this.peak = car.v;
     if (this.mode === 'air' && this.airT > 0.3) { this.tricks.land(); this.tricks.add('ENGANCHE AÉREO', 300); this._cash('bien'); } this.roll = 0;
     this.mode = 'skitch'; this.car = car; car.hitched = true; this.hitchT = 0; this.offset = clamp(this.lat - car.lat, -car.W / 2 + 0.42, car.W / 2 - 0.42); this.vy = 0; this.spin = this.flip = 0;
-    this.gap0 = car.s - car.L / 2 - this.s; this.lat0 = this.lat - car.lat - this.offset; this.y0 = this.y; this.shake = 0.8; this.on.hitch?.(car); this.on.drift?.(false);
+    this.gap0 = car.s - car.L / 2 - this.s; this.lat0 = this.lat - car.lat - this.offset; this.y0 = this.y; this.shake = 0.8; if (car.esp?.ley) this.addScore(500, `COLGADO DE ${car.esp.tipo === 'caminera' ? 'LA CAMINERA' : 'LOS CHANCHOS'}`); this.on.hitch?.(car); this.on.drift?.(false);
   }
   _skitch(dt, input, world, R) {
     const c = this.car; this.hitchT += dt;
@@ -270,7 +271,8 @@ export class Player {
     this.v = c.v; this.acc = c.acc; this.vl = 0;
     this.tension = damp(this.tension, 0.35 + clamp((c.v - 14) / 18) * 0.65, 3, dt); this.shake = Math.max(this.shake, 0.16 + this.tension * 0.22);
     this.lean = damp(this.lean, this.steer * 0.14 + (c.tLat - c.lat) * 0.06, 7, dt);
-    this.stamina -= dt * (5.2 + this.tension * 4 + this.water * 5) / R.hitch; this.boostBank = Math.min(1, this.hitchT / 3.5);
+    const chico = !!c.veh.chico; if (chico) { this.offset = damp(this.offset, Math.sin(this.hitchT * 3.1) * 0.16, 6, dt); this.lean += Math.sin(this.hitchT * 6.3) * 0.9 * dt; this.shake = Math.max(this.shake, 0.4); } // de una motito: más rápido, pero va a los tumbos
+    this.stamina -= dt * (5.2 + this.tension * 4 + this.water * 5) * (chico ? 1.45 : 1) / R.hitch; this.boostBank = Math.min(1, this.hitchT / 3.5);
     if (Math.floor(this.hitchT * 2) > Math.floor((this.hitchT - dt) * 2)) this.score += 10;
     this.peak = Math.max(this.peak, c.v); const out = !input.hold('hitch') && this.hitchT > 0.25;
     if (this.stamina <= 0) { this._release(false); this.on.toast?.('SIN AGARRE', 0, 1); } else if (out) this._release(true, input, world);
@@ -323,7 +325,7 @@ export class Player {
   }
   _crash(dt, input, world) {
     const { traffic, roadside } = world; this.crashT += dt; this.vy -= G * dt; this.y += this.vy * dt; const g = this._ground(world).y; if (this.y < g) { this.y = g; this.vy *= -0.3; }
-    const dePie = rodar(this, dt, this.y <= g + 0.05, this.health > 0); this.s += this.v * dt; this.lat += this.vl * dt * 0.6; this.lean = damp(this.lean, 0, 4, dt); this.spin = damp(this.spin, 0, 6, dt); this.acc = 0;
+    const dePie = rodar(this, dt, this.y <= g + 0.05, this.health > 0); this.s += this.v * dt; this.lat += this.vl * dt * 0.6; this.lean = damp(this.lean, 0, 4, dt); this.acc = 0;
     empujar(this, traffic.cars, dt); const o = roadside.solidAt(this.s, this.lat); if (o) { this.v *= 1 - Math.min(0.9, 9 * dt); this.vl = (Math.sign(this.lat - o.lat) || 1) * 3; }
     if (dePie) { this.mode = 'ride'; this.onRamp = false; this.lastRamp = null; this.lastU = 0; this.vy = 0; this.flip = this.spin = 0; this.safe = 1; this.v = this.vl = 0; } // de pie y parado: hay que volver a tomar impulso
   }

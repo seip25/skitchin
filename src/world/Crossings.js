@@ -101,9 +101,9 @@ export class Crossings {
 
   _signals() {
     const metal = { color: 0x3a4247, rough: 0.4, metal: 0.85 }, dark = { color: 0x0d0f10, rough: 0.55 }, X = POST, Z = -5.4, heads = [[6.9, 6.05], [3.3, 6.05], [X - 0.02, 3.35]];
-    const mast = () => [cyl(0.09, 0.14, 6.6, 14, { ...metal, pos: [X, 3.3, Z] }), cyl(0.24, 0.27, 0.4, 14, { ...metal, pos: [X, 0.3, Z] }), rod([X, 6.45, Z], [2.7, 6.75, Z], 0.065, metal, 10),
-      ...heads.flatMap(([x, y]) => [rbox(0.46, 1.4, 0.26, 0.06, { ...dark, pos: [x, y - 0.42, Z + 0.1] }), rbox(0.7, 1.68, 0.03, 0.01, { color: 0x14181a, rough: 0.7, pos: [x, y - 0.42, Z - 0.04] }), ...[0, 1, 2].map((k) => box(0.36, 0.03, 0.2, { ...dark, pos: [x, y + 0.2 - k * 0.42, Z + 0.32] }))])];
-        this.masts = this._inst(merge(mast()), vertexPBR(), CROSS_SLOTS * 2, true); // uno por sentido de circulación
+    const mast = (metal, dark, fondo) => [cyl(0.09, 0.14, 6.6, 14, { ...metal, pos: [X, 3.3, Z] }), cyl(0.24, 0.27, 0.4, 14, { ...metal, pos: [X, 0.3, Z] }), rod([X, 6.45, Z], [2.7, 6.75, Z], 0.065, metal, 10),
+      ...heads.flatMap(([x, y]) => [rbox(0.46, 1.4, 0.26, 0.06, { ...dark, pos: [x, y - 0.42, Z + 0.1] }), rbox(0.7, 1.68, 0.03, 0.01, { color: fondo, rough: 0.7, pos: [x, y - 0.42, Z - 0.04] }), ...[0, 1, 2].map((k) => box(0.36, 0.03, 0.2, { ...dark, pos: [x, y + 0.2 - k * 0.42, Z + 0.32] }))])];
+        this.mastiles = [merge(mast(metal, dark, 0x14181a)), merge(mast({ color: 0x1d3a2c, rough: 0.5, metal: 0.4 }, { color: 0xd9a514, rough: 0.5 }, 0x1b1d1e))]; this.masts = this._inst(this.mastiles[0], vertexPBR(), CROSS_SLOTS * 2, true); // acá las cabezas son amarillas y la columna, verde inglés. // uno por sentido de circulación
     this.lens = this._inst(merge(heads.map(([x, y]) => cyl(0.165, 0.165, 0.03, 20, { rot: [Math.PI / 2, 0, 0], pos: [x, y, Z + 0.245] }))), new THREE.MeshBasicMaterial(), CROSS_SLOTS * 6);
     for (let i = 0; i < CROSS_SLOTS * 6; i++) this.lens.setColorAt(i, _c.set(0));
   }
@@ -144,7 +144,7 @@ export class Crossings {
     f.rig.lods = this.bodies[f.persona][b]; f.rig.lod = -1; f.rig.setLod(f.rig.lods[l] ? l : 0);
   }
 
-  reset() { for (const c of this.slots) { c.i = -1; c.s = -1e6; } for (const p of this.peds) this._free(p); this.active = []; }
+  reset() { this.masts.geometry = this.mastiles[route ? 1 : 0]; for (const c of this.slots) { c.i = -1; c.s = -1e6; } for (const p of this.peds) this._free(p); this.active = []; }
   _free(p) { p.cr = null; p.walk = false; p.s = -1e6; p.rig.root.visible = false; }
   setLook(look) { this.night = look.lamps; this.signs.material.emissiveIntensity = 0.08 + 0.4 * look.lamps; for (const p of this.plates) p.material.emissiveIntensity = 0.1 + 0.5 * look.lamps; }
 
@@ -173,7 +173,8 @@ export class Crossings {
     let best = Infinity;
     for (const x of this.slots) {
       if (x.i < 0 || x.none) continue; const d = (x.s - c.s) * c.dir - STOP_LINE - c.L / 2; if (d < -1.2 || d > 95 || d >= best) continue;
-      const need = (c.v * c.v) / (2 * Math.max(d, 0.3)), red = x.light && ((x.phase === 'r' && need < 8.5) || (x.phase === 'a' && need < 5));
+      const need = (c.v * c.v) / (2 * Math.max(d, 0.3)), red = x.light && !c.sirena && !(c.loco && hash(x.i, c.i) < 0.7) && // el taxi pasa en roja si le pinta
+         ((x.phase === 'r' && need < 8.5) || (x.phase === 'a' && need < 5));
       if (red || (need < 8.5 && this._blocked(x, c))) best = d;
     }
     return best;
@@ -182,7 +183,7 @@ export class Crossings {
   _blocked(x, c) {
     for (const p of this.peds) {
       if (p.cr !== x || !p.walk || Math.abs(p.lat) > x.half + 0.2) continue; const gone = (p.lat - c.lat) * p.go; if (gone > 1.9) continue; // ya pasó mi carril
-      if (gone > (c.rude ? -3.6 : -9.5)) return true;
+      if (gone > (c.loco ? -2.3 : c.rude ? -3.6 : -9.5)) return true;
     }
     return false;
   }

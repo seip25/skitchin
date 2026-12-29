@@ -13,17 +13,17 @@ import { SURF } from '../world/shaders/surface.glsl.js';
 
 // ------------------------------------------------------------------ SDF
 const V = (x, y, z) => [x, y, z];
-function cone(p, a, b, ra, rb) { // cápsula con radio interpolado
+export function cone(p, a, b, ra, rb) { // cápsula con radio interpolado
   const bx = b[0] - a[0], by = b[1] - a[1], bz = b[2] - a[2], px = p[0] - a[0], py = p[1] - a[1], pz = p[2] - a[2];
   const t = Math.min(1, Math.max(0, (px * bx + py * by + pz * bz) / (bx * bx + by * by + bz * bz)));
   return Math.hypot(px - bx * t, py - by * t, pz - bz * t) - (ra + (rb - ra) * t);
 }
-const ell = (p, c, r) => { const x = (p[0] - c[0]) / r[0], y = (p[1] - c[1]) / r[1], z = (p[2] - c[2]) / r[2], k = Math.hypot(x, y, z); return (k - 1) * Math.min(r[0], r[1], r[2]) * (0.6 + 0.4 * k); };
-const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
+export const ell = (p, c, r) => { const x = (p[0] - c[0]) / r[0], y = (p[1] - c[1]) / r[1], z = (p[2] - c[2]) / r[2], k = Math.hypot(x, y, z); return (k - 1) * Math.min(r[0], r[1], r[2]) * (0.6 + 0.4 * k); };
+export const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
 const rb3 = (p, c, h, r) => { const x = Math.abs(p[0] - c[0]) - h[0] + r, y = Math.abs(p[1] - c[1]) - h[1] + r, z = Math.abs(p[2] - c[2]) - h[2] + r; return Math.hypot(Math.max(x, 0), Math.max(y, 0), Math.max(z, 0)) + Math.min(Math.max(x, y, z), 0) - r; };
 
 /** Surface Nets: malla suave con normales tomadas del gradiente del campo. */
-function polygonize(sdf, min, max, cell) {
+export function polygonize(sdf, min, max, cell) {
   const n = [0, 1, 2].map((i) => Math.ceil((max[i] - min[i]) / cell) + 1), [nx, ny, nz] = n, F = new Float32Array(nx * ny * nz), at = (x, y, z) => x + nx * (y + ny * z);
   const p = [0, 0, 0];
   for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { p[0] = min[0] + x * cell; p[1] = min[1] + y * cell; p[2] = min[2] + z * cell; F[at(x, y, z)] = sdf(p); }

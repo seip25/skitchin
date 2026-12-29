@@ -30,7 +30,10 @@ export class CameraRig {
       c.position.set(this.tgt.x + Math.sin(a - h) * r, 1.05 + Math.sin(t * 0.21) * 0.25, this.tgt.z + Math.cos(a - h) * r);
       this.tgt.y = wide ? 0.95 : 0.45; if (wide) { const rx = Math.cos(a - h), rz = -Math.sin(a - h); this.tgt.x += rx * -0.95; this.tgt.z += rz * -0.95; } c.fov = 46; this._aim(c); P.lat = pl.lat; return;
     }
-    const V = VIEWS[this.view], sp = clamp(pl.v / 38), sk = pl.mode === 'skitch', roof = pl.mode === 'roof';
+    if (mode === 'final') { // al cruzar la meta gira hasta mostrarle la cara
+      const u = Math.min(1, (this.fin = (this.fin ?? 0) + dt) / 1.3), a = u * u * (3 - 2 * u) * 2.55, h = this.path.heading(pl.s), r = 4.2 - u * 0.9; this.path.toWorld(pl.s, pl.lat, 0, this.tgt); c.position.set(this.tgt.x + Math.sin(a - h) * r, 1.9 - u * 0.65 + pl.y, this.tgt.z + Math.cos(a - h) * r); this.tgt.y = 1.05 + pl.y; c.fov = 62 - u * 12; this._aim(c); P.lat = pl.lat; return;
+    }
+    this.fin = 0; const V = VIEWS[this.view], sp = clamp(pl.v / 38), sk = pl.mode === 'skitch', roof = pl.mode === 'roof';
     P.lag = damp(P.lag, clamp(pl.acc ?? 0, -8, 14) * 0.075 + (pl.boost > 0 ? 0.55 : 0), 3.2, dt); // la cámara se queda atrás al acelerar
     P.d = damp(P.d, V.d * (sk ? 0.97 : 1) + sp * 0.5 + (roof ? 1.4 : 0) + (aspect < 0.8 ? 1.3 : 0), 4, dt); P.h = damp(P.h, V.h + (sk ? 0.22 : 0), 4, dt); P.y = damp(P.y, pl.y, pl.y > P.y ? 5 : 8, dt);
     P.air = damp(P.air, pl.mode === 'air' || pl.mode === 'grind' ? clamp(0.35 + pl.y * 0.28) : 0, 4.5, dt); P.dipV += (-P.dip * 170 - P.dipV * 15) * dt; P.dip += P.dipV * dt;
