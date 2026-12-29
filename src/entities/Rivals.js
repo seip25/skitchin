@@ -81,7 +81,7 @@ export class Rivals {
     const caidos = this.list.filter((r) => r.mode === 'crash'), tirado = (q) => ({ s: q.s, lat: q.lat, v: 0, dir: 1, L: 1.6, W: 0.9 }); traffic.caidos = caidos; // esquivan a los que están en el piso
     const obs = traffic.cars.concat(people.filter((q) => q.cr && q.walk), caidos.map(tirado), traffic.obras?.obs ?? [], p.mode === 'crash' ? [tirado(p)] : []); if (running) this._broncas(dt, p);
     for (const r of this.list) {
-      const st = r.rider.st, rel = r.s - p.s, half = calzada.half(r.s); r.t += dt; r.cd -= dt; r.festeja = Math.max(0, (r.festeja ?? 0) - dt); st.fiesta = r.festeja > 0 && r.festeja < 1.3 && !r.car ? 1 : 0;
+      const st = r.rider.st, rel = r.s - p.s, half = calzada.half(r.s), eje = calzada.centro(r.s), hasta = calzada.libre(r.s); r.t += dt; r.cd -= dt; r.festeja = Math.max(0, (r.festeja ?? 0) - dt); st.fiesta = r.festeja > 0 && r.festeja < 1.3 && !r.car ? 1 : 0;
       if (r.mode === 'crash') {
         r.vy -= 15 * dt; r.y = Math.max(0, r.y + r.vy * dt); const dePie = rodar(r, dt, r.y < 0.05), lim = calzada.borde(r.s) - 0.6; r.s += r.v * dt; r.lat = clamp(r.lat + r.vl * dt * 0.6, -lim, lim); r.lean = damp(r.lean, 0, 4, dt); empujar(r, traffic.cars, dt);
         if (!r.pisado && Math.abs(r.s - p.s) < 0.8 && Math.abs(r.lat - p.lat) < 0.6 && p.y < 0.5 && p.v > 4 && (p.mode === 'ride' || p.mode === 'drift')) { r.pisado = true; p.v *= 0.7; p.vl += (Math.sign(p.lat - r.lat) || 1) * 4; p.shake = 0.9; p.on.scrape?.(p); } // pasarle por encima te frena
@@ -104,9 +104,9 @@ export class Rivals {
           if (cazando) { // te vio enganchado: viene a colgarse del mismo paragolpes
             const c = cazando, meta = c.s - c.L / 2 - 0.5, k = this._lugar(c, p) || 1, adelante = r.s > meta + 1.2; r.want = adelante ? c.lat + k * (c.W / 2 + 0.9) : c.lat + k * 0.5; if (!adelante && g < 6 && r.s < meta - 12) r.want += k * 1.6;
             speed = clamp(c.v + (meta - r.s) * 0.9, 3, c.v + 11); if (Math.abs(meta - r.s) < 1.1 && Math.abs(r.lat - c.lat - k * 0.5) < 0.75) { this._colgar(r, c, k); r.tAct = 7 + Math.random() * 6; this.onColgado?.(r); }
-          } else if (g < look && (r.tAct -= dt * 3) < 9) { let best = r.want, bg = g; for (const k of [0.4, Math.min(3.5, half - 1.4), half - 3.5, half - 0.8, -1.6, 12]) { const q = clear(k)[0] - Math.abs(k - r.lat) * 2.2 - (k < 0 ? 14 : 0); if (q > bg) { bg = q; best = k; } } r.want = best; }
+          } else if (g < look && (r.tAct -= dt * 3) < 9) { let best = r.want, bg = g; for (const k of [eje + 0.4, Math.min(3.5, hasta - 1.4), hasta - 3.5, hasta - 0.8, eje - 1.6, 12 - calzada.corre]) { const q = clear(k)[0] - Math.abs(k - r.lat) * 2.2 - (k < eje ? 14 : 0); if (q > bg) { bg = q; best = k; } } r.want = best; }
           else if (r.foe && !r.car) { const o = r.foe, k = Math.sign(r.lat - o.lat) || (r.i > o.i ? 1 : -1); r.want = clamp(o.lat + k * 1.05, 0.5 - half, half - 0.6); speed = clamp(o.v + (o.s - r.s) * 1.1, 4, top + 4); } // va a buscar pelea
-          else if (r.want < 0 || r.want > half - 0.6) r.want = half / 3 + Math.random() * (half - 1) * 0.55;
+          else if (r.want < eje || r.want > hasta - 0.6) r.want = eje + (hasta - eje) / 3 + Math.random() * (hasta - eje - 1) * 0.55;
           if (g < 5 && gv >= 0 && !cazando && !r.car) { speed = Math.min(speed, Math.max(gv, 3.5)); if (g < 2.2 && g > -0.6 && r.tAct < 0 && !traffic.cars.some((c) => c.hitched && Math.abs(c.s - r.s) < 9)) { const c = traffic.cars.find((k) => k.dir > 0 && k.v > 10 && Math.abs(k.lat - r.lat) < 1.3 && k.s > r.s && k.s - k.L / 2 - r.s < 3); const k = c && this._lugar(c, p); if (k) this._colgar(r, c, k); } }
           if (r.multa > 0) { r.multa -= dt; speed = 0; r.want = half - 1; } // haciéndole la boleta
           r.tAct -= dt; r.v += clamp(speed - r.v, -9, 5.5) * dt * (r.multa > 0 ? 2.4 : 1.4);

@@ -35,7 +35,7 @@ export class RoadSystem {
       uRiders: { value: Array.from({ length: 6 }, () => new THREE.Vector3(0, -1e5, 0)) },
       uCross: { value: Array.from({ length: CROSS_SLOTS }, () => new THREE.Vector2(-1e5, 0)) }, // cruces: s de cada cebra
       uLampColor: { value: new THREE.Color() }, uUrban: { value: 0 },
-      uSlab: { value: new THREE.Vector4() }, uVia: { value: new THREE.Vector3() }, uCordon: { value: new THREE.Vector2() }, uTierra: { value: new THREE.Vector3(1e7, 1e7, 1) }, uAncho: calzada.u, uEje: calzada.e, uVerge: { value: new THREE.Vector2(1e6, 1e6) },
+      uSlab: { value: new THREE.Vector4() }, uVia: { value: new THREE.Vector3() }, uCordon: { value: new THREE.Vector2() }, uTierra: { value: new THREE.Vector3(1e7, 1e7, 1) }, uAncho: calzada.u, uEje: calzada.e, uCentro: calzada.c, uDoble: { value: 0 }, uVerge: { value: new THREE.Vector2(1e6, 1e6) },
     };
     this.roadMaterial = this._roadMaterial();
     this.vergeMaterial = this._vergeMaterial();
@@ -80,11 +80,11 @@ export class RoadSystem {
     const m = new THREE.MeshStandardMaterial({ map: c.map, normalMap: c.normalMap, roughness: 0.5, metalness: 0, side: THREE.DoubleSide });
     const extra = { uGrass: { value: g.map }, uGrassN: { value: g.normalMap }, uGTile: { value: g.map.repeat } };
     m.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, extra, { uLampColor: this.uniforms.uLampColor, uUrban: this.uniforms.uUrban, uWet: this.uniforms.uWet, uCordon: this.uniforms.uCordon, uAncho: calzada.u, uEje: calzada.e, uVerge: this.uniforms.uVerge, uTierra: this.uniforms.uTierra });
+      Object.assign(sh.uniforms, extra, { uLampColor: this.uniforms.uLampColor, uUrban: this.uniforms.uUrban, uWet: this.uniforms.uWet, uCordon: this.uniforms.uCordon, uAncho: calzada.u, uEje: calzada.e, uCentro: calzada.c, uDoble: this.uniforms.uDoble, uVerge: this.uniforms.uVerge, uTierra: this.uniforms.uTierra });
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vRoad;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = uv;');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <normalmap_pars_fragment>', `#include <normalmap_pars_fragment>
-          varying vec2 vRoad; uniform sampler2D uGrass, uGrassN; uniform vec2 uGTile; uniform float uUrban, uWet; uniform vec3 uTierra; uniform vec2 uCordon, uVerge;
+          varying vec2 vRoad; uniform sampler2D uGrass, uGrassN; uniform vec2 uGTile; uniform float uUrban, uWet; uniform vec3 uTierra; uniform vec2 uCordon, uVerge; uniform float uDoble;
           ${ANCHO_GLSL}
           ${G.LAMPS_GLSL}`)
         .replace('#include <map_fragment>', `
@@ -95,6 +95,13 @@ export class RoadSystem {
           con *= 1.0 - 0.35 * step(bordillo, 0.22); // cordón más sucio
           float gs = texture2D(uGrass, vRoad * vec2(0.031, 0.017)).g * 4.0 + texture2D(map, vRoad * 0.043).g;
           float cantero = step(uVerge.x, vRoad.y) * step(vRoad.y, uVerge.y) * smoothstep(0.24, 0.34, bordillo) * (1.0 - smoothstep(10.2, 10.4, ax + 0.25 * sin(vRoad.y * 0.7) * gs)); // franja de tierra y pasto entre el cordón y la vereda
+          if (uDoble > 0.5) { // doble vereda: tierra junto al cordón, sendero de losas, franja de tierra y pasto con árboles, y la vereda de cada frente
+            float lote = floor(vRoad.y / 11.0), hl = fract(sin(lote * 12.9898 + step(0.0, vRoad.x) * 78.233) * 43758.5453), borra = 0.12 * sin(vRoad.y * 1.7) + 0.5 * (gs - 0.6);
+            float senda = smoothstep(1.6, 1.7, bordillo) * (1.0 - smoothstep(3.1, 3.2, bordillo)) * step(0.16, hl), junta = max(1.0 - smoothstep(0.03, 0.07, abs(mod(vRoad.y, 2.2) - 1.1)), 1.0 - smoothstep(0.03, 0.06, abs(bordillo - 1.66)));
+            float frente = smoothstep(4.55, 4.75, bordillo + borra * 0.2), junta2 = max(1.0 - smoothstep(0.02, 0.05, abs(mod(vRoad.y, 0.9) - 0.45)), 1.0 - smoothstep(0.02, 0.05, abs(mod(bordillo, 0.9) - 0.45)));
+            con *= mix(1.0, 1.34 * (1.0 - 0.45 * junta), senda); con = mix(con, con * mix(vec3(0.94, 0.9, 0.84), hl > 0.66 ? vec3(1.18, 0.80, 0.66) : vec3(1.12, 1.08, 1.0), step(0.33, hl)) * (1.0 - 0.3 * junta2), frente);
+            cantero = step(uVerge.x, vRoad.y) * step(vRoad.y, uVerge.y) * smoothstep(0.24, 0.34, bordillo) * (1.0 - max(senda, frente));
+          }
           float redc = step(bordillo, 0.24) * step(uCordon.x, vRoad.y) * step(vRoad.y, uCordon.y); // cordón pintado de rojo, gastado
           con = mix(con, vec3(0.30, 0.055, 0.05) * (0.5 + 2.2 * con.g), redc * smoothstep(0.1, 0.32, texture2D(map, vMapUv * 0.23).g + 0.12));
           vec3 gr = texture2D(uGrass, vRoad * uGTile).rgb * (0.7 + 1.1 * texture2D(uGrass, vRoad * uGTile * 0.13).g * 4.0);
@@ -200,7 +207,7 @@ export class RoadSystem {
     this.hills = stage.hills ?? 1 - stage.urban;
     this.uniforms.uUrban.value = stage.grass !== undefined ? 1 - stage.grass : smoothstep(0.4, 0.8, stage.urban);
     const far = [-1e7, -1e7], u = this.uniforms;
-    u.uSlab.value.fromArray(stage.slab ?? [...far, ...far]); u.uVia.value.set(...(stage.oneWay ?? far), stage.singleLine ? 1 : 0); u.uCordon.value.fromArray(stage.cordon ?? far); u.uVerge.value.fromArray(stage.verge ?? [1e6, 1e6]); u.uTierra.value.set(...(stage.tierra ?? [1e7, 1e7]), stage.sinLineas ? 0 : 1); // antes llama a calzada.setStage (main.js)
+    u.uSlab.value.fromArray(stage.slab ?? [...far, ...far]); u.uVia.value.set(...(stage.oneWay ?? far), stage.singleLine ? 1 : 0); u.uCordon.value.fromArray(stage.cordon ?? far); u.uVerge.value.fromArray(stage.verge ?? [1e6, 1e6]); u.uDoble.value = stage.dobleVereda ? 1 : 0; u.uTierra.value.set(...(stage.tierra ?? [1e7, 1e7]), stage.sinLineas ? 0 : 1); // antes llama a calzada.setStage (main.js)
     for (const s of this.segments) s.rail.visible = stage.rail ?? stage.urban < 0.5;
     this.reset();
   }

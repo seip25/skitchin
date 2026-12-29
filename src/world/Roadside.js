@@ -158,7 +158,7 @@ export class Roadside {
 
     const blade = crossCards(1.1, 0.62), tufts = this._instanced(blade, leafMat(tuftTexture()), 760);
     this._field(0.22, (i, slot, s) => {
-      const side = hash(i, 21) < 0.5 ? 1 : -1, h = 0.55 + hash(i, 22) * 0.8, m = this._matrix(s, side * (15.4 + Math.pow(hash(i, 23), 2) * 9), 0, hash(i, 24) * 6, h);
+      const side = hash(i, 21) < 0.5 ? 1 : -1, h = 0.55 + hash(i, 22) * 0.8, m = this._matrix(s, side * (15.4 - calzada.corre + Math.pow(hash(i, 23), 2) * 9), 0, hash(i, 24) * 6, h);
       if (this.stage.urban > 0.5 && !this.stage.wild) m.makeScale(0, 0, 0);
       if ((s > (this.stage.tierra?.[0] ?? 1e9) && hash(i, 25) < 0.72) || this.real?.limpio?.some((q) => s > q[0] && s < q[1] && side === q[2])) m.makeScale(0, 0, 0); // en la costanera manda la arena, y sobre canchas y explanadas no crece nada
       tufts.setMatrixAt(slot, m);
@@ -270,7 +270,7 @@ export class Roadside {
     // Sólo donde no circulan autos: la doble línea amarilla o la acera derecha. Tres figuras: rampa suelta, baranda suelta
     // y línea completa (rampa -> baranda -> rampa) para encadenar trucos sin tocar el piso.
     this._field(LINE_GAP, (i, slot, s) => {
-      const h = hash(i, 51), walk = (hash(i, 53) < 0.55 || calzada.eje(s + 80) > 0) && calzada.borde(s) > 15 && calzada.borde(s + 80) > 15, lat = walk ? 12.35 : 0, base = walk ? CURB_H : 0, k = kinds[walk ? 1 : 0], on = s > 60, line = h > 0.55, len = line ? 50 : 0, ok = (x) => { for (let q = -10; q <= len + 24; q += 8) if (nearCrossing(x + q, 9)) return false; return true; };
+      const h = hash(i, 51), walk = (hash(i, 53) < 0.55 || calzada.eje(s + 80) > 0) && calzada.borde(s) + calzada.corre > 15 && calzada.borde(s + 80) + calzada.corre > 15, lat = walk ? 12.35 - calzada.corre : calzada.centro(s + 40), base = walk ? CURB_H : 0, k = kinds[walk ? 1 : 0], on = s > 60, line = h > 0.55, len = line ? 50 : 0, ok = (x) => { for (let q = -10; q <= len + 24; q += 8) if (nearCrossing(x + q, 9)) return false; return true; };
       const S = [hash(i, 52) * 28, 0, 14, 28, 40].map((d) => s + d).find(ok), free = S !== undefined; // nunca encima de una cebra
       const ramp = (r, at, show) => {
         r.mesh.visible = show; r.s = -1e6; if (!show) return;
@@ -335,7 +335,7 @@ export class Roadside {
     const lanes = [1.75, 3.5, 5.25, 7, 8.75, 12.3, -1.75, 0];
     this._field(88, (i, slot, s) => {
       const p = this.pickups[slot % 8], t = names[[0, 3, 1, 3, 0, 2, 3][Math.floor(hash(i, 61) * 7)]];
-      p.s = s > 50 ? s + hash(i, 62) * 40 : -1e6; p.lat = lanes[Math.floor(hash(i, 63) * lanes.length)]; if (calzada.borde(p.s) < 13.5) p.lat = Math.min(p.lat, calzada.half(p.s) - 0.9); if (p.lat < 12 && p.lat > calzada.half(p.s) - 0.7) p.lat = p.lat > 8 ? 12.3 : calzada.half(p.s) - 0.9; p.type = t; p.taken = false;
+      p.s = s > 50 ? s + hash(i, 62) * 40 : -1e6; p.lat = lanes[Math.floor(hash(i, 63) * lanes.length)]; if (calzada.borde(p.s) + calzada.corre < 13.5) p.lat = Math.min(p.lat, calzada.half(p.s) - 0.9); if (p.lat < 12 && p.lat > calzada.libre(p.s) - 0.7) p.lat = p.lat > 8 ? 12.3 : calzada.libre(p.s) - 0.9; if (p.lat > 12) p.lat -= calzada.corre; p.type = t; p.taken = false;
       p.item.geometry = defs[t]; swapPickup(p); p.ring.material.color.set(tint[t]).multiplyScalar(2.5); p.group.visible = s > 50;
       if (s > 50) this._place(p.group, p.s, p.lat, Math.abs(p.lat) > calzada.half(p.s) ? CURB_H : 0);
     }, { offset: 60 });

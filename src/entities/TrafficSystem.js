@@ -8,7 +8,7 @@ import { crear, CRIOLLOS } from './Criollos.js';
 import { nearCrossing } from '../world/Crossings.js';
 import { Vehicle } from './VehicleFactory.js';
 
-const laneLat = (c, k) => c.dir * (calzada.eje(c.s) + 1.75 + 3.5 * k); // carril 0 junto al eje; en mano única, los negativos invaden la otra mitad
+const laneLat = (c, k) => calzada.centro(c.s) + c.dir * (calzada.eje(c.s) + 1.75 + 3.5 * k); // carril 0 junto al eje; en mano única, los negativos invaden la otra mitad
 // Surtidores de la segunda estación del Cerro: adonde doblan los autos que vienen de frente al empezar la mano única.
 const PUMPS = [[1131, -19.4], [1131, -25.8], [1141, -19.4], [1141, -25.8]];
 
@@ -146,7 +146,7 @@ export class TrafficSystem {
         const free = this.cars.every((o) => o === c || (Math.abs(o.lat - lat) > 2.4 && Math.abs(o.tLat - lat) > 2.4) || Math.abs(o.s - c.s) > (o.L + c.L) / 2 + (c.loco ? 1.6 : 4) + Math.max(0, (o.s < c.s === c.dir > 0 ? o.v - c.v : c.v - o.v)) * (c.loco ? 0.75 : 1.6)) && (Math.abs(player.lat - lat) > 2.2 || Math.abs(player.s - c.s) > 10 || c.hitched || caza);
         if (n !== c.lane && free && (back || caza || paso || gap < 40 || Math.random() < (c.loco ? 0.75 : 0.4)) && (back || c.v > 3)) { c.lane = n; c.tLat = lat; if (!c.loco) c.blink = 2.2; else if (Math.abs(rel) < 45 && c.dir > 0) this._bocina(c); }
       }
-      c.blink -= dt; if (calzada.e.value && !c.pump) c.tLat = laneLat(c, c.lane); // el carril se corre donde empieza la ciclovía
+      c.blink -= dt; if ((calzada.e.value || calzada.c.value.x) && !c.pump && !c.caza && !c.quieto) c.tLat = this._darsena(c) ?? laneLat(c, c.lane); // el carril se corre donde empieza la ciclovía, y el ómnibus se arrima a la parada
       const old = c.lat; c.lat += clamp(c.tLat - c.lat, -1, 1) * Math.min(1, dt * (caza ? 3.4 : c.hitched ? 2.2 : c.loco ? 2.5 : 1.5)); if (c.pump) this._toPump(c, way);
       const vl = (c.lat - old) / Math.max(dt, 1e-4);
       c.yaw = damp(c.yaw, Math.atan2(vl, Math.max(c.v, 4)) * c.dir, 6, dt);
@@ -172,9 +172,11 @@ export class TrafficSystem {
   }
 
   _bocina(c) { if (c.honk > 0) return; c.honk = 3.5; this.onHonk?.(c); if (Math.random() < 0.6) this.onTaxi?.(c); }
+  /** Donde se estaciona, la parada es el hueco sin autos: el ómnibus se arrima al cordón y deja pasar. */
+  _darsena(c) { if (c.dir < 0 || c.veh.kind !== 'bus' || c.hitched || !calzada.estaciona(c.s)) return null; const q = c.en ?? c.va, d = q ? q.s - c.s - c.L / 2 : 1e9; return d > -3 && d < 27 ? calzada.half(c.s) - 1.5 : null; }
   /** Metros hasta la próxima parada donde este ómnibus tiene que levantar gente. Con el jugador lejos espera, así se ve subir a los pasajeros. */
   _parada(c, dt, high, rel) {
-    if (c.sube > 0) { c.espera -= dt; if (rel < 75 || c.espera < 0) c.sube -= dt; if (c.sube <= 0) { c.va = null; c.hecha = c.en; c.en.bus = null; c.en = null; return Infinity; } return 0; }
+    if (c.sube > 0) { c.espera -= dt; if (rel < 75 || c.espera < 0) c.sube -= dt; if (c.sube <= 0 && c.lat - laneLat(c, c.lane) > 2 && this.cars.some((o) => o !== c && o.dir > 0 && Math.abs(o.lat - laneLat(c, c.lane)) < 1.7 && o.s - o.L / 2 < c.s + c.L / 2 + 2 && c.s - o.s < (c.L + o.L) / 2 + 1.5 + o.v * 1.3)) c.sube = 0.3; /* espera el hueco para salir */ if (c.sube <= 0) { c.va = null; c.hecha = c.en; c.en.bus = null; c.en = null; return Infinity; } return 0; }
     for (const q of this.paradas) {
       const d = q.s - c.s - c.L / 2; if (q === c.hecha || q.bus || d < -1.2 || d > 90) continue; if (c.lane !== high) { c.tLane = Math.min(c.tLane, 0.2); continue; }
       if (c.va !== q && (c.v * c.v) / (2 * Math.max(d, 0.3)) > 3) continue; c.va = q; if (d < 2.4 && c.v < 0.6 && Math.abs(c.lat - c.tLat) < 0.3) { c.en = q; q.bus = c; c.sube = 6; c.espera = 11; } return Math.max(0, d);
@@ -186,7 +188,7 @@ export class TrafficSystem {
     for (const q of this.paradas) {
       const d = q.s - ps; if (q.vista || d < 215 || d > 300) continue; q.vista = true; if (Math.random() > 0.75 || q.bus) continue;
       const c = this.cars.find((o) => o.veh.kind === 'bus' && !o.fuera && !o.hitched && !o.caza && (o.s < -1e5 || o.s - ps < -30 || o.s - ps > 320)); if (!c) return; const s = q.s - c.L / 2 - 0.6, k = calzada.lanes(s) - 1; if (this._cierre({ dir: 1, L: c.L, v: 0 }, s)) continue;
-      Object.assign(c, { s: -1e6, off: false, cool: 0, dir: 1, fast: false, lane: k }); const lat = c.dir * (calzada.eje(s) + 1.75 + 3.5 * k); if (this.cars.some((o) => o !== c && Math.abs(o.s - s) < (o.L + c.L) / 2 + 9 && Math.abs(o.lat - lat) < 2.6)) { c.cool = 1; continue; }
+      Object.assign(c, { s: -1e6, off: false, cool: 0, dir: 1, fast: false, lane: k }); const lat = calzada.estaciona(s) ? calzada.half(s) - 1.5 : c.dir * (calzada.eje(s) + 1.75 + 3.5 * k); if (this.cars.some((o) => o !== c && Math.abs(o.s - s) < (o.L + c.L) / 2 + 9 && Math.abs(o.lat - lat) < 2.6)) { c.cool = 1; continue; }
       if (c.en) c.en.bus = null; Object.assign(c, { s, lat, tLat: lat, v: 0, v0: 10 + Math.random() * 3, nerve: 24, tLane: 9, yaw: 0, pitch: 0, roll: 0, brake: 1, blink: 0, passed: false, parado: 0, stopping: false, en: q, sube: 6, espera: 16, hecha: null, sirena: false }); q.bus = c; c.veh.repaint(Math.random);
     }
   }

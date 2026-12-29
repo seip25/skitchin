@@ -30,7 +30,7 @@ export class Caminera {
   /** Vereda libre para el puesto: sin árbol, rampa, baranda ni esquina. */
   _lugar(ps, world) {
     for (let s = ps + 190; s < ps + 330; s += 7) {
-      if (calzada.borde(s) < 13.5 || s > this.meta - 160) continue; const lat = Math.max(calzada.half(s) + 1.25, this.uy ? 0 : 12.4), R = world.roadside; let ok = true;
+      if (calzada.borde(s) - calzada.half(s) < 5.8 || s > this.meta - 160 || world.obras?.fijos.some((q) => q.s > s - 6 && q.s < s + 24)) continue; const lat = Math.max(calzada.half(s) + 1.25, this.uy ? 0 : 12.4), R = world.roadside; let ok = true;
       for (let d = -4; d <= 13 && ok; d += 1) { if (nearCrossing(s + d, 9) || world.obras?.ocupa(s + d, 9)) ok = false; for (const l of [lat - 1, lat, lat + 1]) if (R.solidAt(s + d, l) || R.rampAt(s + d, l) || R.railAt(s + d, l, 0.8)) ok = false; }
       if (ok) return { s, lat };
     }
@@ -43,7 +43,7 @@ export class Caminera {
   }
 
   _arranca(c, quien, motivo) {
-    this.modo = 'caza'; this.c = c; this.quien = quien; this.motivo = motivo; this.pegado = this.lejos = this.dura = 0; c.quieto = false; c.caza = quien; c.sirena = true; c.vCaza = 20; c.lane = calzada.lanes(c.s) - 1; c.tLat = c.dir * (calzada.eje(c.s) + 1.75 + 3.5 * c.lane); c.hitched = false; this.suelto = 0;
+    this.modo = 'caza'; this.c = c; this.quien = quien; this.motivo = motivo; this.pegado = this.lejos = this.dura = 0; c.quieto = false; c.caza = quien; c.sirena = true; c.vCaza = 20; c.lane = calzada.lanes(c.s) - 1; c.tLat = calzada.centro(c.s) + c.dir * (calzada.eje(c.s) + 1.75 + 3.5 * c.lane); c.hitched = false; this.suelto = 0;
     this.onSale?.(quien, motivo);
   }
   _termina(como) { const c = this.c, q = this.quien; this.barra = null; this.onFin?.(como, q, this.motivo); c.caza = null; c.sirena = false; c.v0 = 9.5; c.fast = false; c.hitched = false; this.quien = null; this.modo = 'espera'; this.t = 30 + Math.random() * 16; this.paz = 14; }

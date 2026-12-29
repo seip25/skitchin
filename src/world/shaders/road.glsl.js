@@ -12,7 +12,7 @@ vec3 lampPools(vec2 p){
   for (int i = -1; i <= 2; i++) {
     float k = k0 + float(i);
     float side = mod(k, 2.0) < 0.5 ? 1.0 : -1.0;
-    vec2 d = vec2(p.x - side * ${f(LAMP_LAT)}, p.y - k * ${f(LAMP_SPACING)});
+    vec2 d = vec2(p.x - side * (${f(LAMP_LAT)} - uCentro.w), p.y - k * ${f(LAMP_SPACING)});
     float c = ${f(LAMP_H * LAMP_H)} / (dot(d, d) + ${f(LAMP_H * LAMP_H)});
     sum += c * c * c;
   }
@@ -88,9 +88,9 @@ vec3 planarTap(vec2 uv, float lod){ return textureLod(uPlanarTex, clamp(uv, 0.00
 
 // Reemplaza map_fragment: albedo, agua, pintura vial. Deja variables para los chunks siguientes.
 export const ROAD_ALBEDO = /* glsl */ `
-vec2 rp = vRoad; float ancho = anchoAt(rp.y), eje = ejeAt(rp.y), ax = abs(rp.x), axl = max(ax - eje, 0.0); // axl: metros desde el borde de la ciclovía
+vec2 rp = vRoad; float ancho = anchoAt(rp.y), eje = ejeAt(rp.y), ax = abs(rp.x), centro = centroAt(rp.y), axl = max(abs(rp.x - centro) - eje, 0.0); // axl: metros desde el borde de la ciclovía
 float camDist = length(vViewPosition);
-vec4 macro = texture2D(uMacro, vec2(sign(rp.x) * axl / 21.0 + 0.5, rp.y / 42.0));
+vec4 macro = texture2D(uMacro, vec2(sign(rp.x - centro) * axl / 21.0 + 0.5, rp.y / 42.0));
 vec2 tuv = rp * uTile;
 vec4 orm = texture2D(roughnessMap, tuv);
 vec3 alb = texture2D(map, tuv).rgb;
@@ -138,12 +138,16 @@ for (int i = 0; i < 5; i++) { // cebras y línea de detención de cada sentido
   float cd = rp.y - uCross[i].x; if (abs(cd) > 8.0) continue;
   float inside = clamp((1.95 + fwy * 0.5 - abs(cd)) / fwy, 0.0, 1.0), bars = clamp((0.3 + fwx * 0.5 - abs(mod(rp.x, 1.2) - 0.6)) / fwx, 0.0, 1.0);
   bars = mix(bars, 0.5, clamp(fwx - 0.5, 0.0, 1.0)) * step(ax, ancho - 0.5);
-  float line = clamp((0.2 + fwy * 0.5 - abs(cd * mix(sign(rp.x), 1.0, oneway) + 3.4)) / fwy, 0.0, 1.0) * step(0.3, ax) * step(ax, ancho - 0.5);
+  float line = clamp((0.2 + fwy * 0.5 - abs(cd * mix(sign(rp.x - centro), 1.0, oneway) + 3.4)) / fwy, 0.0, 1.0) * step(0.3, abs(rp.x - centro)) * step(ax, ancho - 0.5);
   float clean = clamp((3.2 - abs(cd)) * 4.0, 0.0, 1.0); white = max(mix(white, 0.0, clean), max(inside * bars, line)); yellow *= 1.0 - clean;
 }
 float worn = smoothstep(0.12, 0.6, macro.b * 0.75 + orm.b * 0.4) * (1.0 - macro.r * 0.8) * 0.88;
 white *= worn; yellow *= worn;
 alb = mix(alb, vec3(0.028, 0.125, 0.052) * (0.8 + big * 2.2), verde * (0.62 + 0.38 * worn / 0.88) * (1.0 - macro.r * 0.8));
+if (centro < -0.01) { // calle de barrio: polvo y arena que se juntan contra los cordones, más del lado donde se estaciona
+  float polvo = (1.0 - smoothstep(0.1, rp.x > 0.0 ? 2.9 : 1.5, ancho - ax + 2.2 * (snoise(rp * vec2(0.5, 0.09)) * 0.5 + big * 4.0 - 0.5))) * smoothstep(0.0, 1.7, -centro);
+  alb = mix(alb, vec3(0.168, 0.128, 0.088) * (0.55 + 2.4 * texture2D(map, tuv * 0.53 + 0.11).g + 1.6 * big), polvo * 0.62);
+}
 float barro = smoothstep(uTierra.x - 4.0, uTierra.x + 4.0, rp.y + 5.0 * (big - 0.12) * 8.0) * step(rp.y, uTierra.y);
 if (barro > 0.0) { // tierra apisonada: huellas claras de las ruedas, pedregullo suelto en el medio y en los bordes
   float gr = texture2D(map, tuv * 0.53 + 0.11).g, n1 = snoise(rp * vec2(0.22, 0.05)), n2 = snoise(rp * vec2(0.9, 0.35) + 7.0), n3 = snoise(vec2(rp.x * 0.35 + 3.0, rp.y * 0.021)), dx = laneOff - 0.82 + 0.34 * snoise(vec2(floor(rp.x / 3.5) * 5.0, rp.y * 0.03)), h = 0.42 * exp(-dx * dx * 7.0) * smoothstep(-0.5, 0.7, n3) + 0.42 * smoothstep(-0.5, 0.9, n1) + 0.12 * n2;

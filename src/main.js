@@ -92,7 +92,7 @@ class Game {
     this.rivals.onEmpujon = () => this.audio.punch(false);
     this.obras.onEstampa = (r, c, de) => { // alguien se llevó puesto el contenedor o la volqueta
       const p = this.player, d = r ? Math.abs(r.s - p.s) : 0; if (d > 70) return; this.audio.tacho(1 - d / 70); if (!r) return; this.weather.burst(r.rider.root.position, 26, 1); this.globos.dice('estampa', r.rider.root);
-      const que = { contenedor: 'AL CONTENEDOR', volqueta: 'A LA VOLQUETA', obra: 'A LA ZANJA' }[c.k]; if (de === 'vos') { p.addScore(750, `¡${r.name} ${que}!`); p.shake = Math.max(p.shake, 0.4); } else if (de) { de.festeja = 1.6; this.hud.toast(`${de.name} MANDÓ A ${r.name} ${que}`, 0, 1); }
+      const que = { contenedor: 'AL CONTENEDOR', volqueta: 'A LA VOLQUETA', obra: 'A LA ZANJA', auto: 'CONTRA UN AUTO' }[c.k]; if (de === 'vos') { p.addScore(750, `¡${r.name} ${que}!`); p.shake = Math.max(p.shake, 0.4); } else if (de) { de.festeja = 1.6; this.hud.toast(`${de.name} MANDÓ A ${r.name} ${que}`, 0, 1); }
     };
     this.traffic.onTaxi = (c) => this.globos.dice('taxi', c.veh.group, 1.75); this.audio.onTema = (c) => this.globos.dice('musica', c.veh.group, 1.75);
     this.rivals.onBurla = (r) => this.globos.dice('rival', r.rider.root);
@@ -112,7 +112,7 @@ class Game {
   load(i) {
     this.stageIndex = i; this.stage = STAGES[i]; const real = this.stage.real ? realStage(this.stage.id) : null; this.path.reset(11 + i * 37 + this.level * 5, real?.heads); setRoute(real?.crossings ?? null); relieve.setStage(real, this.path);
     this.slowT = 0; this.tempo = 1;
-    calzada.setStage(this.stage); this.road.setStage(this.stage); this.env.setStage(this.stage); this.roadside.setStage(this.stage); this.uruguay.setStage(this.stage); this.obras.setStage(this.stage, real && this.uruguay.paradas); this.oficios.setStage(this.stage, real); this.globos.limpia(); this.traffic.setStage(this.stage, this.uruguay.paradas); this._look();
+    calzada.setStage(this.stage); this.road.setStage(this.stage); this.env.setStage(this.stage); this.roadside.setStage(this.stage); this.uruguay.setStage(this.stage); this.obras.setStage(this.stage, real && this.uruguay.paradas, real?.estacionados); this.oficios.setStage(this.stage, real); this.globos.limpia(); this.traffic.setStage(this.stage, this.uruguay.paradas); this._look();
     this.player.reset(); this.rivals.reset(this.level); this.traffic.reset(0); this.crossings.reset(); this.life.setStage(real && this.uruguay.people, real && this.uruguay.paradas); this.bicis.setStage(this.stage); this.ley.setStage(this.stage); this.hud.frame = 0; this.raceTime = 0; this.hurt = 0; this.street.reset(); this._syncMenu();
   }
   /** Hora y clima. En AUTO la hora sale del reloj del dispositivo y el clima se sortea antes de cada carrera. */

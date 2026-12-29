@@ -37,6 +37,19 @@ const QUIETOS = [
   ['bus', 1292, K, 0], ['sedan', 1322, K, 0, 0xd9d5cc], ['bus', 1362, K, 0], ['pick', 1398, K, 0, 0x9aa1a8], ['sedan', 1406, K, 0, 0xf4f4f2], ['bus', 1432, K, 0], ['sedan', 1548, K, 0, 0xf2f2f0], ['sedan', 1604, 15.4, I, 0x35557d], ['sedan', 1806, -13.6, 0.2, 0x9aa1a8], ['pick', 1868, 13.4, -0.2, 0xd9d5cc], ['sedan', 1952, -13.8, 0, 0xf2f2f0], ['sedan', 2046, -13.6, 0.15, 0xb8262b], ['sedan', 2102, -13.8, -0.1, 0x9aa1a8], ['sedan', 2190, -14, 0, 0x2b3036], ['sedan', 2350, -14.4, I, 0xc9ccce],
 ];
 const LARGO = { sedan: 2.5, pick: 2.9, truck: 4.4, bus: 6.3 };
+/*
+ * La calle real es angosta (una mano, la otra y la fila de estacionados). Todo el barrio está ubicado para la calzada ancha: `corr` lo acerca
+ * 2,5 m al eje, cada vez menos hacia el fondo, así las casas quedan contra la vereda y el agua no se mueve.
+ */
+const CORRE = 2.5, corr = (l) => { const a = Math.abs(l); return Math.sign(l) * (a < 7.7 ? (a * 5.2) / 7.7 : a - CORRE * Math.min(1, Math.max(0, (60 - a) / 45))); };
+const FILA = [176, 1478], EN_FILA = 4.05, PARADAS = [230, 540, 742, 996, 1190, 1420];
+/** Autos estacionados contra el cordón derecho, con huecos en esquinas, bocacalles y paradas. */
+function fila(bocas) {
+  const L = QUIETOS.filter((q) => q[2] === K).map(([k, s, , g, c]) => [k, s, k === 'bus' || k === 'truck' ? 3.85 : EN_FILA, g, c]), cs = [0xf2f2f0, 0xf2f2f0, 0x9aa1a8, 0xc9ccce, 0x2b3036, 0x2b3036, 0x9c2f2b, 0x35557d, 0xd9d5cc, 0x4d5a40, 0xa8483a, 0x6a7078], no = [...bocas.map((s) => [s - 8, s + 8]), ...PARADAS.map((s) => [s - 29, s + 11])];
+  const libre = (s, m) => !no.some(([a, z]) => s + m > a && s - m < z); const X = L.filter(([k, s]) => libre(s, LARGO[k]));
+  for (let s = FILA[0] + 4, i = 0; s < FILA[1] - 4; i++) { const k = hash(i, 2701) < 0.17 ? 'pick' : 'sedan', m = LARGO[k], centro = s > 560 && s < 1240, puesto = hash(Math.floor(s / 38), 2702) < (centro ? 0.98 : 0.86) && hash(i, 2703) < (centro ? 0.92 : 0.84); if (puesto && libre(s, m) && !X.some((q) => Math.abs(q[1] - s) < LARGO[q[0]] + m + 0.7)) X.push([k, s, EN_FILA + (hash(i, 2704) - 0.5) * 0.24, (hash(i, 2705) - 0.5) * 0.05 + (hash(i, 2706) < 0.08 ? Math.PI : 0), cs[Math.floor(hash(i, 2707) * cs.length)]]); s += 5.9 + hash(i, 2708) * 1.6; }
+  return X.sort((a, b) => a[1] - b[1]);
+}
 
 // [s, lat, especie, ancho, alto, tono]. Paraísos dorados y pelados en la avenida; eucaliptos, pinos y tamarices en la costanera
 const TREES = [], pon = (s, l, e, w = 1, h = w, t = 0) => TREES.push([s, l, e, w, h, t]);
@@ -73,14 +86,23 @@ export function pascual(R) {
   const cerca = ([x, z]) => eje.reduce((a, e) => { const d = (e[1] - x) ** 2 + (e[2] - z) ** 2; return d < a[0] ? [d, e[0]] : a; }, [1e12, 0])[1], medio = (t) => t.p.reduce((a, q) => a + cerca(q), 0) / t.p.length;
   const S = R.streets.map((t) => [t, medio(t)]); R.streets = S.filter(([, s]) => s < 1492).map((q) => q[0]); R.tierra = S.filter(([, s]) => s >= 1492 && s < 2080).map((q) => q[0]); // más allá la plaza no tiene calles que la crucen
   R.limpio = [[296, 356, -1], [474, 526, -1], [576, 602, 1], [1028, 1056, 1], [1416, 1490, -1], [1950, 2006, 1], [2016, 2110, 1], [2116, 2300, 1], [1956, 1984, -1]];
-  R.solids = [...QUIETOS.map(([k, s, lat]) => [s, lat, LARGO[k], 1.25]), ...TREES.filter((t) => Math.abs(t[1]) < 13).map((t) => [t[0], t[1], 0.8, 0.6])];
+  const bocas = R.crossings.map((c) => c[0]); // dónde desemboca una calle a la derecha: ahí nadie estaciona
+  for (const t of [...R.streets, ...R.tierra]) for (const [x, z] of t.p) { const s = cerca([x, z]); P.toWorld(s, 0, 0, v); const h = P.heading(s), lat = (x - v.x) * Math.cos(h) + (z - v.z) * Math.sin(h); if (lat > 4 && lat < 17 && !bocas.some((b) => Math.abs(b - s) < 5)) bocas.push(s); }
+  const autos = fila(bocas); R.quietos = [...autos, ...QUIETOS.filter((q) => Math.abs(q[2]) !== K).map(([k, s, l, ...q]) => [k, s, corr(l), ...q])];
+  R.estacionados = autos.map(([k, s, lat]) => [k, s, lat, LARGO[k]]);
+  R.solids = [...R.quietos.map(([k, s, lat]) => [s, lat, LARGO[k], 1.25]), ...TREES.filter((t) => Math.abs(t[1]) < 13).map((t) => [t[0], corr(t[1]), 0.8, 0.6])];
+  R.viejas = R.buildings; R.buildings = R.buildings.map((b) => { const k = Math.sign(b.lat), n = Math.abs(b.lat) - b.w / 2; return n < 5 ? b : { ...b, lat: k * (Math.abs(corr(n)) + b.w / 2) }; }); // la cara de adelante manda
+  R.viejas = R.viejas.map((b, i) => Object.create(R.buildings[i], { lat: { value: b.lat } })); // para vestirlas: mismas casas, en las medidas de siempre
 }
 
 export class PlayaPascual extends LaTeja {
-  constructor(city) { super(city); this.people = GENTE; this.quietos = QUIETOS; this.librea = [0xe85f1c, 0xd9531a, 0x23262b]; }
+  constructor(city) { super(city); this.people = GENTE.map((p) => ({ ...p, lat: corr(p.lat) })); this.librea = [0xe85f1c, 0xd9531a, 0x23262b]; }
   _lote() { return []; }
 
-  _compose(R, P, v) {
+  _front(R, s, k) { return super._front({ buildings: R.viejas }, s, k); }
+  _compose(R, eje, v) {
+    const { put, sign } = this, P = Object.create(eje, { toWorld: { value: (s, l, y, o) => eje.toWorld(s, corr(l), y, o) } }); this.quietos = R.quietos; // desde acá todo se escribe en las medidas de la calzada ancha
+    this.put = (g, s, l, ...q) => put(g, s, corr(l), ...q); this.sign = (w, h, uv, s, l, ...q) => sign(w, h, uv, s, corr(l), ...q);
     this.y0 = () => 0; this._costa(R, P, v); this._suelos(P, v); this._casas(R); this._rotonda(); this._avenida(R); this._campito(); this._obra(); this._plazaAvenida(); this._terminal(); this._isla(P, v); this._costanera(); this._monte(); this._deportes(P, v); this._final(); this._postes(P, v); this._cana(P, v); this._trees(P, v);
   }
 
@@ -137,7 +159,7 @@ export class PlayaPascual extends LaTeja {
       [172, 1, { c: 0xd9d6cc, t: 0x8a8d90 }], [186, 1, { c: 0xe6e4dc, uv: U.elec, win: 1 }], [215, 1, { c: 0xf0efe9, t: 0x1c49ad, uv: U.sani, win: 1 }], [292, 1, { c: 0x1f5a3a, t: 0x143d28, uv: U.ropa, win: 1, awn: 0x1f7a4c }], [366, -1, { c: 0xf0f0ec, t: 0x1c49ad, uv: U.celu, win: 1 }], [388, 1, { c: 0xa8674a, t: 0x7a4632 }], [370, 1, { c: 0xf2f1ec }], [512, 1, { c: 0x1b2f7a, t: 0xe9e8e3, uv: U.tkd, win: 1 }], [590, 1, { c: 0xf0f1ee, t: 0x4fb0dc, uv: U.cred, win: 1 }], [646, -1, { c: 0xf2f3f2, t: 0xd9dcdc }], [676, 1, { c: 0xe0d6c8, t: 0x9a4a3a }], [776, 1, { c: 0x2c62b4, t: 0xe07a1c, uv: U.pizza, win: 1 }], [848, 1, { c: 0xe9e6dc, t: 0xb8323a, awn: 1, win: 1, uv: U.rubro[0] }], [1016, -1, { c: 0xa8674a, uv: U.rubro[8], win: 1, awn: 0x1f55b0 }], [1070, -1, { c: 0x2b2e31, t: 0x17181b, uv: U.moda, win: 1 }], [1100, 1, { c: 0xf0efea, t: 0xa8674a }], [1384, 1, { c: 0x7f8488, t: 0x23262b, uv: U.beb, win: 'shut' }]];
     const hecho = new Set(), clave = (f, k) => `${k}|${f.s}`; for (const [s, k, o] of L) { const f = this._front(R, s, k); if (!f || hecho.has(clave(f, k))) continue; hecho.add(clave(f, k)); this._frente(R, s, k, o); }
     const tono = [0xf0efe9, 0xe9e6dc, 0xe6e4da, 0xf2f1ec, 0xddd6c4, 0xcfe0d2, 0xe4c9a8, 0xa8674a, 0xb0704f, 0xd9d2bf, 0xc9d6da, 0xe8d7b0]; let n = 0;
-    for (const [i, b] of R.buildings.entries()) {
+    for (const [i, b] of R.viejas.entries()) {
       if (b.s < 150 || b.s > 1900 || b.d < 5) continue; const k = Math.sign(b.lat), f = this._front(R, b.s, k); if (!f || f.s !== b.s || f.lat !== Math.abs(b.lat) - b.w / 2 || hecho.has(clave(f, k))) continue; hecho.add(clave(f, k)); const q = hash(i, 2201), com = q < 0.3 && b.s < 1480;
       this._frente(R, b.s, k, { c: tono[Math.floor(hash(i, 2202) * tono.length)], t: 0x8f8a80, ...(com ? { uv: U.rubro[n++ % RUBROS.length], win: q < 0.05 ? 'shut' : 1, ...(q < 0.18 && { awn: [0x1f55b0, 0x1f7a4c, 0xa8201d][i % 3] }) } : { porch: q > 0.62 ? 1 : 0 }) });
       if (com || f.lat < 16.4) continue; const a = b.s - Math.min(b.d, 16) / 2, z = b.s + Math.min(b.d, 16) / 2; if (R.crossings.some((c) => c[0] > a - 6 && c[0] < z + 6)) continue; const m = hash(i, 2203); if (m < 0.34) this._reja(a, z - 3, k * 15.4, m < 0.12 ? BRICK : WHITE, 0x3a3f42); else if (m < 0.62) this._calado(a, z, k * 15.4); else if (m < 0.76) this._cerco(a, z, k * 15.4);
@@ -277,7 +299,7 @@ export class PlayaPascual extends LaTeja {
 
   // ------------------------------------------------------------------ postes pintados, cables y luminarias
   _postes(P, v) {
-    const cab = { color: 0x16181a, rough: 0.7 }, lib = (s, l) => !this.R.solids.some((q) => Math.abs(q[1] - l) < 2.6 && Math.abs(q[0] - s) < q[2] + 1.2) && !this.R.crossings.some((c) => Math.abs(c[0] - s) < 7), linea = (S, l, pinta) => S.forEach((s, i) => {
+    const cab = { color: 0x16181a, rough: 0.7 }, lib = (s, l) => !this.R.solids.some((q) => Math.abs(q[1] - corr(l)) < 2.6 && Math.abs(q[0] - s) < q[2] + 1.2) && !this.R.crossings.some((c) => Math.abs(c[0] - s) < 7), linea = (S, l, pinta) => S.forEach((s, i) => {
       const f = pinta(s), o = [cyl(0.12, 0.17, 9, 8, { ...WOOD, color: 0x8b8172, pos: [0, 4.5, 0] }), box(1.7, 0.1, 0.1, { ...WOOD, pos: [0, 8.4, 0] }), ...f.map(([c, y, h]) => cyl(0.174, 0.178, h, 9, { color: c, rough: 0.85, surf: SURF.paint, pos: [0, y + h / 2, 0] }))]; if (i % 2 === 0) { const k = -Math.sign(l); o.push(rod([0, 7.4, 0], [k * 1.9, 8.8, 0], 0.045, STEEL, 6), box(0.8, 0.1, 0.28, { color: 0xfff1d2, glow: 2.2, pos: [k * 2.2, 8.85, 0] })); } this.put(o, s, l, CURB_H - 0.05); if (!i) return;
       for (const x of [-0.7, 0, 0.7]) { let a = null; for (let j = 0; j <= 4; j++) { const t = j / 4; P.toWorld(S[i - 1] + (s - S[i - 1]) * t, l + x, CURB_H + 8.42 - 3.6 * t * (1 - t), v); const b = v.toArray(); if (a) this.solid.push([s, rod(a, b, 0.018, cab, 3)]); a = b; } }
     });

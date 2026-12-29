@@ -85,10 +85,10 @@ export class Obras {
       pozoA: inst(pozo(1), piso, 14, false), pozoB: inst(pozo(2), piso, 14, false), rama: inst(rama(), mat, 6), cubierta: inst(cubierta(), mat, 6), lomada: inst(lomada(), mat, N, false), volqueta: inst(volqueta(), mat, N), contenedor: inst(contenedor(), mat, 10), cono: inst(cono(), mat, 64), valla: inst(valla(), mat, N * 2), zanja: inst(zanja(), mat, N),
       palo: inst(merge([rod([0, 0, 0], [0, 2.4, 0], 0.03, { color: 0x8f959a, rough: 0.5, metal: 0.7 })]), mat, N * 2, false), sLomada: inst(chapa, sen((x) => { FONDO(x, '#f2b90f'); x.beginPath(); x.moveTo(-58, 26); x.lineTo(-32, 26); x.quadraticCurveTo(0, -42, 32, 26); x.lineTo(58, 26); x.lineTo(58, 36); x.lineTo(-58, 36); x.fill(); }), N), sObra: inst(chapa, sen((x) => { FONDO(x, '#ef7414'); x.beginPath(); x.arc(-4, -46, 12, 0, 7); x.fill(); x.lineWidth = 13; x.strokeStyle = '#111'; x.lineCap = 'round'; x.beginPath(); x.moveTo(-8, -28); x.lineTo(-20, 8); x.lineTo(-34, 44); x.moveTo(-20, 8); x.lineTo(2, 42); x.moveTo(-8, -22); x.lineTo(18, -2); x.stroke(); x.lineWidth = 6; x.beginPath(); x.moveTo(-14, -16); x.lineTo(40, 26); x.stroke(); x.beginPath(); x.moveTo(22, 44); x.lineTo(44, 14); x.lineTo(66, 44); x.fill(); }), N),
     };
-    this.tramos = Array.from({ length: N }, () => ({ i: -1, cosas: [], conos: [], tachos: [] })); this.cierres = []; this.obs = []; this.lomas = []; this.obreros = [];
+    this.tramos = Array.from({ length: N }, () => ({ i: -1, cosas: [], conos: [], tachos: [] })); this.cierres = []; this.obs = []; this.lomas = []; this.obreros = []; this.fijos = [];
   }
 
-  setStage(stage, paradas) { this.paradas = paradas || []; this.latAntes = 0; this.on = !!stage.real; this.sal = stage.id.length * 31 + stage.id.charCodeAt(0); this.meta = stage.length; this.stage = stage; for (const t of this.tramos) { t.i = -1; t.cosas = []; t.conos = []; t.tachos = []; } this._listas(); this._dibuja(); }
+  setStage(stage, paradas, autos) { this.fijos = (autos ?? []).map(([, s, lat, L]) => ({ k: 'auto', s, lat, dir: 1, W: 1.8, L: L * 2 - 0.4 })); this.paradas = paradas || []; this.latAntes = 0; this.on = !!stage.real; this.sal = stage.id.length * 31 + stage.id.charCodeAt(0); this.meta = stage.length; this.stage = stage; for (const t of this.tramos) { t.i = -1; t.cosas = []; t.conos = []; t.tachos = []; } this._listas(); this._dibuja(); }
 
   /** ¿Entra algo entre s y s + largo sin pisar una cebra, una rampa ni una baranda? */
   _libre(s, largo, R, ancho = false) {
@@ -102,10 +102,10 @@ export class Obras {
     const toca = TURNOS[(i + this.sal) % TURNOS.length], dir = h(2) < 0.72 ? 1 : -1, lanes = calzada.lanes(base), busca = (largo, ancho) => { for (let d = 0; d < TRAMO - largo - 4; d += 7) { const s = base + ((h(3) * (TRAMO - largo) + d) % (TRAMO - largo)); if (this._libre(s, largo, R, ancho) && calzada.lanes(s) === lanes && calzada.lanes(s + largo + 60) === lanes && calzada.lanes(s - 60) === lanes) return s; } return null; };
     this._tachos(t, i, R);
     if (toca === 'pozo') { // pozos: uno a tres, y el hondo avisado
-      const n = 1 + Math.floor(h(4) * 2.6), s = busca(14); if (s === null) return; for (let k = 0; k < n; k++) { const half = calzada.half(s), eje = calzada.eje(s), hondo = k === 0 && h(5) < 0.55; t.cosas.push({ k: 'pozo', s: s + k * (3 + h(6 + k) * 4), lat: dir * clamp(eje + 0.9 + h(10 + k) * (half - eje - 1.8), 0, half - 0.8), r: hondo ? 0.62 + h(14) * 0.14 : 0.34 + h(15 + k) * 0.22, hondo, aviso: hondo ? (h(20) < 0.6 ? 'rama' : 'cubierta') : null, yaw: h(21 + k) * 6, g: h(24 + k) < 0.5 ? 'pozoA' : 'pozoB' }); }
+      const n = 1 + Math.floor(h(4) * 2.6), s = busca(14); if (s === null) return; for (let k = 0; k < n; k++) { const half = calzada.half(s), eje = calzada.eje(s), hondo = k === 0 && h(5) < 0.55; t.cosas.push({ k: 'pozo', s: s + k * (3 + h(6 + k) * 4), lat: calzada.estaciona(s) ? (dir > 0 ? -1.1 + h(10 + k) * 3.4 : -4.3 + h(10 + k) * 2) : dir * clamp(eje + 0.9 + h(10 + k) * (half - eje - 1.8), 0, half - 0.8), r: hondo ? 0.62 + h(14) * 0.14 : 0.34 + h(15 + k) * 0.22, hondo, aviso: hondo ? (h(20) < 0.6 ? 'rama' : 'cubierta') : null, yaw: h(21 + k) * 6, g: h(24 + k) < 0.5 ? 'pozoA' : 'pozoB' }); }
     } else if (toca === 'lomada') { const s = calzada.eje(base) || base + TRAMO > (this.stage.tierra?.[0] ?? 1e9) ? /* ni en la ciclovía ni en la calle de tierra */ null : busca(3, true); if (s !== null) t.cosas.push({ k: 'lomada', s: s + 1.5, lat: 0, half: calzada.half(s) }); }
-    else if (!toca || lanes < 2 || this.stage.oneWay && base > this.stage.oneWay[0] - 120 && base < this.stage.oneWay[1] + 120) return;
-    else if (toca === 'volqueta') { const s = busca(6); if (s !== null) t.cosas.push({ k: 'volqueta', s: s + 3, lat: dir * (calzada.half(s) - 1.25), dir, W: 1.95, L: 3.6 }); }
+    else if (!toca || (lanes < 2 && !(toca === 'volqueta' && calzada.estaciona(base) && calzada.estaciona(base + TRAMO))) || this.stage.oneWay && base > this.stage.oneWay[0] - 120 && base < this.stage.oneWay[1] + 120) return;
+    else if (toca === 'volqueta') { const fila = calzada.estaciona(base), d = fila ? 1 : dir; let s = busca(6); if (fila) { s = null; for (let u = base + h(3) * 40; u < base + TRAMO - 6 && s === null; u += 1.5) if (this._libre(u, 6, R) && !this.fijos.some((q) => Math.abs(q.s - u - 3) < q.L / 2 + 2.3)) s = u; } if (s !== null) t.cosas.push({ k: 'volqueta', s: s + 3, lat: d * (calzada.half(s) - 1.25), dir: d, fila, W: 1.95, L: 3.6 }); }
     else {
       const s = busca(LARGO_OBRA + 8); if (s === null) return; const half = calzada.half(s), a = dir > 0 ? s + 5 : s + 5 + LARGO_OBRA, S = (d) => a + d * dir, o = { k: 'obra', s: S(LARGO_OBRA / 2 + 2), a, dir, half, lat: dir * (half - 1.9), W: 3, L: 14 }; t.cosas.push(o);
       for (let k = 0; k < 6; k++) t.conos.push([S(k * 2), dir * (half - 0.4 - k * 0.66)]); for (let k = 1; k < 6; k++) t.conos.push([S(10 + k * 2.8), dir * (half - 3.72)]); t.conos = t.conos.map(([x, l], k) => ({ s: x, lat: l, y: 0, rx: 0, rz: 0, yaw: hash(i * 13 + k, 960) * 6, vuela: null, piso: false }));
@@ -114,7 +114,7 @@ export class Obras {
 
   /** Contenedores: cada dos a cuatro cuadras, pegados al cordón de la derecha de cada mano. A veces van de a dos. */
   _tachos(t, i, R) {
-    for (const dir of [1, -1]) { const h = (k) => hash(i, 990 + k + this.sal + (dir > 0 ? 0 : 40)), j = (i + (dir > 0 ? 0 : 2) + Math.floor(hash(Math.floor(i / 3), 987 + this.sal) * 2)) % 3; if (j || (dir < 0 && this.stage.oneWay && i * TRAMO > this.stage.oneWay[0] - 60 && i * TRAMO < this.stage.oneWay[1] + 60)) continue; const n = h(1) < 0.3 ? 2 : 1;
+    for (const dir of [1, -1]) { if (dir < 0 && calzada.estaciona(i * TRAMO + 46)) continue; const h = (k) => hash(i, 990 + k + this.sal + (dir > 0 ? 0 : 40)), j = (i + (dir > 0 ? 0 : 2) + Math.floor(hash(Math.floor(i / 3), 987 + this.sal) * 2)) % 3; if (j || (dir < 0 && this.stage.oneWay && i * TRAMO > this.stage.oneWay[0] - 60 && i * TRAMO < this.stage.oneWay[1] + 60)) continue; const n = h(1) < 0.3 ? 2 : 1;
       for (let k = 0; k < 18; k++) { const s = i * TRAMO + ((h(2) * 80 + k * 7) % 80), half = calzada.half(s), lat = dir * (half - 0.58); if (s > this.meta - 90 || s < 70 || [-3, 0, 3, 5].some((d) => nearCrossing(s + d, 8.5)) || [...R.ramps.map((r) => [r.s - r.L / 2 - 7, r.s + r.L / 2 + 5, r.lat]), ...R.rails.map((r) => [r.s0 - 5, r.s1 + 4, r.lat])].some(([a, b, l]) => s + n * 2.1 > a && s - 1 < b && Math.abs(l - lat) < 1.9) || Math.abs(calzada.half(s + 8) - half) > 0.05 || Math.abs(calzada.half(s - 8) - half) > 0.05) continue; if ((R.solids ?? []).some((q) => Math.abs(q[0] - s) < q[2] + 3 && Math.abs(q[1] - lat) < q[3] + 0.8)) continue;
         for (let q = 0; q < n; q++) t.tachos.push({ k: 'contenedor', s: s + q * 2.12, lat, dir, W: 1.16, L: 1.95, yaw: (h(5 + q) - 0.5) * 0.09, rz: 0, vz: 0, corre: 0 }); break; } }
   }
@@ -128,13 +128,14 @@ export class Obras {
     this.cierres = []; this.obs = []; this.lomas = []; this.obreros = [];
     for (const t of this.tramos) for (const c of [...t.cosas, ...t.tachos]) {
       if (c.k === 'obra') { this.cierres.push({ dir: c.dir, s0: Math.min(c.a, c.a + c.dir * LARGO_OBRA) - 2, s1: Math.max(c.a, c.a + c.dir * LARGO_OBRA) + 2 }); this.obs.push({ s: c.s - 2 * c.dir, lat: c.lat, v: 0, dir: 1, L: 18, W: 3.6, c }); this.obreros.push(c); }
-      else if (c.k === 'volqueta') { this.cierres.push({ dir: c.dir, s0: c.s - 3, s1: c.s + 3 }); this.obs.push({ s: c.s, lat: c.lat, v: 0, dir: 1, L: c.L, W: c.W, c }); }
+      else if (c.k === 'volqueta') { if (!c.fila) this.cierres.push({ dir: c.dir, s0: c.s - 3, s1: c.s + 3 }); this.obs.push({ s: c.s, lat: c.lat, v: 0, dir: 1, L: c.L, W: c.W, c }); }
       else if (c.k === 'contenedor') this.obs.push({ s: c.s, lat: c.lat, v: 0, dir: 1, L: c.L, W: c.W, c });
       else if (c.k === 'pozo') this.obs.push({ s: c.s, lat: c.lat, v: 0, dir: 1, L: 1, W: c.r, c }); else if (c.k === 'lomada') this.lomas.push(c);
     }
+    for (const c of this.fijos) if (c.s > (this.pie ?? 0) - 120 && c.s < (this.pie ?? 0) + 480) this.obs.push({ s: c.s, lat: c.lat, v: 0, dir: 1, L: c.L, W: c.W, c });
   }
   /** ¿Está tomado este tramo para otra cosa? */
-  ocupa(s, r) { return this.obs.some((o) => Math.abs(o.s - s) < o.L / 2 + r) || this.lomas.some((l) => Math.abs(l.s - s) < r); }
+  ocupa(s, r) { return this.obs.some((o) => o.c.k !== 'auto' && Math.abs(o.s - s) < o.L / 2 + r) || this.lomas.some((l) => Math.abs(l.s - s) < r); }
   /** Altura de una lomada bajo ese punto. */
   alto(s) { for (const l of this.lomas) { const u = (s - l.s) / LARGO_LOMADA + 0.5; if (u > 0 && u < 1) return ALTO_LOMADA * Math.sin(u * Math.PI) ** 0.8; } return 0; }
 
@@ -142,6 +143,7 @@ export class Obras {
     if (!this.on) return; const a = Math.max(0, Math.floor((p.s - ATRAS) / TRAMO)); let nuevo = false;
     for (let i = a; i < a + N; i++) { const t = this.tramos[i % N]; if (t.i !== i) { this._arma(t, i, R); t.tachos = t.tachos.filter((k) => !t.cosas.some((c) => Math.abs(c.s - k.s) < ({ obra: 24, lomada: 13 }[c.k] ?? 7) && (c.k === 'lomada' || c.lat * k.lat > 0))); nuevo = true; } } if (nuevo) this._listas();
     for (const t of this.tramos) { for (const c of t.cosas) this[`_${c.k}`](c, p, traffic, rivals); for (const c of t.tachos) if (this._contenedor(c, p, traffic, rivals, dt)) nuevo = true; for (const c of t.conos) if (this._cono(c, dt, p, traffic, rivals)) nuevo = true; }
+    for (const c of this.fijos) { this._macizo(c, p, rivals, c.L, c.W, c.s, '¡AUTO ESTACIONADO!'); c.golpe = 0; }
     const S = this.stage.separador, k = Math.sign(p.lat) || 1; if (S && k !== this.latAntes && this.latAntes && p.y < 0.12 && p.v > 3 && p.s > S[0] && p.s < S[1] && !nearCrossing(p.s, 8.5)) { p.v *= 0.92; p.shake = Math.max(p.shake, 0.7); this.onPozo?.(false); } this.latAntes = k; // el cordón del medio se siente en las ruedas
     this.pie = p.s; if (nuevo || Math.abs(p.s - (this.visto ?? -1e6)) > 12) { this.visto = p.s; this.path.toWorld(p.s, p.lat, 0, this.foco); this._dibuja(); }
   }

@@ -51,7 +51,7 @@ export class Esquineros {
   _reparte(p, obras) {
     const toma = (oficio, donde, s, lat, yaw = 0) => { if (this.list.some((f) => f.donde === donde)) return; const f = this.list.find((x) => x.oficio === oficio && !x.donde); if (f) Object.assign(f, { donde, s, lat, yaw, casa: lat, susto: 0, dijo: false, t: 0, v: 0 }); };
     for (const c of this.crossings.slots) if (c.light && !c.none && c.i >= 0 && c.s - p.s > 25 && c.s - p.s < VE) { const h = hash(c.i, 970 + this.sal), id = `x${c.i}`; if (h < 0.42) toma('limpia', id, c.s - 7, calzada.eje(c.s) + 0.12, Math.PI); else if (h < 0.8) toma('malabar', id, c.s - 1.4, c.half + 0.8, Math.PI / 2); else toma('poli', id, c.s - 9, c.half + 0.75, Math.PI * 0.75); }
-    this.autos.forEach((a, i) => { if (a[0] - p.s > 40 && a[0] - p.s < VE && hash(i, 975) < 0.3) toma('cuida', `a${i}`, a[0] - a[2] - 0.8, a[1] - Math.sign(a[1]) * 0.5, Math.PI); });
+    this.autos.forEach((a, i) => { if (a[0] - p.s > 40 && a[0] - p.s < VE && hash(i, 975) < (calzada.estaciona(a[0]) ? 0.07 : 0.3)) toma('cuida', `a${i}`, a[0] - a[2] - 0.8, a[1] - Math.sign(a[1]) * 0.5, Math.PI); });
     for (const o of obras?.obreros ?? []) if (o.s - p.s > 30 && o.s - p.s < VE + 60) toma('obra', o, o.a + o.dir * 16.4, o.lat - o.dir * 0.2, o.dir * -1.2);
   }
 

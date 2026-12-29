@@ -42,7 +42,7 @@ export class Player {
 
   reset() {
     Object.assign(this, {
-      s: 0, lat: 5.25, y: 0, v: 0, vl: 0, vy: 0, mode: 'ride', car: null, offset: 0, health: 100, stamina: 100,
+      s: 0, lat: calzada.c.value.x ? 1.4 : Math.min(5.25, calzada.half(0) - 1.9), y: 0, v: 0, vl: 0, vy: 0, mode: 'ride', car: null, offset: 0, health: 100, stamina: 100,
       boost: 0, boostBank: 0, lean: 0, spin: 0, flip: 0, roll: 0, airT: 0, crashT: 0, safe: 0, fall: null, driftT: 0, driftDir: 1,
       steer: 0, water: 0, hitchT: 0, tension: 0, shake: 0, punch: 0, air: 'tuck', score: 0, combo: 1, comboT: 0,
       lastCar: null, relT: 0, deck: null, rail: null, flow: 0, fury: 0, jumps: 0, holdT: 0,
@@ -292,7 +292,7 @@ export class Player {
 
   /** Lado con más lugar para pasar al auto que se deja atrás. */
   _freeSide(c, world) {
-    const room = (k) => { const lat = c.lat + k * 1.75; if (Math.abs(lat) > calzada.half(this.s) - 0.5) return -5; let g = 60; for (const o of world?.traffic.cars ?? []) { if (o === c) continue; const d = o.s - this.s; if (d > -4 && Math.abs(o.lat - lat) < o.W / 2 + 0.4) g = Math.min(g, d); } return g - (lat < 0 ? 25 : 0); };
+    const room = (k) => { const lat = c.lat + k * 1.75; if (Math.abs(lat) > calzada.half(this.s) - 0.5) return -5; let g = 60; for (const o of world?.traffic.cars ?? []) { if (o === c) continue; const d = o.s - this.s; if (d > -4 && Math.abs(o.lat - lat) < o.W / 2 + 0.4) g = Math.min(g, d); } return g - (lat < calzada.centro(this.s) ? 25 : 0); };
     const l = room(-1), r = room(1); return Math.abs(l - r) < 6 ? Math.sign(this.offset || 1) : l > r ? -1 : 1;
   }
 
