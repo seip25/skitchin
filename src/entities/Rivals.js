@@ -57,7 +57,7 @@ export class Rivals {
           // No atravesar a otros corredores
           for (const o of this.list) if (o !== r && Math.abs(o.s - r.s) < 1.6 && Math.abs(o.lat - r.lat) < 0.9) r.vl += Math.sign(r.lat - o.lat || r.i - o.i) * dt * 14;
           if (Math.abs(rel) < 1.4 && Math.abs(p.lat - r.lat) < 0.85 && p.y < 1) r.vl += Math.sign(r.lat - p.lat || 1) * dt * 26;
-          const k = this.path.curvature(r.s); r.vl = damp(r.vl, clamp((r.want + Math.sin(r.t * 0.8 + r.wob) * 0.35 - r.lat) * 1.5, -6.5, 6.5), 4.5, dt); r.lat = clamp(r.lat + r.vl * dt, 0.5 - half, 13.6); r.s += r.v * dt; r.lean = damp(r.lean, clamp(r.vl * 0.06 + r.v * r.v * k * 0.03, -0.55, 0.55), 7, dt);
+          const k = this.path.curvature(r.s); r.vl = damp(r.vl, clamp((r.want + Math.sin(r.t * 0.8 + r.wob) * 0.35 - r.lat) * 1.5, -6.5, 6.5), 4.5, dt); r.lat = clamp(r.lat + r.vl * dt, 0.5 - half, Math.min(13.6, calzada.borde(r.s) - 0.9)); r.s += r.v * dt; r.lean = damp(r.lean, clamp(r.vl * 0.06 + r.v * r.v * k * 0.03, -0.55, 0.55), 7, dt);
         }
         // De vez en cuando se lucen con una pirueta.
         r.tHop -= dt; if (r.tHop < 0 && !r.car && !r.hop && Math.abs(rel) > 3 && Math.abs(rel) < 70) { r.hop = { t: 0, k: Math.floor(Math.random() * 4), d: Math.random() < 0.5 ? -1 : 1 }; r.tHop = 6 + Math.random() * 12; }

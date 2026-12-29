@@ -61,7 +61,7 @@ export function avenidaTeja(R) {
 }
 
 export class LaTeja extends CerroRambla {
-  constructor(city) { super(city); this.people = GENTE; }
+  constructor(city) { super(city); this.people = GENTE; this.quietos = QUIETOS; }
 
   _compose(R, P, v) {
     this.y0 = (s, l) => -R.dip(s, l); this._suelos(P, v); this._casas(R); this._entrada(); this._parque(); this._nafta(); this._plaza(); this._super(); this._tunel(); this._batlle(R); this._cables(P, v); this._trees(P, v);
@@ -193,23 +193,35 @@ export class LaTeja extends CerroRambla {
   }
 
   // ------------------------------------------------------------------ postes de madera con cables, a la izquierda
-  _cables(P, v) {
-    const cab = { color: 0x16181a, rough: 0.7 }, S = []; for (let s = 186; s < 2760; s += 36) S.push(s); S.forEach((s, i) => { this.put([cyl(0.12, 0.17, 9.2, 7, { ...WOOD, color: 0x7a6a56, pos: [0, 4.6, 0] }), box(1.9, 0.1, 0.1, { ...WOOD, pos: [0, 8.6, 0] }), ...(i % 3 === 0 ? [cyl(0.18, 0.185, 0.6, 8, { color: 0xc3282a, rough: 0.9, pos: [0, 0.6, 0] }), cyl(0.18, 0.185, 0.6, 8, { color: 0xe8e6de, rough: 0.9, pos: [0, 1.2, 0] }), cyl(0.18, 0.185, 0.6, 8, { color: 0x2c62b4, rough: 0.9, pos: [0, 1.8, 0] })] : [])], s, -11.9, CURB_H); if (!i) return; for (const x of [-0.8, 0, 0.8]) { let a = null; for (let j = 0; j <= 4; j++) { const t = j / 4; P.toWorld(S[i - 1] + 36 * t, -11.9 + x, CURB_H + 8.65 - 3.2 * t * (1 - t), v); const b = v.toArray(); if (a) this.solid.push([s, rod(a, b, 0.018, cab, 3)]); a = b; } } });
-    this._acometidas(P, v, S, -11.9);
+  _cables(P, v, [a, z] = [186, 2760], lat = -11.9) {
+    const cab = { color: 0x16181a, rough: 0.7 }, S = []; for (let s = a; s < z; s += 36) S.push(s); S.forEach((s, i) => { this.put([cyl(0.12, 0.17, 9.2, 7, { ...WOOD, color: 0x7a6a56, pos: [0, 4.6, 0] }), box(1.9, 0.1, 0.1, { ...WOOD, pos: [0, 8.6, 0] }), ...(i % 3 === 0 ? [cyl(0.18, 0.185, 0.6, 8, { color: 0xc3282a, rough: 0.9, pos: [0, 0.6, 0] }), cyl(0.18, 0.185, 0.6, 8, { color: 0xe8e6de, rough: 0.9, pos: [0, 1.2, 0] }), cyl(0.18, 0.185, 0.6, 8, { color: 0x2c62b4, rough: 0.9, pos: [0, 1.8, 0] })] : [])], s, lat, CURB_H); if (!i) return; for (const x of [-0.8, 0, 0.8]) { let a = null; for (let j = 0; j <= 4; j++) { const t = j / 4; P.toWorld(S[i - 1] + 36 * t, lat + x, CURB_H + 8.65 - 3.2 * t * (1 - t), v); const b = v.toArray(); if (a) this.solid.push([s, rod(a, b, 0.018, cab, 3)]); a = b; } } });
+    this._acometidas(P, v, S, lat);
   }
 
   _trees(P, v) {
     TREES.forEach(([s, lat, w, h, t], i) => { const e = Math.abs(lat) < 16 ? 'platano' : t ? 'tipa' : ['platano', 'paraiso', 'eucalipto'][Math.floor(hash(i, 502) * 3)], p = PORTE[e]; arboleda.enCalle(P, e, s, lat, Math.min(0, this.y0(s, lat)), { giro: hash(i, 501) * 6.28, ancho: w * p, alto: h * p, tono: t * 0.5 + hash(i, 503) * 0.3 }); });
   }
 
+  _lote(cs) { const lot = []; for (let i = 0; i < 11; i++) if (i % 4 !== 2) lot.push([0, 1281.5 + i * 3 + (i > 6 ? 21 : 0), -23.4, I, cs[(i * 3) % 7]]); lot.push([0, 1066, -19.4, 0, 0xf2f2f0]); return lot; }
+  _cocheras() { return []; }
+  /** De los estacionados sólo se dibujan los que están a la vista: se rearma la tanda cada 30 m. */
+  update(cam) {
+    super.update(cam); if (!this.tandas?.length || (this.vistos && this.vistos.distanceToSquared(cam) < 900)) return; (this.vistos ??= new THREE.Vector3()).copy(cam);
+    for (const { m, mat, col } of this.tandas) {
+      const n = col.length / 3, a = m.instanceMatrix.array, c = m.instanceColor.array; let k = 0;
+      for (let i = 0; i < n; i++) { if ((mat[i * 16 + 12] - cam.x) ** 2 + (mat[i * 16 + 14] - cam.z) ** 2 > 360 * 360) continue; for (let j = 0; j < 16; j++) a[k * 16 + j] = mat[i * 16 + j]; for (let j = 0; j < 3; j++) c[k * 3 + j] = col[i * 3 + j]; k++; }
+      m.count = k; m.visible = k > 0; m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true;
+    }
+  }
   _vehicles() {
+    this.tandas = []; this.vistos = null;
     const id = (this.job = (this.job ?? 0) + 1), P = this.city.path, v = new THREE.Vector3(), M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1);
     this.city.avenida.lods.then(([bus, taxi, sedan, pick, truck]) => {
       if (id !== this.job || !this.on) return; const G = this.geo ??= {}, cs = [0xf2f2f0, 0x9aa1a8, 0x9c2f2b, 0x2b3036, 0xd9d5cc, 0x35557d, 0x4d5a40];
-      const add = (kind, geo, list) => { if (!list.length) return; const m = this._inst(geo, parkedMaterial(kind), list.length); list.forEach(([, s, lat, yaw, col], i) => { P.toWorld(s, lat, 0.12, v); m.setMatrixAt(i, M.compose(v, q.setFromEuler(e.set(0, -P.heading(s) + yaw, 0)), one)); m.setColorAt(i, new THREE.Color(col ?? 0xffffff)); }); }, of = (k) => QUIETOS.filter((x) => x[0] === k);
-      const lot = []; for (let i = 0; i < 11; i++) if (i % 4 !== 2) lot.push([0, 1281.5 + i * 3 + (i > 6 ? 21 : 0), -23.4, I, cs[(i * 3) % 7]]); lot.push([0, 1066, -19.4, 0, 0xf2f2f0]);
+      const add = (kind, geo, list) => { if (!list.length) return; const m = this._inst(geo, parkedMaterial(kind), list.length); list.forEach(([, s, lat, yaw, col, y], i) => { P.toWorld(s, lat, 0.12 + (y ?? 0), v); m.setMatrixAt(i, M.compose(v, q.setFromEuler(e.set(0, -P.heading(s) + yaw, 0)), one)); m.setColorAt(i, new THREE.Color(col ?? 0xffffff)); }); this.tandas.push({ m, mat: m.instanceMatrix.array.slice(), col: m.instanceColor.array.slice() }); this.vistos = null; }, of = (k) => this.quietos.filter((x) => x[0] === k);
+      const lot = this._lote(cs);
       if (sedan) add('sedan', (G.sedan ??= whitePaint(bakeModel(sedan[1].scene, PARKED).geometry)), [...of('sedan'), ...lot]); if (pick) add('pickup', (G.pick ??= whitePaint(bakeModel(pick[1].scene, PARKED).geometry)), of('pick')); if (truck) add('truck', (G.truck ??= bakeModel(truck[1].scene, PARKED).geometry), of('truck'));
-      if (bus) add('bus', (G.bus ??= dressed(bus[1] ?? bus[0], [0xe9ebea, 0x1f6b43, 0xb92a2a])), of('bus')); if (taxi) { add('taxi', (G.taxi ??= dressed(taxi[1] ?? taxi[0], [0xeeeeea, 0xf0a41c])), of('taxi')); add('taxi', (G.taxiE ??= dressed(taxi[1] ?? taxi[0], [0xf2f2f0, 0xe07a1c])), of('taxiE')); }
+      if (bus) add('bus', (G.bus ??= dressed(bus[1] ?? bus[0], [0xe9ebea, 0x1f6b43, 0xb92a2a])), [...of('bus'), ...this._cocheras()]); if (taxi) { add('taxi', (G.taxi ??= dressed(taxi[1] ?? taxi[0], [0xeeeeea, 0xf0a41c])), of('taxi')); add('taxi', (G.taxiE ??= dressed(taxi[1] ?? taxi[0], [0xf2f2f0, 0xe07a1c])), of('taxiE')); }
     });
   }
 }

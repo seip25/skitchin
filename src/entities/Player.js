@@ -77,8 +77,8 @@ export class Player {
 
     if (this.mode !== 'crash') this._collide(dt, traffic);
     if (this.mode !== 'skitch') this.stamina = Math.min(100, this.stamina + dt * (this.mode === 'air' ? 4 : 9));
-    this.lat = clamp(this.lat, -PLAYER_LIMIT, PLAYER_LIMIT);
-    if (Math.abs(this.lat) === PLAYER_LIMIT && this.mode !== 'skitch') { if (Math.abs(this.vl) > 3) { this.v *= 0.86; this.shake = Math.max(this.shake, 0.5); this.on.scrape?.(this); } this.vl *= -0.35; }
+    const lim = Math.min(PLAYER_LIMIT, calzada.borde(this.s) - 0.5); this.lat = clamp(this.lat, -lim, lim);
+    if (Math.abs(this.lat) === lim && this.mode !== 'skitch') { if (Math.abs(this.vl) > 3) { this.v *= 0.86; this.shake = Math.max(this.shake, 0.5); this.on.scrape?.(this); } this.vl *= -0.35; }
     this.water = this.y < 0.05 && Math.abs(this.lat) < calzada.half(this.s) ? waterAt(this.lat, this.s, settings.level('puddles'), calzada.half(this.s)) : 0;
     this._solid(dt, world);
 

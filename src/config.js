@@ -7,6 +7,7 @@ export const LANES_SAME = [1.75, 5.25, 8.75];
 export const LANES_ONCOMING = [-1.75, -5.25, -8.75];
 export const CURB_H = 0.14;
 export const WALK_END = 14.0; // fin de la acera
+export const VIADUCTO = [478, 506, 878, 906, 9.4]; // Paso Molino: tramo donde la vereda desaparece y el borde queda a 9,4 m del eje
 export const PLAYER_LIMIT = 14.6; // el guardarraíl está justo detrás
 
 export const LAMP_SPACING = 19; // una farola cada 19 m, alternando lado
@@ -50,7 +51,7 @@ export const STAGES = [
     { id: 'cerro', name: 'CERRO', length: 4600, fogScale: 0.62, urban: 0.9, grass: 0.35, shops: 0.18, ground: 0x4a4c43, lanes: [2, 3400, 3450, 1], verge: [352, 1158],
       oneWay: [700, 1154], slab: [-60, 140, 226, 1030], cordon: [575, 3330], singleLine: true }, // mano única entre la rotonda y la segunda estación; tramos de hormigón
     { id: 'lateja', name: 'LA TEJA', length: 2750, fogScale: 0.62, urban: 0.9, grass: 0.2, shops: 0.22, ground: 0x4a4c43, verge: [92, 1936], cordon: [180, 2750], slab: [-200, 1060, 1e6, 1e6], singleLine: true }, // sale del puente de los Accesos y llega a donde empieza Paso Molino
-    { id: 'pasomolino', name: 'PASO MOLINO', length: 4800, fogScale: 0.75, urban: 1, shops: 0.5, ground: 0x4b4c48 },
+    { id: 'pasomolino', name: 'PASO MOLINO', length: 4800, fogScale: 0.75, urban: 1, shops: 0.5, ground: 0x4b4c48, singleLine: true, angosto: VIADUCTO },
     { id: 'centro', name: '18 DE JULIO', length: 3400, fogScale: 0.85, urban: 1, shops: 0.85, ground: 0x4d4d4b },
   ].map((s) => ({ lanes: 2, ...s, real: true, unit: 'KM', mountains: null, tree: s.tree ?? 'leafy', towers: 0, density: 0, hills: 0, rail: false, exits: ['Centro'] })),
 ];

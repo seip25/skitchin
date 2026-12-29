@@ -152,12 +152,12 @@ export class CerroRambla {
 
   /** Viste la casa real de esa vereda: color, puerta y ventana o vidriera, y le cuelga cartel, toldo, porche y balcones. */
   _frente(R, s, k, { c = 0xd8d2c2, t = 0x9a958a, uv, win, awn, bal, porch } = {}) {
-    const U = this.atlas, f = this._front(R, s, k); if (!f) return null; const w = f.d - 0.1, q = CerroAvenida.prototype._cara.call(this, f, k), y = Math.min(f.h - 0.75, 3.5), yw = yawOf(k) + q.yaw, o = [];
+    const U = this.atlas, f = this._front(R, s, k); if (!f) return null; const w = f.d - 0.1, q = CerroAvenida.prototype._cara.call(this, f, k), y = Math.min(f.h - 0.75, 3.5), yw = yawOf(k) + q.yaw, z = this.base?.(f, k) ?? 0, o = [];
     this.city.frentes.vestir(f.n, { tipo: win === 'shut' ? FRENTE.cortina : win || uv ? FRENTE.local : FRENTE.vivienda, tono: c, zoc: t, balcones: !!bal });
     if (porch) o.push(box(2.2, 0.14, w * 0.7, { color: 0x8a4a38, rough: 0.85, rot: [0, 0, k * -0.14], pos: [-k * 1.05, 2.85, -w * 0.1] }), rod([-k * 2, 0, -w * 0.42], [-k * 2, 2.7, -w * 0.42], 0.06, WHITE, 6), rod([-k * 2, 0, w * 0.22], [-k * 2, 2.7, w * 0.22], 0.06, WHITE, 6));
     if (awn) for (let i = 0; i < 6; i++) o.push(box(1.35, 0.05, (w * 0.7) / 6, { color: awn === 1 ? 0x868b8c : i % 2 ? 0xe4dfd2 : awn, rough: 0.85, surf: awn === 1 ? SURF.metal : SURF.cloth, rot: [0, 0, k * -0.28], pos: [-k * 0.7, y - 0.65, -w * 0.12 + (i - 2.5) * ((w * 0.7) / 6)] }));
-    if (o.length) this.put(o, q.s, q.l, 0, q.yaw); const cw = Math.min(w * 0.86, 6.4); if (uv) { this.sign(cw, cw * 0.177, uv, q.s, q.l, y, yw, [0, 0, 0.1]); this.put([box(0.09, cw * 0.177 + 0.08, cw + 0.08, { ...STEEL, color: 0x2a2e32, pos: [-k * 0.045, y, 0] })], q.s, q.l, 0, q.yaw); }
-    if (win === 'shut') this.sign(w * 0.56, Math.min(2.3, y - 0.6), U.shut, q.s, q.l, Math.min(2.3, y - 0.6) / 2 + 0.05, yw, [k * w * -0.14, 0, 0.03]); return { ...f, l: q.l };
+    if (o.length) this.put(o, q.s, q.l, z, q.yaw); const cw = Math.min(w * 0.86, 6.4); if (uv) { this.sign(cw, cw * 0.177, uv, q.s, q.l, y + z, yw, [0, 0, 0.1]); this.put([box(0.09, cw * 0.177 + 0.08, cw + 0.08, { ...STEEL, color: 0x2a2e32, pos: [-k * 0.045, y, 0] })], q.s, q.l, z, q.yaw); }
+    if (win === 'shut') this.sign(w * 0.56, Math.min(2.3, y - 0.6), U.shut, q.s, q.l, Math.min(2.3, y - 0.6) / 2 + 0.05 + z, yw, [k * w * -0.14, 0, 0.03]); return { ...f, l: q.l };
   }
 
   _grecia(R) {

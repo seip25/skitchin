@@ -96,9 +96,9 @@ export class Roadside {
 
     this._field(LAMP_SPACING, (i, slot, s) => {
       const right = ((i % 2) + 2) % 2 === 0, side = right ? 1 : -1;
-      const m = this._matrix(s, side * LAMP_LAT, 0, right ? 0 : Math.PI);
+      const L = LAMP_LAT - calzada.poste(s), m = this._matrix(s, side * L, 0, right ? 0 : Math.PI);
       this.poles.setMatrixAt(slot, m); this.lens.setMatrixAt(slot, m); this.cones.setMatrixAt(slot, m);
-      this.halos.setMatrixAt(slot, this._matrix(s, side * LAMP_LAT, LAMP_H + 0.05, 0, 3.4));
+      this.halos.setMatrixAt(slot, this._matrix(s, side * L, LAMP_H + 0.05, 0, 3.4));
     }, { meshes: [this.poles, this.lens, this.cones, this.halos] });
 
     // Luces reales para autos y personajes: siguen a las 4 farolas más cercanas al jugador.
@@ -113,8 +113,8 @@ export class Roadside {
     const k0 = Math.floor(ps / LAMP_SPACING) - 1;
     let best = null, bd = 1e9;
     for (let k = k0; k < k0 + 4; k++) {
-      const l = this.spots[((k % 4) + 4) % 4], s = k * LAMP_SPACING, side = ((k % 2) + 2) % 2 === 0 ? 1 : -1;
-      this.path.toWorld(s, side * LAMP_LAT, LAMP_H, l.position); this.path.toWorld(s, side * (LAMP_LAT - 2), 0, l.target.position);
+      const l = this.spots[((k % 4) + 4) % 4], s = k * LAMP_SPACING, side = ((k % 2) + 2) % 2 === 0 ? 1 : -1, L = LAMP_LAT - calzada.poste(s);
+      this.path.toWorld(s, side * L, LAMP_H, l.position); this.path.toWorld(s, side * (L - 2), 0, l.target.position);
       l.position.y += relieve.dy(l.position.x, l.position.z); l.target.position.y += relieve.dy(l.target.position.x, l.target.position.z);
       l.target.updateMatrixWorld();
       l.intensity = 270 * this.lampLevel * (1 - smoothstep(LAMP_SPACING * 1.25, LAMP_SPACING * 2, Math.abs(s - ps)));
@@ -269,7 +269,7 @@ export class Roadside {
     // Sólo donde no circulan autos: la doble línea amarilla o la acera derecha. Tres figuras: rampa suelta, baranda suelta
     // y línea completa (rampa -> baranda -> rampa) para encadenar trucos sin tocar el piso.
     this._field(LINE_GAP, (i, slot, s) => {
-      const h = hash(i, 51), walk = hash(i, 53) < 0.55, lat = walk ? 12.35 : 0, base = walk ? CURB_H : 0, k = kinds[walk ? 1 : 0], on = s > 60, line = h > 0.55, len = line ? 50 : 0, ok = (x) => { for (let q = -10; q <= len + 24; q += 8) if (nearCrossing(x + q, 9)) return false; return true; };
+      const h = hash(i, 51), walk = hash(i, 53) < 0.55 && calzada.borde(s) > 15 && calzada.borde(s + 80) > 15, lat = walk ? 12.35 : 0, base = walk ? CURB_H : 0, k = kinds[walk ? 1 : 0], on = s > 60, line = h > 0.55, len = line ? 50 : 0, ok = (x) => { for (let q = -10; q <= len + 24; q += 8) if (nearCrossing(x + q, 9)) return false; return true; };
       const S = [hash(i, 52) * 28, 0, 14, 28, 40].map((d) => s + d).find(ok), free = S !== undefined; // nunca encima de una cebra
       const ramp = (r, at, show) => {
         r.mesh.visible = show; r.s = -1e6; if (!show) return;
@@ -334,7 +334,7 @@ export class Roadside {
     const lanes = [1.75, 3.5, 5.25, 7, 8.75, 12.3, -1.75, 0];
     this._field(88, (i, slot, s) => {
       const p = this.pickups[slot % 8], t = names[[0, 3, 1, 3, 0, 2, 3][Math.floor(hash(i, 61) * 7)]];
-      p.s = s > 50 ? s + hash(i, 62) * 40 : -1e6; p.lat = lanes[Math.floor(hash(i, 63) * lanes.length)]; if (p.lat < 12 && p.lat > calzada.half(p.s) - 0.7) p.lat = p.lat > 8 ? 12.3 : calzada.half(p.s) - 0.9; p.type = t; p.taken = false;
+      p.s = s > 50 ? s + hash(i, 62) * 40 : -1e6; p.lat = lanes[Math.floor(hash(i, 63) * lanes.length)]; if (calzada.borde(p.s) < 13.5) p.lat = Math.min(p.lat, calzada.half(p.s) - 0.9); if (p.lat < 12 && p.lat > calzada.half(p.s) - 0.7) p.lat = p.lat > 8 ? 12.3 : calzada.half(p.s) - 0.9; p.type = t; p.taken = false;
       p.item.geometry = defs[t]; swapPickup(p); p.ring.material.color.set(tint[t]).multiplyScalar(2.5); p.group.visible = s > 50;
       if (s > 50) this._place(p.group, p.s, p.lat, Math.abs(p.lat) > calzada.half(p.s) ? CURB_H : 0);
     }, { offset: 60 });

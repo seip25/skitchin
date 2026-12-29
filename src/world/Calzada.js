@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ROAD_HALF } from '../config.js';
+import { smoothstep } from '../utils/math.js';
 
 /*
  * Ancho de la calle. Las ciudades de afuera tienen tres carriles por mano; los barrios de Uruguay, dos, y la rambla del Cerro uno.
@@ -14,9 +15,14 @@ uniform vec4 uAncho; // semiancho antes, después · desde, hasta
 float anchoAt(float s){ return mix(uAncho.x, uAncho.y, smoothstep(uAncho.z, uAncho.w, s)); }
 `;
 
+const VEREDA = 15.1; // fin de la vereda en los barrios reales
+/** Metros del eje al final de la vereda. A: [desde, angosto, angosto, hasta, metros] o nada. */
+export function bordeEn(s, A) { return A ? VEREDA + (A[4] - VEREDA) * smoothstep(A[0], A[1], s) * (1 - smoothstep(A[2], A[3], s)) : VEREDA; }
+
 class Calzada {
   constructor() { this.u = { value: new THREE.Vector4(ROAD_HALF, ROAD_HALF, 1e6, 2e6) }; this.a = this.b = 3; this.from = 1e6; this.to = 2e6; }
   setStage(stage) {
+    this.angosto = stage.angosto ?? null;
     const l = stage.lanes ?? 3; [this.a, this.from, this.to, this.b] = Array.isArray(l) ? l : [l, 1e6, 2e6, l];
     this.u.value.set(WIDTH[this.a], WIDTH[this.b], this.from, this.to);
   }
@@ -24,6 +30,9 @@ class Calzada {
   lanes(s) { return this.a > this.b ? (s < this.from ? this.a : this.b) : s < this.to ? this.a : this.b; }
   /** Metros del eje al cordón. */
   half(s) { const t = Math.min(1, Math.max(0, (s - this.from) / (this.to - this.from))), k = t * t * (3 - 2 * t); return this.u.value.x + (this.u.value.y - this.u.value.x) * k; }
+  borde(s) { return bordeEn(s, this.angosto); }
+  /** Cuánto se acercan las columnas de luz donde no hay vereda. */
+  poste(s) { return Math.max(0, 11.7 - this.borde(s)); }
   /** Cuánto se corren hacia el eje los objetos pensados para la calzada ancha. */
   shift(s) { return ROAD_HALF - this.half(s); }
 }

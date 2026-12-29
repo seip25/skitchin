@@ -173,9 +173,9 @@ export class RoadSystem {
       let [l, y, nx, ny] = VERGE[idx]; if (idx < 3) l = calzada.half(s);
       if (this.real && idx >= 4) {
         // En barrios reales la acera termina en 15.5 m: así no tapa plazas, playas ni el río y nunca se pliega en curvas cerradas.
-        if (idx === 4) { l = 15.1; y = 0.13; }
-        else { l = 15.5; y = -0.14; }
-      }
+        if (idx === 4) { l = calzada.borde(s); y = 0.13; }
+        else { l = calzada.borde(s) + 0.4; y = -0.14; }
+      } else if (this.real && idx === 3) l = Math.min(l, calzada.borde(s) - 0.4);
       const lat = left ? -l : l;
       const hill = smoothstep(24, 90, l) * this.hills * (3.2 + 4 * snoise(s * 0.006 + (left ? 40 : 0), l * 0.012));
       // La cara vertical del cordón necesita UV propia o su base tangente degenera.
