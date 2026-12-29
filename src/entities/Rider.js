@@ -64,7 +64,11 @@ const AIR = {
 // Deslizando de costado sobre una baranda: un pie cruzado, el otro a lo largo, brazos de equilibrista.
 const GRIND = pose({ hipY: 0.66, hipP: 0.3, chP: 0.42, hdP: 0.05, lhX: -0.68, lhY: 1.18, rhX: 0.68, rhY: 1.06, elbow: 0.4, knee: 0.2 });
 const CRASH = pose({ hipY: 0.5, hipP: 1.2, chP: 1.0, hdP: 0.7, lfX: -0.4, lfY: 0.35, lfZ: 0.6, rfX: 0.35, rfY: 0.15, rfZ: 0.75, lhX: -0.6, lhY: 0.75, lhZ: -0.45, rhX: 0.6, rhY: 0.95, rhZ: -0.25, elbow: 0.5, knee: 0.4 });
+// Tirado boca abajo (el cuerpo entero gira 90°) y agachado para levantarse.
+const TIRADO = pose({ hipY: 0.95, hipP: 0.02, chP: 0.05, hdP: -0.3, hdYaw: 0.7, lfX: -0.2, lfY: 0.1, lfZ: 0.12, rfX: 0.3, rfY: 0.3, rfZ: 0.08, lhX: -0.5, lhY: 1.62, lhZ: -0.12, rhX: 0.56, rhY: 1.12, rhZ: -0.1, elbow: 0.6, knee: 0.3 });
+const ALZARSE = pose({ hipY: 0.58, hipZ: 0.2, hipP: 0.95, chP: 1.05, hdP: 0.1, lfX: -0.17, lfZ: -0.18, rfX: 0.17, rfZ: 0.22, lhX: -0.24, lhY: 0.42, lhZ: -0.34, rhX: 0.3, rhY: 0.3, rhZ: -0.42, elbow: 0.3, knee: 0.2 });
 const HIT = { hipR: 0, chP: 0.45 };
+const _d = new THREE.Matrix4(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _u = new THREE.Vector3(1, 1, 1);
 
 const _t = pose({});
 
@@ -186,23 +190,35 @@ export class Rider {
       const d = s.grindDir ?? 1, w = Math.sin(s.t * 7) * 0.08;
       if (inline || !bars) { Object.assign(T, GRIND); T.hipYaw = T.chYaw = d * 1.0; T.hdYaw = -d * 0.15; T.lfYaw = T.rfYaw = d * 1.35; T.lfZ = d * 0.24; T.rfZ = -d * 0.24; T.lfX = T.rfX = 0; T.lhZ = d * 0.35; T.rhZ = -d * 0.35; T.lhX *= 0.8; T.rhX *= 0.8; T.lhY += w; T.rhY -= w; if (!inline) T.lfY = T.rfY = 0.07; } else { T.hipY -= 0.14; T.hipX = w * 0.5; T.chR = w; }
       k = 13;
-    } else if (s.mode === 'crash') { Object.assign(T, CRASH); T.lhY += Math.sin(s.t * 13) * 0.14; T.rfY += Math.sin(s.t * 11) * 0.14; k = 9; }
+    } else if (s.mode === 'crash') {
+      const f = s.fall?.fase ?? 'rueda'; if (f === 'rueda') { Object.assign(T, CRASH); T.lhY += Math.sin(s.t * 13) * 0.14; T.rfY += Math.sin(s.t * 11) * 0.14; k = 9; } else if (f === 'piso') { Object.assign(T, TIRADO); k = 10; } else { if (s.fall.arriba < 0.72) Object.assign(T, ALZARSE); k = 8; }
+    }
 
     if (s.hit > 0 && s.mode !== 'crash' && s.mode !== 'air') { // golpe: anticipación y latigazo hacia el lado del rival
       const a = 1 - s.hit, w = a < 0.3 ? a / 0.3 : 1 - (a - 0.3) / 0.7, d = s.hitSide, h = d > 0 ? 'rh' : 'lh';
-      T[h + 'X'] = d * lerp(0.2, 0.86, w); T[h + 'Y'] = lerp(1.5, 1.22, w); T[h + 'Z'] = lerp(0.22, -0.3, w); T.chYaw = -d * lerp(-0.4, 0.55, w); T.chR = -d * 0.16 * w; T.chP = HIT.chP; k = 26;
+      T[h + 'X'] = d * lerp(0.2, 0.86, w); T[h + 'Y'] = lerp(1.5, 1.22, w); T[h + 'Z'] = lerp(0.22, -0.3, w); T.chYaw = -d * lerp(-0.4, 0.55, w); T.chR = -d * 0.16 * w; k = 26;
+      if (s.mode !== 'skitch') T.chP = HIT.chP; else { // colgado: una mano pega y la otra no suelta el paragolpes
+        const o = d > 0 ? 'lh' : 'rh'; T.chP *= 0.72; T[h + 'Y'] = lerp(1.18, 1.02, w); T[h + 'Z'] = lerp(0.1, -0.42, w); T[o + 'X'] = -d * 0.16; T[o + 'Y'] = s.handY + (bars ? 0.12 : 0); T[o + 'Z'] = bars ? -0.78 : -0.42;
+      }
     }
     this.rig.blend(T, 1 - Math.exp(-k * dt)); this.rig.solve();
 
-    const air = s.mode === 'air' || s.mode === 'crash', py = air ? 0.95 : 0;
-    this.pivot.position.y = damp(this.pivot.position.y, py, 18, dt); this.inner.position.y = -this.pivot.position.y;
+    const f = s.mode === 'crash' ? s.fall : null, air = s.mode === 'air' || s.mode === 'crash', cy = f ? lerp(0.62, 0.95, f.acostado) : air ? 0.95 : 0; // cy: altura del cuerpo que queda en el eje de giro
+    this.cy = damp(this.cy ?? 0, cy, 18, dt); this.inner.position.y = -this.cy; this.pivot.position.y = damp(this.pivot.position.y, f ? lerp(lerp(0.48, 0.17, f.acostado), cy, f.arriba) : cy, 18, dt);
     this.pivot.rotation.set(-s.flip - s.tumble, s.spin, s.roll ?? 0, 'YXZ');
     const g = this.rideGroup; if (g) { // el vehículo gira por su cuenta: tailwhip alrededor de la dirección, kickflip sobre su eje
       const a = s.mode === 'air' ? s.whip ?? 0 : s.mode === 'grind' && !bars ? (s.grindDir ?? 1) * 1.4 : 0, b = s.mode === 'air' ? s.board ?? 0 : 0, z = bars ? -0.45 : 0, y = b ? 0.12 : 0;
       if (a || b || this._spun) { g.rotation.set(0, a, b); g.position.set(-z * Math.sin(a) + y * Math.sin(b), y - y * Math.cos(b), z - z * Math.cos(a)); this._spun = !!(a || b); }
     }
+    if (f && g) this._suelto(g, f);
     this.inner.rotation.z = -s.lean * (air ? 0.2 : 1);
     if (this.ride) { const da = (s.v * dt) / this.ride.r; for (const w of this.wheels) w.rotation.x -= da; if (this.rideMesh) { const r = this.rideMesh.material.userData.u.uRoll; r.value = (r.value - da) % (Math.PI * 2); } }
+  }
+
+  /** En la caída el vehículo se suelta: queda volcado al costado en vez de girar con el cuerpo, y vuelve al levantarse. */
+  _suelto(g, f) {
+    const w = Math.min(1, f.total / 0.35) * (1 - f.arriba), k = f.lado; this.inner.rotation.z = 0; this.pivot.updateMatrix(); this.inner.updateMatrix();
+    _d.compose(_p.set(k * 0.85 * w, 0.16 * w, 0.35 * w), _q.setFromEuler(_e.set(0, k * 0.6 * w, -k * 1.45 * w)), _u); g.matrix.copy(_m.copy(this.pivot.matrix).multiply(this.inner.matrix).invert().multiply(_d)); g.matrix.decompose(g.position, g.quaternion, g.scale); this._spun = true;
   }
 
   /** Poses de aire sobre un vehículo: las manos siguen en el manillar salvo que el truco las suelte. */

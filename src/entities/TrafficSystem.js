@@ -100,7 +100,8 @@ export class TrafficSystem {
     const test = (s, l, half, ov, pl = false) => { const d = (s - c.s) * c.dir; if (d > 0 && Math.abs(l - lat) < 1.75) { const g = d - half - c.L / 2; if (g < gap) { gap = g; v = ov; isPlayer = pl; } } };
     const own = lat === c.lat && !c.pump; // también cuenta el que se está metiendo en este carril, y el que ya está en el carril al que voy
     for (const o of this.cars) if (o !== c && o.dir === c.dir) test(o.s, Math.abs(o.lat - lat) < 1.75 || o.pump ? o.lat : Math.abs(o.tLat - lat) < 1.75 || (own && Math.abs(o.lat - c.tLat) < 1.75) ? lat : o.lat, o.L / 2, o.v);
-    if (c.dir > 0 && !c.hitched && player.y < 0.9) test(player.s, player.lat, 0.4, player.v, true);
+    const caido = player.mode === 'crash'; if ((c.dir > 0 || caido) && !c.hitched && (player.y < 0.9 || caido)) test(player.s, player.lat, 0.4, c.dir > 0 ? player.v : 0, true);
+    if (!c.hitched) for (const r of this.caidos ?? []) test(r.s, r.lat, 0.5, c.dir > 0 ? r.v : 0); // frenan por el que quedó tirado
     return { gap, v, player: isPlayer };
   }
 

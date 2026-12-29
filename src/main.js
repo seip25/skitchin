@@ -82,7 +82,8 @@ class Game {
     s.watch('reflections', (v) => { this.reflection.setScale(v); this.street.setSize(v >= 0.6 ? 192 : 96); this.street.every = v >= 0.6 ? 3 : 5; });
     s.watch('scale', () => { this.dyn = 1; this.ceil = 1; this.resize(); }); s.watch('adaptive', (v) => { if (!v) { this.dyn = 1; this.resize(); } });
     addEventListener('resize', () => this.resize());
-    this.env.onThunder = (d) => this.audio.thunder(d); this.traffic.onHonk = () => this.audio.honk(); this.crossings.onScare = this.bicis.onRoce = () => this.audio.scare(); this.life.onSteal = () => { this.audio.scare(); this.hud.toast('¡LE ARREBATARON EL CELULAR!', 0, 1); }; this.life.onRescue = () => this.audio.punch(true); this.audio.onSong = (s) => this.hud.toast(`♪ ${s.name}`, 0, 1);
+    this.env.onThunder = (d) => this.audio.thunder(d); this.traffic.onHonk = () => this.audio.honk(); this.crossings.onScare = this.bicis.onRoce = () => this.audio.scare(); this.rivals.onPelea = (r, o, ko, d) => { if (d < 22) { this.audio.punch(true); if (ko) this.weather.burst(o.rider.root.position, 30, 1); } if (ko && d < 90) this.hud.toast(`${r.name} TIRÓ A ${o.name}`, 0, 1); }; this.rivals.onColgado = (r) => { this.player.stamina = Math.min(100, this.player.stamina + 25); this.audio.hitch(); this.hud.toast(`¡${r.name} SE COLGÓ!${this.coarse ? '' : ' · F: GOLPE'}`, 0, 1); };
+    this.life.onSteal = () => { this.audio.scare(); this.hud.toast('¡LE ARREBATARON EL CELULAR!', 0, 1); }; this.life.onRescue = () => this.audio.punch(true); this.audio.onSong = (s) => this.hud.toast(`♪ ${s.name}`, 0, 1);
 
     this.time = 0; this.state = 'menu'; this.level = 0; this.stageIndex = +(query.get('stage') ?? 0) % STAGES.length; this.fps = 60; this.acc = { t: 0, n: 0 };
     await say('CLIMA…'); this._menu(); this.load(this.stageIndex); this.resize();
@@ -157,10 +158,11 @@ class Game {
   // --------------------------------------------------------------- simulación
   _combat() {
     const p = this.player, i = this.input; if (i.pressed('w1')) p.weapon = p.weapon === 'bate' || !p.items.bate ? null : 'bate'; if (i.pressed('w2')) p.weapon = p.weapon === 'cadena' || !p.items.cadena ? null : 'cadena';
-    if (!i.pressed('punch') || p.punch > 0.25 || p.mode === 'crash' || p.mode === 'air') return;
+    if (!i.pressed('punch') || p.punch > (p.mode === 'skitch' ? 0 : 0.25) || p.mode === 'crash' || p.mode === 'air') return;
     const reach = p.weapon === 'cadena' ? 3 : 2.1, r = this.rivals.list.filter((x) => x.mode !== 'crash' && Math.abs(x.s - p.s) < reach && Math.abs(x.lat - p.lat) < reach).sort((x, y) => Math.abs(x.s - p.s) - Math.abs(y.s - p.s))[0];
     p.punch = 1; p.rider.st.hit = 1; p.rider.st.hitSide = r ? Math.sign(r.lat - p.lat) || 1 : p.steer < -0.1 ? -1 : 1; this.audio.punch(!!r);
-    if (!r) return; const dmg = { bate: 48, cadena: 36 }[p.weapon] ?? 22, ko = this.rivals.hit(r, dmg, Math.sign(r.lat - p.lat) || 1); p.shake = 0.5; p.addScore(ko ? 500 : 60, ko ? `¡${r.name} AL PISO!` : 'GOLPE');
+    if (!r) return; const dmg = { bate: 48, cadena: 36 }[p.weapon] ?? 22, ko = this.rivals.hit(r, dmg, Math.sign(r.lat - p.lat) || 1); p.shake = 0.5; if (p.mode === 'skitch') p.stamina = Math.min(100, p.stamina + (ko ? 35 : 7)); // pelear colgado te afirma
+    p.addScore(ko ? 500 : 60, ko ? `¡${r.name} AL PISO!` : 'GOLPE');
     if (p.weapon && --p.items[p.weapon] <= 0) p.weapon = null;
   }
   _pickups() {
