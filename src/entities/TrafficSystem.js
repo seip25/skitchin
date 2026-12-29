@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { HILL_GLSL } from '../world/Relieve.js';
 import { calzada } from '../world/Calzada.js';
 import { LAYER_NO_REFLECT, MAX_ROAD_CARS } from '../config.js';
-import { clamp, damp, smoothstep, waterAt } from '../utils/math.js';
+import { clamp, damp, mulberry32, smoothstep, waterAt } from '../utils/math.js';
 import { camDist, LOD_DIST, pickLod } from '../utils/lod.js';
 import { crear, CRIOLLOS } from './Criollos.js';
 import { nearCrossing } from '../world/Crossings.js';
@@ -61,7 +61,7 @@ export class TrafficSystem {
 
   reset(playerS, difficulty = 1) {
     this.difficulty = difficulty; for (const q of this.paradas ?? []) { q.bus = null; q.vista = false; }
-    this.cars.forEach((c) => { c.hitched = c.sirena = c.quieto = c.activo = c.off = false; c.caza = null; c.s = -1e6; c.cool = 0; });
+    this.cars.forEach((c) => { c.hitched = c.sirena = c.quieto = c.activo = c.off = false; c.caza = c.red = null; c.s = -1e6; c.cool = 0; });
     const orden = this.cars.map((c) => [c, Math.random() * (c.esp ? 26 : 30)]).sort((a, b) => a[1] - b[1]); // los uruguayos entran mezclados con el resto
     orden.forEach(([c], i) => this._spawn(c, playerS, 35 + i * 30));
   }
@@ -102,8 +102,29 @@ export class TrafficSystem {
     c.v = c.v0; c.tLat = c.lat;
     if (c.fast) { const l = this._leader(c, c.lat, { s: -1e6, lat: 0, y: 0, v: 0 }); if (l.gap < 90) c.v = Math.min(c.v, Math.sqrt(l.v * l.v + 5 * Math.max(0, l.gap - 8))); const st = this.crossings?.stopFor(c) ?? 1e9; if (st < 60) c.v = Math.min(c.v, Math.sqrt(6 * Math.max(0, st))); } // no aparecer lanzado contra una fila
  c.tLane = 3 + Math.random() * 9; c.brake = 0; c.passed = false; c.yaw = 0; c.blink = 0;
-    c.veh.repaint(Math.random);
+    this._pinta(c);
   }
+  /** Color sorteado con una semilla, así en una sala el auto se ve igual en todas las pantallas. */
+  _pinta(c, semilla = Math.floor(Math.random() * 1e9)) { c.semilla = semilla; c.veh.repaint(mulberry32(semilla)); }
+
+  /**
+   * Auto del que va colgada otra persona de la sala (r): cada pantalla tiene su tránsito, así que se usa uno de acá. Si ya hay uno en ese lugar, ese;
+   * si no, se trae el mismo modelo de lejos. Lo mueve online/Red.js mientras c.red exista. Devuelve null si no hay ninguno libre.
+   */
+  presta(r, i, semilla, s, lat, v, p) {
+    const m = this.cars[i], chico = !!m?.veh.chico, libre = (c) => !!c && !c.red && !c.hitched && !c.caza && !c.reserva && !c.fuera && c !== p.deck, lejos = (c) => libre(c) && (c.s < -1e5 || Math.abs(c.s - p.s) > 150);
+    const suelta = (c) => { if (c.en) { c.en.bus = null; c.en = null; } if (c.pump) { c.pump.car = null; c.pump = null; } c.va = c.hecha = null; c.sube = c.parado = 0; };
+    let c = this.cars.filter((o) => libre(o) && o.dir > 0 && !!o.veh.chico === chico && Math.abs(o.s - s) < 7 && Math.abs(o.lat - lat) < 1.5).sort((a, b) => Math.abs(a.s - s) - Math.abs(b.s - s))[0];
+    if (c) suelta(c);
+    else {
+      c = lejos(m) ? m : this.cars.find((o) => lejos(o) && m && o.veh.kind === m.veh.kind && o.esp?.tipo === m.esp?.tipo) ?? this.cars.find((o) => lejos(o) && !o.esp && o.L < 7); if (!c) return null; suelta(c);
+      for (const o of this.cars) if (o !== c && libre(o) && Math.abs(o.s - s) < (o.L + c.L) / 2 + 1 && Math.abs(o.lat - lat) < (o.W + c.W) / 2) { suelta(o); o.s = -1e6; o.cool = 2; }
+      Object.assign(c, { s, lat, tLat: lat, v, v0: Math.max(10, v), nerve: 24, dir: 1, fast: false, yaw: 0, pitch: 0, roll: 0, brake: 0, blink: 0, passed: false, sirena: false, quieto: false }); this._pinta(c, semilla);
+    }
+    Object.assign(c, { off: false, cool: 0, hitched: true, stopping: false, red: r }); return c;
+  }
+  /** Se soltó: vuelve a manejarse solo, por el carril en el que quedó. */
+  devuelve(c, colgado = false) { c.red = null; c.hitched = colgado; c.v0 = Math.max(9, c.v); c.tLane = 3; c.lane = clamp(Math.round((c.lat - calzada.centro(c.s) - calzada.eje(c.s) - 1.75) / 3.5), 0, calzada.lanes(c.s) - 1); c.tLat = laneLat(c, c.lane); }
 
   _leader(c, lat, player) {
     let gap = 1e9, v = 0, isPlayer = false;
@@ -120,6 +141,7 @@ export class TrafficSystem {
     this._trae(player.s);
     const puddles = settings.level('puddles'), rain = settings.level('rain');
     for (const c of this.cars) {
+      if (c.red) { this.sala.lleva(c, dt); if (c.red) { this._dibuja(c, dt, c.s - player.s, weather, puddles, rain); continue; } }
       if ((c.cool -= dt) > 0 || (c.reserva && !c.activo)) { c.veh.group.visible = false; continue; }
       const rel = c.s - player.s;
       if (c.reserva) { if (!c.caza && (rel < -90 || rel > 420)) { c.activo = c.sirena = false; c.s = -1e6; c.hitched = false; } } else if (!c.hitched && !c.caza && (rel < (c.fast ? -115 : -80) || rel > (c.fast ? 370 : 540))) this._spawn(c, player.s); if (c.s < -1e5) { c.veh.group.visible = false; continue; }
@@ -152,7 +174,14 @@ export class TrafficSystem {
       c.yaw = damp(c.yaw, Math.atan2(vl, Math.max(c.v, 4)) * c.dir, 6, dt);
       c.brake = damp(c.brake, a < -0.9 ? 1 : 0, 10, dt); c.pitch = damp(c.pitch, clamp(a, -6, 3) * 0.0055, 5, dt); c.roll = damp(c.roll, -vl * 0.012 * c.dir + this.path.curvature(c.s) * c.v * 0.12, 4, dt);
 
-      // --- transformación
+      this._dibuja(c, dt, rel, weather, puddles, rain);
+    }
+    this._updateLights(player);
+  }
+
+  /** Pone el vehículo en su lugar: transformación, luces y agua de las ruedas. */
+  _dibuja(c, dt, rel, weather, puddles, rain) {
+    const half = calzada.half(c.s); {
       const g = c.veh.group; this.path.toWorld(c.s, c.lat, c.pump || c.reserva ? 0.13 * smoothstep(half - 0.5, half + 1.5, Math.abs(c.lat)) : 0, g.position);
       g.rotation.y = -this.path.heading(c.s) + (c.dir < 0 ? Math.PI : 0) - c.yaw;
       const bump = Math.sin(c.s * 0.9 + c.i) * 0.006 * Math.min(1, c.v / 15);
@@ -168,7 +197,6 @@ export class TrafficSystem {
         weather.wheelSpray(c, c.hitched ? k * 0.42 : k, dt); // enganchado va justo delante: menos bruma para ver la pista
       }
     }
-    this._updateLights(player);
   }
 
   _bocina(c) { if (c.honk > 0) return; c.honk = 3.5; this.onHonk?.(c); if (Math.random() < 0.6) this.onTaxi?.(c); }
@@ -189,7 +217,7 @@ export class TrafficSystem {
       const d = q.s - ps; if (q.vista || d < 215 || d > 300) continue; q.vista = true; if (Math.random() > 0.75 || q.bus) continue;
       const c = this.cars.find((o) => o.veh.kind === 'bus' && !o.fuera && !o.hitched && !o.caza && (o.s < -1e5 || o.s - ps < -30 || o.s - ps > 320)); if (!c) return; const s = q.s - c.L / 2 - 0.6, k = calzada.lanes(s) - 1; if (this._cierre({ dir: 1, L: c.L, v: 0 }, s)) continue;
       Object.assign(c, { s: -1e6, off: false, cool: 0, dir: 1, fast: false, lane: k }); const lat = calzada.estaciona(s) ? calzada.half(s) - 1.5 : c.dir * (calzada.eje(s) + 1.75 + 3.5 * k); if (this.cars.some((o) => o !== c && Math.abs(o.s - s) < (o.L + c.L) / 2 + 9 && Math.abs(o.lat - lat) < 2.6)) { c.cool = 1; continue; }
-      if (c.en) c.en.bus = null; Object.assign(c, { s, lat, tLat: lat, v: 0, v0: 10 + Math.random() * 3, nerve: 24, tLane: 9, yaw: 0, pitch: 0, roll: 0, brake: 1, blink: 0, passed: false, parado: 0, stopping: false, en: q, sube: 6, espera: 16, hecha: null, sirena: false }); q.bus = c; c.veh.repaint(Math.random);
+      if (c.en) c.en.bus = null; Object.assign(c, { s, lat, tLat: lat, v: 0, v0: 10 + Math.random() * 3, nerve: 24, tLane: 9, yaw: 0, pitch: 0, roll: 0, brake: 1, blink: 0, passed: false, parado: 0, stopping: false, en: q, sube: 6, espera: 16, hecha: null, sirena: false }); q.bus = c; this._pinta(c);
     }
   }
 

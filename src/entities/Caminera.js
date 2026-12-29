@@ -56,7 +56,7 @@ export class Caminera {
 
   _toca(p, rivals) { // a quién le toca: primero vos, si venís en algo con motor
     const c = this.c, cerca = (o) => o.s > c.s - 4 - o.v * 0.6 && o.s < c.s + 24 && o.v > 6 && Math.abs(o.lat) < 14; if (MOTORES.has(p.rider.kind) && p.mode !== 'crash' && cerca(p)) return p;
-    const vos = MOTORES.has(p.rider.kind) && p.s < c.s && p.s > c.s - 45; return vos ? null : rivals.list.find((r) => MOTORES.has(r.rider.kind) && r.mode === 'ride' && Math.abs(r.s - p.s) < 95 && cerca(r));
+    const vos = MOTORES.has(p.rider.kind) && p.s < c.s && p.s > c.s - 45; return vos ? null : rivals.list.find((r) => MOTORES.has(r.rider.kind) && !r.red && r.mode === 'ride' && Math.abs(r.s - p.s) < 95 && cerca(r));
   }
   _puesto(dt, p, rivals) {
     const c = this.c; if (!c.activo || c.s < p.s - 85) { c.activo = false; this.modo = 'espera'; this.t = 6; return; }

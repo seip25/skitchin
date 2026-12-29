@@ -28,7 +28,9 @@ export class GameAudio {
     setInterval(() => { if (c.state === 'running' && this.music.tick()) this.song(this._after()); }, 60);
     document.addEventListener('visibilitychange', () => (document.hidden ? c.suspend() : c.resume())); // nada de música con el teléfono en el bolsillo
   }
-  _vol() { this.master?.gain.setTargetAtTime(this.muted ? 0 : this.settings.get('volume') * 0.8, this.ctx.currentTime, 0.05); }
+  _vol() { this.master?.gain.setTargetAtTime(this.muted ? 0 : this.settings.get('volume') * 0.8 * (this.agacha ? 0.4 : 1), this.ctx.currentTime, 0.05); }
+  /** Mientras alguien habla por la sala, el juego baja para que se entienda. */
+  baja(on) { if (on === !!this.agacha) return; this.agacha = on; if (this.ctx) this._vol(); }
   // ---------------------------------------------------------------- música
   _after() { const s = this.settings.get('song'); return s === 'auto' ? (this.next ?? Math.floor(Math.random() * 5)) + 1 : +s; }
   /** Pone una canción. onSong(canción) avisa para mostrar el nombre. */

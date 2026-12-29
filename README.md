@@ -163,3 +163,11 @@ Parámetros de URL: `?q=baja|media|alta|ultra` (calidad fija, sin detección), `
 - **Agua:** el mismo campo de ruido decide los charcos en el shader y en la física (`waterAt()`), así que lo que se ve mojado también salpica y resbala.
 
 El ruido simplex en GLSL se basa en el trabajo de Ian McEwan y Stefan Gustavson (webgl-noise, licencia MIT).
+
+## Salas en línea
+
+`JUGAR EN LÍNEA` crea una sala con código y contraseña o entra a una (hasta 8 personas). La invitación por WhatsApp lleva un link con las dos cosas, después del `#`, así que no pasa por ningún servidor. Se puede hablar en la sala y corriendo: apretando la T (o el botón HABLAR) o con detección automática.
+
+Cada equipo simula a su jugador y su tránsito; por el WebSocket viajan posiciones, golpes, el auto del que vas colgado, los resultados y la voz. Los rivales de la máquina los mueve quien da la largada y, si se va, los toma otra persona. El código está en `src/online/` y el servidor en `server/` (ver `server/README.md`).
+
+Para probar en tu PC: `npm run salas` en una terminal, `npm run dev` en otra, y abrir el juego en dos ventanas.

@@ -34,6 +34,7 @@ import { PostProcessing } from './rendering/PostProcessing.js';
 import { HUD } from './ui/HUD.js';
 import { HOUR_LABEL, SettingsPanel, SKY_LABEL } from './ui/SettingsPanel.js';
 import { TouchControls } from './ui/TouchControls.js';
+import { Sala } from './online/Sala.js';
 
 const $ = (id) => document.getElementById(id);
 const query = new URLSearchParams(location.search);
@@ -103,23 +104,24 @@ class Game {
     this.life.onSusto = (f) => this.globos.dice('susto', f.rig.root); this.life.onSteal = (v) => { this.audio.scare(); if (v) this.globos.dice('robo', v.rig.root); this.hud.toast('¡LE ARREBATARON EL CELULAR!', 0, 1); }; this.life.onRescue = () => this.audio.punch(true); this.audio.onSong = (s) => this.hud.toast(`♪ ${s.name}`, 0, 1);
 
     this.time = 0; this.state = 'menu'; this.level = 0; this.stageIndex = +(query.get('stage') ?? STAGES.findIndex((s) => s.id === 'lateja')) % STAGES.length; this.fps = 60; this.muestras = []; this.acc = { t: 0, n: 0 };
+    this.sala = new Sala(this); this.red = this.sala.red;
     await say('CLIMA…'); this._menu(); this.load(this.stageIndex); this.resize();
     this.step(0.016); this.render(0.016);
-    $('play').disabled = false; $('play').textContent = 'CORRER'; $('play').focus();
+    $('play').disabled = false; $('play').textContent = 'CORRER'; $('jugaronline').disabled = false; $('play').focus(); this.sala.arranca();
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.state === 'race') this.pause(); });
     this.last = performance.now(); if (!query.has('manual')) renderer.setAnimationLoop((t) => this.loop(t));
   }
 
   // --------------------------------------------------------------- flujo
   load(i) {
-    this.stageIndex = i; this.stage = STAGES[i]; const real = this.stage.real ? realStage(this.stage.id) : null; this.path.reset(11 + i * 37 + this.level * 5, real?.heads); setRoute(real?.crossings ?? null); relieve.setStage(real, this.path);
+    const nivel = this.sala.id ? 0 : this.level; this.stageIndex = i; this.stage = STAGES[i]; const real = this.stage.real ? realStage(this.stage.id) : null; this.path.reset(11 + i * 37 + nivel * 5, real?.heads); setRoute(real?.crossings ?? null); relieve.setStage(real, this.path);
     this.slowT = 0; this.tempo = 1;
     calzada.setStage(this.stage); this.road.setStage(this.stage); this.env.setStage(this.stage); this.roadside.setStage(this.stage); this.uruguay.setStage(this.stage); this.obras.setStage(this.stage, real && this.uruguay.paradas, real?.estacionados); this.oficios.setStage(this.stage, real); this.globos.limpia(); this.traffic.setStage(this.stage, this.uruguay.paradas); this._look();
-    this.player.reset(); this.rivals.reset(this.level); this.traffic.reset(0); this.crossings.reset(); this.life.setStage(real && this.uruguay.people, real && this.uruguay.paradas); this.bicis.setStage(this.stage); this.ley.setStage(this.stage); this.hud.frame = 0; this.raceTime = 0; this.hurt = 0; this.street.reset(); this._syncMenu();
+    this.player.reset(); this.rivals.reset(nivel); if (this.red.on) this.red.parrilla(); this.traffic.reset(0); this.crossings.reset(); this.life.setStage(real && this.uruguay.people, real && this.uruguay.paradas); this.bicis.setStage(this.stage); this.ley.setStage(this.stage); this.hud.frame = 0; this.raceTime = 0; this.hurt = 0; this.street.reset(); this._syncMenu();
   }
   /** Hora y clima. En AUTO la hora sale del reloj del dispositivo y el clima se sortea antes de cada carrera. */
   _look() {
-    if (!this.stage) return; const s = this.settings, h = s.get('hour'), k = s.get('sky'), hour = h === 'auto' ? hourNow() : h, sky = k === 'auto' ? this.skyRoll : k, key = this.stage.id + hour + sky;
+    if (!this.stage) return; const s = this.settings, h = this.fija?.hour ?? s.get('hour'), k = this.fija?.sky ?? s.get('sky'), hour = h === 'auto' ? hourNow() : h, sky = k === 'auto' ? this.skyRoll : k, key = this.stage.id + hour + sky;
     if (key !== this.lookKey) { // hornear el cielo cuesta unos milisegundos: sólo si cambió el cielo
       this.lookKey = key; const look = this.look = atmosphere(this.stage, hour, sky);
       const skyKey = (this.stage.hours?.[hour] ? this.stage.id : '') + hour + sky, bake = skyKey !== this.skyBakeKey; this.skyBakeKey = skyKey;
@@ -132,14 +134,19 @@ class Game {
   _water() { const r = this.settings.level('rain'); this.weather.setRain(r); this.road.uniforms.uRain.value = r; this.road.setPuddles(this.settings.level('puddles')); }
   start() {
     this.audio.start(); if (this.state === 'paused') return this.resume();
-    this.audio.raceSong(); this.slowT = 0; this.tempo = 1; this.load(this.stageIndex); this.state = 'count'; this.count = 3.2; this.lastCount = 4; $('menu').hidden = true; $('hud').hidden = false; this.touch.show(this.coarse); this.hud.touch = this.input.autoPush = this.coarse; document.body.classList.toggle('coarse', this.coarse); this.rig.p.lat = this.player.lat; this.hud.frame = 0; this.hud.layout(innerWidth, innerHeight); document.activeElement?.blur();
+    this.audio.raceSong(); this.larga();
   }
-  pause() { this.state = 'paused'; this.touch.show(false); $('result').hidden = false; $('result').innerHTML = '<strong>PAUSA</strong>'; $('play').textContent = 'SEGUIR'; $('menu').hidden = false; $('play').focus(); }
+  /** Carga el barrio y se para en la largada. En una sala la cuenta la da el servidor. */
+  larga() {
+    this.slowT = 0; this.tempo = 1; this.load(this.stageIndex); this.state = 'count'; this.count = 3.2; this.lastCount = 4; $('menu').hidden = true; $('hud').hidden = false; this.touch.show(this.coarse); this.hud.touch = this.input.autoPush = this.coarse; document.body.classList.toggle('coarse', this.coarse); this.rig.p.lat = this.player.lat; this.hud.frame = 0; this.hud.layout(innerWidth, innerHeight); document.activeElement?.blur();
+  }
+  pause() { if (this.red.on) { if (!document.hidden) this.sala.pausa(); return; } this.state = 'paused'; this.touch.show(false); $('result').hidden = false; $('result').innerHTML = '<strong>PAUSA</strong>'; $('play').textContent = 'SEGUIR'; $('menu').hidden = false; $('play').focus(); }
   resume() { this.state = 'race'; this.touch.show(this.coarse); $('menu').hidden = true; $('result').hidden = true; $('play').textContent = 'CORRER'; }
   finish(ko) {
-    this.state = 'over'; const rank = this.finalRank = this.rivals.rankOf(this.player.s), t = this.raceTime, m = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+    if (this.red.on && ko) return this.red.knockout(); this.state = 'over'; const rank = this.finalRank = this.rivals.rankOf(this.player.s), t = this.raceTime, m = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
     this.player.rider.st.fiesta = ko ? 0 : rank <= 3 ? 1 : -1; if (!ko) (rank <= 3 ? this.audio.fury() : this.audio.silbato());
     this.hud.big(ko ? 'K.O.' : rank === 1 ? '¡1º!' : `${rank}º`, 2200); if (this.player.car) this.player._release(false);
+    if (this.red.on) { this.red.termina(this.player.score); return this.sala.llegue(); }
     setTimeout(() => {
       const won = !ko && rank <= 3, name = this.stage.name; if (won) { const n = (this.stageIndex + 1) % STAGES.length; if (n === 0) this.level++; this.stageIndex = n; }
       $('result').innerHTML = `<strong>${ko ? 'FUERA DE CARRERA' : `${rank}º EN ${name}`}</strong>${m} · ${this.player.score} puntos<br>${won ? `Siguiente: ${STAGES[this.stageIndex].name}` : 'Termina entre los tres primeros para avanzar'}`;
@@ -170,14 +177,14 @@ class Game {
   }
 
   /** Cámara lenta: factor y segundos reales. Sólo afecta al bucle en vivo, no a step(). */
-  slow(f, secs) { if (this.settings.get('slowmo')) { this.slowF = f; this.slowT = secs; } }
+  slow(f, secs) { if (!this.red.on && this.settings.get('slowmo')) { this.slowF = f; this.slowT = secs; } }
   _tempo(dt) { this.slowT = (this.slowT ?? 0) - dt; const to = this.slowT > 0 ? this.slowF : 1; this.tempo = damp(this.tempo ?? 1, to, to < 1 ? 22 : 7, dt); return dt * this.tempo; }
 
   // --------------------------------------------------------------- simulación
   _combat() {
     const p = this.player, i = this.input; if (i.pressed('w1')) p.weapon = p.weapon === 'bate' || !p.items.bate ? null : 'bate'; if (i.pressed('w2')) p.weapon = p.weapon === 'cadena' || !p.items.cadena ? null : 'cadena';
     if (!i.pressed('punch') || p.punch > (p.mode === 'skitch' ? 0 : 0.25) || p.mode === 'crash' || p.mode === 'air') return;
-    const reach = p.weapon === 'cadena' ? 3 : 2.1, r = this.rivals.list.filter((x) => x.mode !== 'crash' && Math.abs(x.s - p.s) < reach && Math.abs(x.lat - p.lat) < reach).sort((x, y) => Math.abs(x.s - p.s) - Math.abs(y.s - p.s))[0];
+    const reach = p.weapon === 'cadena' ? 3 : 2.1, r = this.rivals.list.filter((x) => x.mode !== 'crash' && !x.ausente && !(x.red && x.y > 1.3) && Math.abs(x.s - p.s) < reach && Math.abs(x.lat - p.lat) < reach).sort((x, y) => Math.abs(x.s - p.s) - Math.abs(y.s - p.s))[0];
     p.punch = 1; p.rider.st.hit = 1; p.rider.st.hitSide = r ? Math.sign(r.lat - p.lat) || 1 : p.steer < -0.1 ? -1 : 1; this.audio.punch(!!r);
     if (!r) return; const dmg = { bate: 48, cadena: 36 }[p.weapon] ?? 22, ko = this.rivals.hit(r, dmg, Math.sign(r.lat - p.lat) || 1); p.shake = 0.5; if (p.mode === 'skitch') p.stamina = Math.min(100, p.stamina + (ko ? 35 : 7)); // pelear colgado te afirma
     p.addScore(ko ? 500 : 60, ko ? `¡${r.name} AL PISO!` : 'GOLPE');
@@ -192,19 +199,19 @@ class Game {
   }
 
   step(dt) {
-    const { player: p, input: i } = this; i.poll();
+    const { player: p, input: i } = this; i.poll(); this.sala.update(dt);
     if (i.pressed('settings')) this.panel.toggle(); if (i.pressed('camera')) this.rig.next(); if (i.pressed('mute')) this.audio.toggleMute(); if (i.pressed('song')) this.audio.skipSong();
-    if (i.pressed('confirm') && (this.state === 'menu' || this.state === 'paused') && !$('play').disabled) { this.start(); i.endFrame(); return; }
-    if (i.pressed('restart') && (this.state === 'race' || this.state === 'paused' || this.state === 'over')) { this.start(); i.endFrame(); return; }
+    if (i.pressed('confirm') && (this.state === 'menu' || this.state === 'paused') && !$('play').disabled && !this.sala.id && !this.sala.abierta) { this.start(); i.endFrame(); return; }
+    if (i.pressed('restart') && !this.red.on && (this.state === 'race' || this.state === 'paused' || this.state === 'over')) { this.start(); i.endFrame(); return; }
     if (i.pressed('pause')) { if (this.state === 'race') this.pause(); else if (this.state === 'paused') this.resume(); }
     if (this.state === 'paused') { i.endFrame(); return; }
     this.time += dt;
     const racing = this.state === 'race' || this.state === 'over';
-    if (this.state === 'count') { this.count -= dt; const n = Math.ceil(this.count); if (n !== this.lastCount) { this.lastCount = n; if (n > 0) { this.hud.big(String(n)); this.audio.beep(false); } else { this.state = 'race'; this.hud.big('¡YA!'); this.audio.beep(true); } } }
+    if (this.state === 'count') { this.count = this.red.on ? this.red.falta() ?? 9 : this.count - dt; const n = Math.ceil(this.count); if (n < 4 && n !== this.lastCount) { this.lastCount = n; if (n > 0) { this.hud.big(String(n)); this.audio.beep(false); } else { this.state = 'race'; this.hud.big('¡YA!'); this.audio.beep(true); } } }
 
     this.traffic.update(dt, p, this.weather, this.settings); // antes que el jugador: enganchado, copia la posición ya actualizada
     if (racing) {
-      if (this.state === 'race') { this.raceTime += dt; this._combat(); this._pickups(); }
+      if (this.state === 'race') { this.raceTime = this.red.on ? this.red.tiempo() : this.raceTime + dt; this._combat(); this._pickups(); }
       p.update(dt, this.state === 'over' ? IDLE : i, this);
       if (this.state === 'race') { if (p.s >= this.stage.length) this.finish(false); else if (p.health <= 0) this.finish(true); }
     } else { p.v = 0; p.steer = 0; p._visual(dt, IDLE); }
@@ -212,6 +219,7 @@ class Game {
     this.oficios.update(dt, p, this.obras); this.globos.update(dt, this.camera);
     this.rivals.update(dt, p, this.traffic, this.weather, this.settings, racing, this.oficios.on ? this.crossings.peds.concat(this.oficios.list, this.bicis.zona ? this.bicis.list : []) : this.bicis.zona ? this.crossings.peds.concat(this.bicis.list) : this.crossings.peds, this.roadside);
 
+    this.red.update(dt);
     if (racing && p.y < 0.05 + (Math.abs(p.lat) > calzada.half(p.s) ? 0.14 : 0) && p.v > 3 && p.mode !== 'roof') { const dr = p.mode === 'drift'; this.weather.footSpray(p.pos, this.path.heading(p.s), p.v, p.water * 1.3 + 0.1 + (dr ? 1.1 : 0), dt, 0.24, dr ? -p.driftDir : 0); }
     if (p.mode === 'grind') this.weather.sparks(p.pos, this.path.heading(p.s), p.v, dt * 260); else if (p.fury > 0 && p.mode === 'ride') this.weather.sparks(p.pos, this.path.heading(p.s), p.v, dt * 70);
     this.hurt = Math.max(0, this.hurt - dt * 1.3);
@@ -249,7 +257,8 @@ class Game {
 
   loop(t) {
     const raw = (t - this.last) / 1000; this.last = t; const dt = clamp(raw, 0.001, 0.05);
-    this.step(this._tempo(dt)); this.render(dt); this._adapt(raw);
+    this.step(this._tempo(dt)); if (this.red.on) for (let q = Math.min(raw, 0.25) - dt; q > 0.004; q -= 0.05) this.step(Math.min(q, 0.05)); // en una sala el reloj es de todos: si el equipo viene lento, se simula igual lo que falta
+    this.render(dt); this._adapt(raw);
     const p = this.player; this.audio.mix(this.state === 'menu' || this.state === 'paused' ? this.state : 'race', this.slowT > 0 || (p.mode === 'crash' && p.crashT < 0.9)); // también en pausa, cuando step() no corre
   }
 
@@ -279,7 +288,7 @@ class Game {
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.hud.layout(w, h);
   }
 }
-const IDLE = { hold: () => false, pressed: () => false, steer: 0 };
+const IDLE = { hold: () => false, pressed: () => false, trickDir: () => ({ x: 0, y: 0 }), steer: 0 };
 Game.prototype.focus = new THREE.Vector3(); Game.prototype.dir = new THREE.Vector3();
 
 const game = new Game(); window.__game = game; // útil para depurar desde la consola
