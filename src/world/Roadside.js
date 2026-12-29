@@ -7,11 +7,13 @@ import { box, cyl, merge, part, rbox, rod, tube, vertexPBR } from '../utils/geom
 import { loadLods, loadModel } from '../assets/AssetLoader.js';
 import { bakeModel } from '../assets/bakeModel.js';
 import { camDist, LOD_DIST, pickLod } from '../utils/lod.js';
-import { billboardTextures, canvasTexture, coniferTexture, highwaySign, leafyTexture, makeCanvas, palmTexture, tuftTexture } from './ProceduralTextures.js';
+import { billboardTextures, canvasTexture, highwaySign, makeCanvas, tuftTexture } from './ProceduralTextures.js';
+import { arboleda, especieDe, PORTE } from './arboles/Arboleda.js';
+import { arbustoTexture } from './arboles/texturas.js';
 import { nearCrossing } from './Crossings.js';
 import { realStage } from './Uruguay.js';
 import { facadeMaterial } from './shaders/facade.glsl.js';
-import { buildingDepthMaterial, buildingMaterial, foliageMaterial, LOOK, WIND } from './shaders/surface.glsl.js';
+import { buildingDepthMaterial, buildingMaterial, foliageMaterial, LOOK } from './shaders/surface.glsl.js';
 
 const LINE_GAP = 98, LINE_VIEW = 440, RAIL_L = 17, RAIL_H = 0.68; // rampas y barandas
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _e = new THREE.Euler();
@@ -40,7 +42,7 @@ class SlotField {
 export class Roadside {
   constructor(scene, path, env, roadUniforms) {
     this.scene = scene; this.path = path; this.env = env; this.roadUniforms = roadUniforms;
-    this.group = new THREE.Group(); scene.add(this.group);
+    this.group = new THREE.Group(); scene.add(this.group, arboleda.group);
     this.fields = []; this.ramps = []; this.pickups = [];
     this.time = { value: 0 }; this.lampLevel = 1; this.signs = []; // [materiales, brillo de noche, brillo de día]
     this.lampColor = new THREE.Color(1.0, 0.74, 0.44);
@@ -132,29 +134,22 @@ export class Roadside {
   }
 
   // ------------------------------------------------------------------ vegetación
+  /** Arbolado general de la pista; los barrios suman después sus plazas y parques. */
+  _plantTrees() {
+    const { stage, real } = this, step = 650 / 109, u = stage.urban; arboleda.vaciar();
+    for (let i = Math.floor(-VIEW_BEHIND / step); i <= (stage.length + VIEW_AHEAD) / step; i++) {
+      const h = hash(i, 1), kind = especieDe(stage.id, hash(i, 7)), p = PORTE[kind], giro = hash(i, 4) * 6.28; let s = i * step;
+      if (real) { // uno por casilla, ya ubicado sin pisar casas ni calles
+        const k = real.trees[i - real.treeFirst] / 20; if (!k) continue; const near = Math.abs(k) < 16, q = (0.5 + h * 0.3) * (real.treeSize ?? 1) * p;
+        arboleda.enCalle(this.path, kind, s, k, 0, { giro, ancho: q * (near ? 1.02 : 1.3), alto: q * (near ? 1.1 : 1.35), tono: hash(i, 8) * 0.5 }); continue;
+      }
+      if (u > 0.5 && i % 3) continue; const side = hash(i, 2) < 0.5 ? 1 : -1, sc = (u > 0.5 ? 0.62 + h * 0.2 : 0.75 + h * 0.65) * p; s += hash(i, 5) * 4;
+      arboleda.enCalle(this.path, kind, s, side * (u > 0.5 ? 17 + h * 1.5 : 18.5 + Math.pow(hash(i, 3), 1.6) * 30), -0.1, { giro, ancho: sc * (0.9 + hash(i, 6) * 0.25), alto: sc, tono: hash(i, 8) * 0.4 });
+    }
+  }
   _vegetation() {
     const leafMat = (tex) => foliageMaterial(tex, this.time);
-    const N = 110;
-    const types = { conifer: coniferTree(), leafy: leafyTree(), palm: palmTree() };
-    const tex = { conifer: coniferTexture(), leafy: leafyTexture(), palm: palmTexture() };
-    const bark = vertexPBR(), barkCompile = bark.onBeforeCompile;
-    bark.onBeforeCompile = (sh) => { barkCompile(sh); sh.uniforms.uTime = this.time; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace('#include <begin_vertex>', `#include <begin_vertex>\n${WIND}`); };
-    bark.customProgramCacheKey = () => 'bark';
-    this.trees = {};
-    for (const k of Object.keys(types)) this.trees[k] = [this._instanced(types[k].leaves, leafMat(tex[k]), N, { cast: true }), this._instanced(types[k].trunk, bark, N, { cast: true })];
-    this.treeField = this._field(650 / (N - 1), (i, slot, s) => {
-      const set = this.trees[this.stage.tree], h = hash(i, 1), side = hash(i, 2) < 0.5 ? 1 : -1, u = this.stage.urban;
-      if (this.real) { // árboles del barrio: uno por casilla, ya ubicados sin pisar casas ni calles
-        const k = this.real.trees[i - this.real.treeFirst] / 20, q = (0.5 + h * 0.3) * (this.real.treeSize ?? 1); const m = k ? this._matrix(s, k, 0, hash(i, 4) * 6.28, q * (Math.abs(k) < 16 ? 0.95 : 1.3), q * (Math.abs(k) < 16 ? 1.1 : 1.35)) : _m.makeScale(0, 0, 0);
-        set[0].setMatrixAt(slot, m); set[1].setMatrixAt(slot, m); set[0].instanceMatrix.needsUpdate = set[1].instanceMatrix.needsUpdate = true; return;
-      }
-      const lat = side * (u > 0.5 ? 17 + h * 1.5 : 18.5 + Math.pow(hash(i, 3), 1.6) * 30), sc = u > 0.5 ? 0.62 + h * 0.2 : 0.75 + h * 0.65;
-      const m = this._matrix(s + hash(i, 5) * 4, lat, -0.1, hash(i, 4) * 6.28, sc * (0.9 + hash(i, 6) * 0.25), sc);
-      if (u > 0.5 && i % 3) m.makeScale(0, 0, 0);
-      set[0].setMatrixAt(slot, m); set[1].setMatrixAt(slot, m); set[0].instanceMatrix.needsUpdate = set[1].instanceMatrix.needsUpdate = true;
-    });
-
-    const bushes = this._instanced(leafyTree(true).leaves, leafMat(tex.leafy), 74);
+    const bushes = this._instanced(bush(), leafMat(arbustoTexture()), 74);
     this._field(9, (i, slot, s) => {
       const side = hash(i, 11) < 0.5 ? 1 : -1, w = 0.3 + hash(i, 12) * 0.34, m = this._matrix(s, side * (16.6 + hash(i, 13) * 5), -0.25, hash(i, 14) * 6, w * 1.25, w * 0.95);
       if (this.stage.real || this.stage.urban > 0.5 || hash(i, 15) < 0.25) m.makeScale(0, 0, 0);
@@ -402,8 +397,7 @@ export class Roadside {
 
   // ------------------------------------------------------------------
   setStage(stage) {
-    this.stage = stage; this.real = stage.real ? realStage(stage.id) : null;
-    for (const [k, set] of Object.entries(this.trees)) for (const m of set) m.visible = k === stage.tree;
+    this.stage = stage; this.real = stage.real ? realStage(stage.id) : null; this._plantTrees();
     this.signTex?.forEach((t) => t.dispose());
     this.signTex = stage.exits.map((e) => highwaySign(stage.name, e));
     for (const f of this.fields) f.reset();
@@ -412,14 +406,14 @@ export class Roadside {
 
   /** Alumbrado y carteles según la hora. Apagadas, las luminarias quedan como vidrio gris. */
   setLook(look) {
-    const L = this.lampLevel = look.lamps; this.roadUniforms.uLampColor.value.copy(this.lampColor).multiplyScalar(6.2 * L);
+    arboleda.setLook(look); const L = this.lampLevel = look.lamps; this.roadUniforms.uLampColor.value.copy(this.lampColor).multiplyScalar(6.2 * L);
     this.lensMat.color.copy(this.lampColor).multiplyScalar(20 * L).addScalar(0.35 * (1 - L)); this.halos.material.uniforms.uGain.value = 0.95 * L; this.coneGain.value = 0.16 * L * (0.3 + 0.7 * look.cover);
     LOOK.uNightLit.value = 0.05 + 1.15 * L; LOOK.uWinLit.value = look.lit;
     for (const [mats, on, off] of this.signs) for (const m of mats) m.emissiveIntensity = off + (on - off) * L;
   }
 
   update(s, time) {
-    this.time.value = time;
+    this.time.value = time; const a = this.path.heading(s); arboleda.update(this.path.toWorld(s, 0, 0, _p), Math.sin(a), -Math.cos(a), time);
     for (const f of this.fields) f.update(s);
     this._updateBuildings(s); this._updateSpots(s);
     this.finish.visible = Math.abs(this.stage.length - s) < 620;
@@ -449,7 +443,7 @@ export function haloMaterial(color, gain) {
   });
 }
 
-// ====================================================================== árboles procedurales
+// ====================================================================== matas y pastos
 /** Lista de tarjetas -> geometría con normales "infladas" (sombreado de volumen, no de plano). */
 function cards(list) {
   const pos = [], nor = [], uv = [], col = [], idx = [], v = new THREE.Vector3();
@@ -468,63 +462,13 @@ function cards(list) {
 }
 const cardMatrix = (x, y, z, yaw, pitch, roll = 0) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, roll, 'YXZ')), new THREE.Vector3(1, 1, 1));
 
-function coniferTree() {
-  const H = 13, list = [];
-  for (let l = 0; l < 27; l++) {
-    const t = l / 26, y = 1.5 + t * (H - 2.2), r = (1 - t) * 3.3 + 0.55, n = Math.round(lerp(8, 4, t));
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * 6.28 + l * 1.9 + hash(l * 20 + i, 71) * 0.5, len = r * (0.85 + hash(l * 20 + i, 72) * 0.3);
-      const nrm = new THREE.Vector3(-Math.sin(a) * 0.8, 0.65, -Math.cos(a) * 0.8).normalize();
-      list.push({ m: cardMatrix(0, y, 0, a, -1.42 - 0.25 * (1 - t) + t * 0.55, (hash(l * 20 + i, 73) - 0.5) * 2.2), w: len * 0.95, h: len, n: nrm, ao: 0.55 + 0.5 * t, seg: 1 });
-    }
+/** Mata de hojas para canteros y banquinas. */
+export function bush() {
+  const list = []; for (let i = 0; i < 42; i++) {
+    const u = hash(i, 81) * 2 - 1, a = i * 2.39996, r = 0.5 + 0.5 * Math.cbrt(hash(i, 82)), q = Math.sqrt(1 - u * u), d = new THREE.Vector3(q * Math.cos(a), u, q * Math.sin(a)), s = 1.9 + hash(i, 83) * 1.0;
+    list.push({ m: cardMatrix(d.x * 2.1 * r, 1.5 + d.y * 1.5 * r, d.z * 2.1 * r, Math.atan2(d.x, d.z) + (hash(i, 84) - 0.5) * 1.6, -u * 0.6).multiply(new THREE.Matrix4().makeTranslation(0, -s / 2, 0)), w: s, h: s, n: d.clone().add(new THREE.Vector3(0, 0.55, 0)).normalize(), ao: 0.55 + 0.45 * (u * 0.5 + 0.5) });
   }
-  for (const a of [0, 1.05, 2.1]) list.push({ m: cardMatrix(0, H - 1.5, 0, a, 0), w: 0.9, h: 1.7, n: new THREE.Vector3(0, 1, 0) });
-  return { leaves: cards(list), trunk: cyl(0.05, 0.24, H, 8, { color: 0x2b2019, rough: 0.75, pos: [0, H / 2, 0] }) };
-}
-export function leafyTree(bush = false) {
-  const list = [];
-  if (bush) {
-    for (let i = 0; i < 42; i++) {
-      const u = hash(i, 81) * 2 - 1, a = i * 2.39996, r = 0.5 + 0.5 * Math.cbrt(hash(i, 82)), q = Math.sqrt(1 - u * u), d = new THREE.Vector3(q * Math.cos(a), u, q * Math.sin(a)), s = 1.9 + hash(i, 83) * 1.0;
-      list.push({ m: cardMatrix(d.x * 2.1 * r, 1.5 + d.y * 1.5 * r, d.z * 2.1 * r, Math.atan2(d.x, d.z) + (hash(i, 84) - 0.5) * 1.6, -u * 0.6).multiply(new THREE.Matrix4().makeTranslation(0, -s / 2, 0)), w: s, h: s, n: d.clone().add(new THREE.Vector3(0, 0.55, 0)).normalize(), ao: 0.55 + 0.45 * (u * 0.5 + 0.5) });
-    }
-    return { leaves: cards(list), trunk: cyl(0.08, 0.14, 1.2, 7, { color: 0x4b4034, rough: 0.85, pos: [0, 0.6, 0] }) };
-  }
-  // Copa orgánica en varios lóbulos (estilo plátano montevideano), en lugar de una esfera rígida.
-  const lobes = [
-    [0.0, 7.6, 0.0, 2.5, 2.0, 2.5, 22],
-    [1.7, 6.6, 0.7, 2.1, 1.7, 2.1, 15],
-    [-1.6, 6.4, 1.1, 2.0, 1.6, 2.0, 14],
-    [0.3, 6.5, -1.7, 2.1, 1.7, 2.1, 14],
-    [-1.1, 7.1, -1.1, 1.8, 1.5, 1.8, 11],
-  ];
-  let idx = 0;
-  for (const [cx, cy, cz, rx, ry, rz, cnt] of lobes) {
-    for (let i = 0; i < cnt; i++, idx++) {
-      const u = hash(idx, 81) * 2 - 1, a = idx * 2.39996, r = 0.45 + 0.55 * Math.cbrt(hash(idx, 82)), q = Math.sqrt(1 - u * u);
-      const d = new THREE.Vector3(q * Math.cos(a), u, q * Math.sin(a)), s = 2.0 + hash(idx, 83) * 1.15;
-      const px = cx + d.x * rx * r, py = cy + d.y * ry * r, pz = cz + d.z * rz * r;
-      const nrm = new THREE.Vector3(px * 0.25 + d.x * 0.5, 0.75 + d.y * 0.45, pz * 0.25 + d.z * 0.5).normalize();
-      list.push({ m: cardMatrix(px, py, pz, Math.atan2(d.x, d.z) + (hash(idx, 84) - 0.5) * 1.8, -u * 0.65).multiply(new THREE.Matrix4().makeTranslation(0, -s / 2, 0)), w: s, h: s, n: nrm, ao: (0.5 + 0.5 * clamp((py - 4.4) / 4.6)) * (0.62 + 0.38 * clamp(Math.hypot(px, (py - 6.8) * 1.15, pz) / 3.1)) });
-    }
-  }
-  const bark = { color: 0x625a4c, rough: 0.86 }, limb = { color: 0x524b3f, rough: 0.88 };
-  return {
-    leaves: cards(list),
-    trunk: merge([
-      cyl(0.18, 0.29, 4.4, 9, { ...bark, pos: [0, 2.2, 0] }),
-      cyl(0.27, 0.36, 0.65, 9, { ...limb, pos: [0, 0.32, 0] }),
-      rod([0, 3.9, 0], [1.6, 6.4, 0.6], 0.095, bark),
-      rod([0, 3.8, 0], [-1.5, 6.2, 1.0], 0.09, bark),
-      rod([0, 4.1, 0], [0.2, 6.4, -1.6], 0.09, bark),
-      rod([0, 4.3, 0], [-0.9, 6.8, -0.9], 0.075, limb),
-    ]),
-  };
-}
-export function palmTree() {
-  const H = 10.5, list = [], top = new THREE.Vector3(0.9, H, 0.2);
-  for (let i = 0; i < 24; i++) { const a = i * 2.39996, lift = hash(i, 91); list.push({ m: cardMatrix(top.x, top.y, top.z, a, -0.45 - lift * 1.15, (hash(i, 92) - 0.5) * 0.5), w: 1.5, h: 3.4 + hash(i, 93) * 0.7, bend: 0.42, seg: 5, n: new THREE.Vector3(-Math.sin(a) * 0.5, 0.85, -Math.cos(a) * 0.5).normalize(), ao: 1 - lift * 0.45 }); }
-  return { leaves: cards(list), trunk: tube([[0, -0.2, 0], [0.12, H * 0.35, 0], [0.45, H * 0.7, 0.1], [0.9, H, 0.2]], 0.17, { color: 0x5a4c3b, rough: 0.85 }, 14, 9) };
+  return cards(list);
 }
 function crossCards(w, h) {
   return cards([0, 1.05, 2.1].map((a) => ({ m: cardMatrix(0, -0.03, 0, a, 0), w, h, n: new THREE.Vector3(0, 1, 0.2).normalize() })));

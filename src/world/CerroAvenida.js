@@ -8,6 +8,7 @@ import { loadLods } from '../assets/AssetLoader.js';
 import { whitePaint } from './CerroPuente.js';
 import { PARKED, parkedMaterial } from '../entities/VehicleFactory.js';
 import { canvasTexture, makeCanvas } from './ProceduralTextures.js';
+import { arboleda, PORTE } from './arboles/Arboleda.js';
 
 /*
  * Carlos María Ramírez desde el puente de los Accesos hasta que la ruta dobla por Grecia: puente del Pantanoso, rotonda,
@@ -306,11 +307,10 @@ export class CerroAvenida {
   }
 
   _trees(P, v) {
-    const C = this.city, G = C.puente.plants, M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), k = new THREE.Vector3(), low = [], bark = [new THREE.Color(1, 1, 1), new THREE.Color(2.3, 2.3, 2.2)], tint = [new THREE.Color(1, 1, 1), new THREE.Color(1.75, 1.25, 0.62)];
-    const L = this._inst(G.tree.leaves, G.leaf, TREES.length), T = this._inst(G.tree.trunk, C.pbr, TREES.length);
-    TREES.forEach(([s, lat, w, h, a], i) => { P.toWorld(s, lat, 0, v); M.compose(v, q.setFromEuler(e.set(0, hash(i, 501) * 6.28, 0)), k.set(w, h, w)); L.setMatrixAt(i, M); T.setMatrixAt(i, M); L.setColorAt(i, tint[a]); T.setColorAt(i, bark[a]); });
+    const G = this.city.puente.plants, M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), k = new THREE.Vector3(), low = [];
+    TREES.forEach(([s, lat, w, h, a], i) => { const t = a ? 'platano' : Math.abs(lat) < 16 ? 'paraiso' : hash(i, 502) < 0.6 ? 'tipa' : 'eucalipto', p = PORTE[t]; arboleda.enCalle(P, t, s, lat, 0, { giro: hash(i, 501) * 6.28, ancho: w * p, alto: h * p, tono: a * 0.7 }); });
     for (let i = 0; i < 150; i++) { const s = 350 + hash(i, 511) * 340, side = hash(i, 512) < 0.55 ? -1 : 1, lat = side * (17.5 + Math.pow(hash(i, 513), 1.5) * 62); if ((s > 438 && s < 502 && Math.abs(lat) < 70) || (side > 0 && s < 442 && lat < 45) || (side > 0 && s > 520 && s < 640 && lat < 36) || (side < 0 && s > 636)) continue; low.push([s, lat, 0.45 + hash(i, 514) * 0.7, hash(i, 515)]); }
-    const B = this._inst(G.bush.leaves, G.leaf, low.length), c = new THREE.Color(); B.castShadow = false; low.forEach(([s, lat, z, a], i) => { P.toWorld(s, lat, -0.3, v); B.setMatrixAt(i, M.compose(v, q.setFromEuler(e.set(0, a * 6.28, 0)), k.set(z * 1.3, z * 0.75, z * 1.3))); B.setColorAt(i, c.setRGB(1 + a * 0.7, 1 + a * 0.25, 0.8)); });
+    const B = this._inst(G.bush, G.leaf, low.length), c = new THREE.Color(); B.castShadow = false; low.forEach(([s, lat, z, a], i) => { P.toWorld(s, lat, -0.3, v); B.setMatrixAt(i, M.compose(v, q.setFromEuler(e.set(0, a * 6.28, 0)), k.set(z * 1.3, z * 0.75, z * 1.3))); B.setColorAt(i, c.setRGB(1 + a * 0.7, 1 + a * 0.25, 0.8)); });
   }
 
   /** Ómnibus en la terminal, taxis en la parada, autos estacionados y el camión de la estación. */

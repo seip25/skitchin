@@ -8,8 +8,8 @@ import { HILL_GLSL, relieve } from './Relieve.js';
 import { calzada } from './Calzada.js';
 import { CerroRambla, ramblaCerro } from './CerroRambla.js';
 import { avenidaTeja, LaTeja } from './LaTeja.js';
-import { foliageMaterial } from './shaders/surface.glsl.js';
-import { palmTexture, canvasTexture, makeCanvas } from './ProceduralTextures.js';
+import { arboleda } from './arboles/Arboleda.js';
+import { canvasTexture, makeCanvas } from './ProceduralTextures.js';
 import { loadModel } from '../assets/AssetLoader.js';
 import { avenidaCerro, CerroAvenida, GENTE } from './CerroAvenida.js';
 import { bridgeCerro, CerroPuente, dipStreets, holeFor } from './CerroPuente.js';
@@ -41,7 +41,7 @@ export function realStage(id) {
   return (cache[id] = R);
 }
 
-const MAXB = 6400, MAXT = 1800, MAXP = 260, MAXR = 1600, _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
+const MAXB = 6400, MAXT = 1800, MAXR = 1600, _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
 const FLOOR = { a: [0xc4a774, 0.96], v: [0x46662c, 0.94] };
 const ROOF_COLORS = [0x8e422e, 0x7c3827, 0x6f7479, 0x565b61, 0x9b5a3c, 0x45494e];
 const ROOF_STAGES = new Set(['playapascual', 'cerro', 'lateja', 'ciudadplata', 'pasomolino']);
@@ -72,11 +72,7 @@ export class RealCity {
       this.coastGLB[k] = g;
       if (this.currentStage && (this.currentStage.id === 'playapascual' || this.currentStage.id === 'cerro')) this._placeCoast(this.currentStage);
     });
-    const pm = phoenixPalm();
-    this.palmLeaves = new THREE.InstancedMesh(pm.leaves, foliageMaterial(palmTexture()), MAXP);
-    this.palmTrunks = new THREE.InstancedMesh(pm.trunk, vertexPBR(), MAXP);
-    for (const m of [this.blocks, this.tanksOnRoof, this.roofs, this.palmLeaves, this.palmTrunks]) { m.frustumCulled = false; this.group.add(m); }
-    this.palmLeaves.count = this.palmTrunks.count = 0;
+    for (const m of [this.blocks, this.tanksOnRoof, this.roofs]) { m.frustumCulled = false; this.group.add(m); }
     this.time = { value: 0 }; this.wet = { value: 0 }; this.night = { value: 0 }; this.hole = { value: new THREE.Vector4() }; this.holeHalf = { value: new THREE.Vector2() };
     this.asphalt = this._asphalt();
     this.floor = this._floorMat();
@@ -698,14 +694,9 @@ export class RealCity {
         pts.push([_p.x, _p.z, 0.85 + hash(s, 5) * 0.35]);
       }
     }
-    let k = 0;
-    for (const [x, z, sc, tall = 1] of pts) {
-      if (k >= MAXP) break;
-      const m = _m.compose(_p.set(x, 0, z), _q.setFromEuler(_e.set(0, hash(k, 17) * 6.283, 0)), _s.set(sc, sc * tall * (0.95 + hash(k, 19) * 0.18), sc));
-      this.palmLeaves.setMatrixAt(k, m); this.palmTrunks.setMatrixAt(k, m); k++;
-    }
-    this.palmLeaves.count = this.palmTrunks.count = k;
-    this.palmLeaves.instanceMatrix.needsUpdate = this.palmTrunks.instanceMatrix.needsUpdate = true;
+    pts.forEach(([x, z, sc, tall = 1], k) => { // las altas y finas son Washingtonia; las demás, Phoenix
+      const h = sc * tall * (0.95 + hash(k, 19) * 0.18), alta = tall >= 1.3, w = alta ? h * 0.95 : sc * 1.12; arboleda.plantar(alta ? 'washi' : 'phoenix', x, 0, z, { giro: hash(k, 17) * 6.283, ancho: w, alto: alta ? h * 0.92 : h * 1.05 });
+    });
   }
 
   /** Paradas de ómnibus (refugios STM) en la vereda de los barrios montevideanos. */
@@ -935,27 +926,4 @@ function letters3d(text, h, d, mat, y0 = 0) {
     else if (ch === 'U') { bar(lx, h / 2, t, h); bar(rx, h / 2, t, h); bar(cx, t / 2, w, t); }
   }
   return parts;
-}
-
-/** Palmera Phoenix canariensis (tronco robusto y copa densa) para plazas y rambla. */
-function phoenixPalm() {
-  const H = 9.4, pos = [], nor = [], uv = [], col = [], idx = [], v = new THREE.Vector3();
-  for (let i = 0; i < 28; i++) {
-    const a = i * 2.39996, lift = hash(i, 91), w = 1.65, h = 3.5 + hash(i, 93) * 0.85, bend = 0.44, seg = 5;
-    const m = new THREE.Matrix4().compose(new THREE.Vector3(0.35, H, 0.1), new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.35 - lift * 1.25, a, (hash(i, 92) - 0.5) * 0.4, 'YXZ')), new THREE.Vector3(1, 1, 1));
-    const n = new THREE.Vector3(-Math.sin(a) * 0.45, 0.88, -Math.cos(a) * 0.45).normalize(), ao = 1 - lift * 0.42, base = pos.length / 3;
-    for (let j = 0; j <= seg; j++) for (const x of [-0.5, 0.5]) {
-      const t = j / seg; v.set(x * w, t * h, -bend * t * t * h).applyMatrix4(m);
-      pos.push(v.x, v.y, v.z); nor.push(n.x, n.y, n.z); uv.push(x + 0.5, t); const k = ao * (0.65 + 0.35 * t); col.push(k, k, k);
-    }
-    for (let j = 0; j < seg; j++) { const o = base + j * 2; idx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); }
-  }
-  const leaves = new THREE.BufferGeometry();
-  leaves.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); leaves.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  leaves.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); leaves.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); leaves.setIndex(idx);
-  const trunk = merge([
-    tube([[0, -0.2, 0], [0.08, H * 0.35, 0], [0.22, H * 0.7, 0.05], [0.35, H - 0.2, 0.1]], 0.3, { color: 0x625241, rough: 0.88 }, 12, 9),
-    cyl(0.46, 0.32, 0.9, 10, { color: 0x4f4132, rough: 0.9, pos: [0.35, H - 0.35, 0.1] }),
-  ]);
-  return { leaves, trunk };
 }

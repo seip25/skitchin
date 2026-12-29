@@ -9,6 +9,7 @@ import { PARKED, parkedMaterial } from '../entities/VehicleFactory.js';
 import { Atlas, dressed } from './CerroAvenida.js';
 import { BRICK, CerroRambla, CON, DARK, GLASS, GREY, STEEL, wall, WHITE, WOOD } from './CerroRambla.js';
 import { canvasTexture } from './ProceduralTextures.js';
+import { arboleda, PORTE } from './arboles/Arboleda.js';
 
 /*
  * La Teja por Carlos María Ramírez: baja del puente de los Accesos, pasa Camambú, el parque de Humboldt, la feria de Plaza Lafone,
@@ -142,7 +143,8 @@ export class LaTeja extends CerroRambla {
     this.put([box(0.24, 0.5, 9, { ...wall(0x1f7a5a), pos: [0, 0.25, 0] })], 789, -15.2, 0.05, 0, 0);
   }
   _banco(s, l, yaw = 0) { this.put([box(0.5, 0.08, 2, { ...WOOD, pos: [0, 0.46, 0] }), box(0.06, 0.4, 2, { ...WOOD, rot: [0, 0, 0.15], pos: [0.26, 0.76, 0] }), ...[-0.8, 0.8].map((z) => box(0.44, 0.44, 0.1, { ...DARK, pos: [0, 0.22, z] }))], s, l, 0.1, yaw, 0); }
-  _pinos(list) { const h0 = (i, k) => hash(i, 694 + k); list.forEach(([s, l, h], i) => { const c = [0x2f4a2c, 0x3a5430, 0x28412b][i % 3], cip = i % 4 === 1; this.put(cip ? [cyl(0.16, 0.24, 1.6, 7, { color: 0x57432f, rough: 0.95, pos: [0, 0.8, 0] }), part(new THREE.SphereGeometry(1, 9, 9), { color: 0x24402a, rough: 0.95, scale: [1.25, h * 0.52, 1.25], pos: [0, h * 0.58, 0] })] : [cyl(0.14, 0.3, h * 0.6, 7, { color: 0x57432f, rough: 0.95, pos: [0, h * 0.3, 0] }), ...[0, 1, 2, 3].map((k) => part(new THREE.ConeGeometry((2.9 - k * 0.55) * (h / 11), h * 0.27, 9), { color: c, rough: 0.95, pos: [(h0(i, k) - 0.5) * 0.4, h * (0.46 + k * 0.16), 0] }))], s, l, 0); }); }
+  /** Pinos y, cada tanto, un ciprés. */
+  _pinos(list) { list.forEach(([s, l, h], i) => { const c = i % 4 === 1, k = h / (c ? 9.6 : 11.5); arboleda.enCalle(this.city.path, c ? 'cipres' : 'pino', s, l, 0, { giro: hash(i, 694) * 6.28, ancho: c ? Math.min(1.5, k * 1.1) : k, alto: k }); }); }
   _juegos(s, l) {
     const red = { color: 0xc3201e, rough: 0.5 }, yel = { color: 0xe0b01c, rough: 0.4 }; this.put([rod([-1.6, 0, -0.8], [-1.6, 2.5, 0], 0.05, red, 6), rod([-1.6, 0, 0.8], [-1.6, 2.5, 0], 0.05, red, 6), rod([1.6, 0, -0.8], [1.6, 2.5, 0], 0.05, red, 6), rod([1.6, 0, 0.8], [1.6, 2.5, 0], 0.05, red, 6), rod([-1.6, 2.5, 0], [1.6, 2.5, 0], 0.05, yel, 6), ...[-0.8, 0.8].flatMap((x) => [rod([x - 0.2, 2.5, 0], [x - 0.2, 0.6, 0], 0.012, STEEL, 4), rod([x + 0.2, 2.5, 0], [x + 0.2, 0.6, 0], 0.012, STEEL, 4), box(0.45, 0.05, 0.25, { color: 0x1f5fb0, pos: [x, 0.58, 0] })])], s, l, 0.1);
     this.put([box(0.6, 0.06, 3.4, { ...yel, rot: [-0.6, 0, 0], pos: [0, 1, 0] }), box(0.8, 1.9, 0.8, { color: 0x1f7a4c, pos: [0, 0.95, -1.8] }), box(1.1, 0.1, 1.1, { ...red, pos: [0, 2.9, -1.8] }), ...[-0.4, 0.4].map((x) => box(0.07, 1.1, 0.07, { ...yel, pos: [x, 2.4, -1.8] }))], s + 7, l + 2, 0.1);
@@ -196,8 +198,7 @@ export class LaTeja extends CerroRambla {
   }
 
   _trees(P, v) {
-    const C = this.city, G = C.puente.plants, M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), k = new THREE.Vector3(), tint = [new THREE.Color(1, 1, 1), new THREE.Color(1.55, 1.3, 0.72)], bark = new THREE.Color(2.0, 1.95, 1.75);
-    for (let a = 0; a < 3000; a += 500) { const T = TREES.filter(([s]) => s >= a && s < a + 500); if (!T.length) continue; const L = this._inst(G.tree.leaves, G.leaf, T.length), B = this._inst(G.tree.trunk, C.pbr, T.length); T.forEach(([s, lat, w, h, t], i) => { P.toWorld(s, lat, Math.min(0, this.y0(s, lat)), v); M.compose(v, q.setFromEuler(e.set(0, hash(i, 501 + a) * 6.28, 0)), k.set(w, h, w)); L.setMatrixAt(i, M); B.setMatrixAt(i, M); L.setColorAt(i, tint[t]); B.setColorAt(i, bark); }); }
+    TREES.forEach(([s, lat, w, h, t], i) => { const e = Math.abs(lat) < 16 ? 'platano' : t ? 'tipa' : ['platano', 'paraiso', 'eucalipto'][Math.floor(hash(i, 502) * 3)], p = PORTE[e]; arboleda.enCalle(P, e, s, lat, Math.min(0, this.y0(s, lat)), { giro: hash(i, 501) * 6.28, ancho: w * p, alto: h * p, tono: t * 0.5 + hash(i, 503) * 0.3 }); });
   }
 
   _vehicles() {

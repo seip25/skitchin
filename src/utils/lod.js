@@ -2,7 +2,7 @@
  * Nivel de detalle por distancia. 0 = modelo completo, 1 y 2 = versiones livianas (public/models/lod).
  * Metros desde los que se usa cada nivel: medidos en partida para que el cambio no se note (1600×900).
  */
-export const LOD_DIST = { car: [35, 75], person: [14, 36], building: [110, 240] };
+export const LOD_DIST = { car: [35, 75], person: [14, 36], building: [110, 240], tree: [38, 105] };
 
 const CAM_BACK = 5; // la cámara va unos metros detrás del jugador
 const HYST = 0.88; // para volver a un nivel más fino hay que acercarse un 12 % más: evita parpadeo en el borde

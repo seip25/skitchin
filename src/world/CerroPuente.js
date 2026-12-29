@@ -3,11 +3,13 @@ import { CURB_H, LAYER_NO_REFLECT } from '../config.js';
 import { box, cyl, merge, part, rod, vertexPBR } from '../utils/geometry.js';
 import { hash, lerp, smoothstep } from '../utils/math.js';
 import { foliageMaterial, SURF } from './shaders/surface.glsl.js';
-import { leafyTree } from './Roadside.js';
+import { bush } from './Roadside.js';
+import { arboleda, especieDe, PORTE } from './arboles/Arboleda.js';
+import { arbustoTexture } from './arboles/texturas.js';
 import { bakeModel } from '../assets/bakeModel.js';
 import { loadLods } from '../assets/AssetLoader.js';
 import { PARKED, parkedMaterial } from '../entities/VehicleFactory.js';
-import { canvasTexture, leafyTexture, makeCanvas } from './ProceduralTextures.js';
+import { canvasTexture, makeCanvas } from './ProceduralTextures.js';
 
 /*
  * Puente de Carlos María Ramírez sobre los Accesos, a la entrada del Cerro.
@@ -165,12 +167,13 @@ export class CerroPuente {
 
   /** Arbustos del cantero central y árboles sueltos en los pastos. */
   _green(P, v) {
-    const C = this.city, G = this.plants ??= { tree: leafyTree(), bush: leafyTree(true), leaf: foliageMaterial(leafyTexture(), C.time) }, spots = [], low = [];
+    const C = this.city, G = this.plants ??= { bush: bush(), leaf: foliageMaterial(arbustoTexture(), C.time) }, spots = [], low = [];
     for (let i = 0; i < 26; i++) { const lat = (i / 25 - 0.5) * 420, s = 178.5 + ROADS[0].k * lat + (hash(i, 11) - 0.5) * 3; if (Math.abs(lat) > 20 && hash(i, 12) < 0.72) low.push([s, lat, 0.75 + hash(i, 13) * 0.6]); }
     for (let i = 0; i < 44; i++) { const side = i % 2 ? 1 : -1, s = 212 + hash(i, 14) * 118, lat = side * (30 + hash(i, 15) * 170); if ((lat > 34 && lat < 108 && s < 246) || Math.abs(lat) < 34 || (side < 0 && s < 250 && lat > -92)) continue; spots.push([s, lat, 0.7 + hash(i, 16) * 0.75]); }
     spots.push([262, 27, 1.55], [150, 118, 1.2], [214, 118, 1.1]);
     const put = (geo, mat, list, sink) => { if (!list.length) return; const m = this._inst(geo, mat, list.length), M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), k = new THREE.Vector3(); list.forEach(([s, lat, z], i) => { P.toWorld(s, lat, -dipCerro(s, lat) - sink, v); m.setMatrixAt(i, M.compose(v, q.setFromEuler(e.set(0, hash(i, 17) * 6.28, 0)), k.set(z, z * (0.9 + hash(i, 18) * 0.3), z))); }); };
-    put(G.tree.leaves, G.leaf, spots, 0.05); put(G.tree.trunk, C.pbr, spots, 0.05); put(G.bush.leaves, G.leaf, low, 0.2);
+    spots.forEach(([s, lat, z], i) => { const e = especieDe('pasto', hash(i, 19)), k = z * PORTE[e]; arboleda.enCalle(P, e, s, lat, -dipCerro(s, lat) - 0.05, { giro: hash(i, 17) * 6.28, ancho: k, alto: k * (0.9 + hash(i, 18) * 0.3), tono: hash(i, 20) * 0.6 }); });
+    put(G.bush, G.leaf, low, 0.2);
   }
 
   _sign(at, s, title, sub, go = '↘') {

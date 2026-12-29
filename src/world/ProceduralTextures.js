@@ -219,51 +219,6 @@ function leafTexture(draw, size = 512) {
   const t = canvasTexture(c, { srgb: true, repeat: false });
   return t;
 }
-/** Rama de conífera vista de plano. */
-export const coniferTexture = () => leafTexture((c, rng, S) => {
-  c.lineCap = 'round';
-  const needle = (x, y, a, l, t) => {
-    c.strokeStyle = `hsl(${108 + rng() * 34},${24 + rng() * 16}%,${13 + t * 17 + rng() * 8}%)`; c.lineWidth = 3.4 + rng() * 2;
-    c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); c.stroke();
-  };
-  const twig = (x, y, a, len, t) => {
-    for (let i = 0; i < len; i += 4) {
-      const px = x + Math.cos(a) * i, py = y + Math.sin(a) * i, l = 22 * (1 - i / len * 0.6);
-      needle(px, py, a + 0.85, l, t); needle(px, py, a - 0.85, l, t);
-    }
-    needle(x + Math.cos(a) * len, y + Math.sin(a) * len, a, 16, t);
-  };
-  // La rama nace abajo (y = S) y crece hacia arriba.
-  for (let pass = 0; pass < 2; pass++) for (let y = S - 10; y > 60; y -= 24) {
-    const w = (y / S) * 190 * (0.75 + rng() * 0.35) + 26;
-    twig(S / 2, y, -Math.PI / 2 + 1.02, w, pass); twig(S / 2, y, -Math.PI / 2 - 1.02, w, pass);
-  }
-  twig(S / 2, 130, -Math.PI / 2, 90, 1);
-});
-/** Racimo de hojas anchas (plátanos y arbolado urbano): centro sombreado y brotes iluminados por el sol. */
-export const leafyTexture = () => leafTexture((c, rng, S) => {
-  for (let i = 0; i < 460; i++) {
-    const t = i / 460, a = rng() * 6.28, r = Math.sqrt(rng()) * S * 0.42, x = S / 2 + Math.cos(a) * r, y = S / 2 + Math.sin(a) * r, l = 12 + rng() * 14;
-    c.save(); c.translate(x, y); c.rotate(rng() * 6.28);
-    const warm = rng() < 0.22 ? -14 : 0; // hojas tocadas por el sol o el otoño rioplatense
-    c.fillStyle = `hsl(${82 + warm + rng() * 30},${32 + rng() * 20}%,${16 + t * 20 + rng() * 7}%)`;
-    c.beginPath(); c.ellipse(0, 0, l, l * 0.5, 0, 0, 6.29); c.fill();
-    c.strokeStyle = 'rgba(215,232,165,.18)'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(-l * 0.85, 0); c.lineTo(l * 0.85, 0); c.stroke();
-    c.restore();
-  }
-});
-/** Hoja de palmera. */
-export const palmTexture = () => leafTexture((c, rng, S) => {
-  c.lineCap = 'round';
-  for (let y = S - 6; y > 20; y -= 5) {
-    const t = 1 - y / S, l = Math.sin(Math.min(1, t * 1.5 + 0.12) * Math.PI * 0.62) * S * 0.46 * (0.85 + rng() * 0.2);
-    for (const s of [-1, 1]) {
-      c.strokeStyle = `hsl(${78 + rng() * 26},${32 + rng() * 18}%,${18 + rng() * 16}%)`; c.lineWidth = 5.2 - t * 2.4;
-      c.beginPath(); c.moveTo(S / 2, y); c.quadraticCurveTo(S / 2 + s * l * 0.55, y - l * 0.42, S / 2 + s * l, y - l * 0.34); c.stroke();
-    }
-  }
-  c.strokeStyle = '#5c5a30'; c.lineWidth = 7; c.beginPath(); c.moveTo(S / 2, S); c.lineTo(S / 2, 24); c.stroke();
-});
 /** Mata de pasto alto (pampas / costa). */
 export const tuftTexture = () => leafTexture((c, rng, S) => {
   for (let i = 0; i < 140; i++) {

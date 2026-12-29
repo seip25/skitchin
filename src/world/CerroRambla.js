@@ -9,6 +9,7 @@ import { PARKED, parkedMaterial } from '../entities/VehicleFactory.js';
 import { Atlas, CerroAvenida, mergeUV, panel } from './CerroAvenida.js';
 import { canvasTexture } from './ProceduralTextures.js';
 import { relieve } from './Relieve.js';
+import { arboleda, especieDe, PORTE } from './arboles/Arboleda.js';
 
 /*
  * Segunda mitad del Cerro: depósitos y fábricas a la derecha del Pantanoso, calle Grecia con las sedes de Cerro y Rampla,
@@ -254,8 +255,7 @@ export class CerroRambla {
   _parque() {
     const U = this.atlas; for (const [s, l] of [[4176, 19], [4556, 18.5]]) { this.put([box(0.7, 2.6, 0.7, { ...BRICK, pos: [-4.4, 1.3, 0] }), box(0.7, 2.6, 0.7, { ...BRICK, pos: [4.4, 1.3, 0] }), box(9.4, 1.7, 0.24, { ...WOOD, color: 0x5a3b22, pos: [0, 2.3, 0] })], s, l + 2, 0.1); this.sign(8, 1.37, U.parque, s, l + 2, 2.4, 0, [0, 0, 0.14]); }
     for (let i = 0; i < 12; i++) { const s = 4200 + i * 32, l = 19 + hash(i, 681) * 9; this.put([box(2, 0.1, 0.9, { ...WOOD, pos: [0, 0.76, 0] }), box(1.8, 0.7, 0.16, { ...CON, pos: [0, 0.36, 0] }), box(2, 0.08, 0.36, { ...WOOD, pos: [0, 0.45, 0.8] }), box(2, 0.08, 0.36, { ...WOOD, pos: [0, 0.45, -0.8] })], s, l, 0.08, hash(i, 682) * 2, 0); if (i % 3 === 1) this.put([box(1, 1, 0.8, { ...BRICK, pos: [0, 0.5, 0] }), box(0.36, 1.3, 0.4, { ...BRICK, pos: [0, 1.5, -0.15] })], s + 4, l + 3, 0.08, 0.4, 0); }
-    // pinos: copa en pisos, tronco alto
-    for (let i = 0; i < 34; i++) { const s = 4190 + i * 13 + hash(i, 691) * 8, l = (i % 5 === 4 ? -1 : 1) * (24 + hash(i, 692) * 46), h = 8 + hash(i, 693) * 6, c = [0x2f4a2c, 0x3a5430, 0x28412b][i % 3]; this.put([cyl(0.14, 0.28, h * 0.6, 7, { color: 0x57432f, rough: 0.95, pos: [0, h * 0.3, 0] }), ...[0, 1, 2, 3].map((k) => part(new THREE.ConeGeometry((2.7 - k * 0.55) * (h / 11), h * 0.27, 9), { color: c, rough: 0.95, pos: [(hash(i, 694 + k) - 0.5) * 0.4, h * (0.46 + k * 0.16), 0] }))], s, l, 0); }
+    for (let i = 0; i < 34; i++) { const h = (8 + hash(i, 693) * 6) / 11.5; arboleda.enCalle(this.city.path, 'pino', 4190 + i * 13 + hash(i, 691) * 8, (i % 5 === 4 ? -1 : 1) * (24 + hash(i, 692) * 46), 0, { giro: i * 2.4, ancho: h * (0.9 + hash(i, 694) * 0.3), alto: h }); }
   }
 
   // ------------------------------------------------------------------ del otro lado de la bahía: frigorífico en ruinas y barcos rojos
@@ -269,8 +269,7 @@ export class CerroRambla {
   }
 
   _trees(P, v) {
-    const C = this.city, G = C.puente.plants, M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), k = new THREE.Vector3(), tint = [new THREE.Color(1, 1, 1), new THREE.Color(1.75, 1.25, 0.62)], bark = new THREE.Color(1.7, 1.65, 1.5);
-    for (let a = 0; a < 5000; a += 900) { const T = TREES.filter(([s]) => s >= a && s < a + 900); if (!T.length) continue; const L = this._inst(G.tree.leaves, G.leaf, T.length), B = this._inst(G.tree.trunk, C.pbr, T.length); T.forEach(([s, lat, w, h, t], i) => { P.toWorld(s, lat, 0, v); M.compose(v, q.setFromEuler(e.set(0, hash(i, 501 + a) * 6.28, 0)), k.set(w, h, w)); L.setMatrixAt(i, M); B.setMatrixAt(i, M); L.setColorAt(i, tint[t]); B.setColorAt(i, bark); }); }
+    TREES.forEach(([s, lat, w, h, t], i) => { const e = s < 3400 ? 'platano' : s < 3900 ? 'eucalipto' : lat < 0 ? (hash(i, 503) < 0.6 ? 'pino' : 'eucalipto') : especieDe('pasto', hash(i, 503)), p = PORTE[e]; arboleda.enCalle(P, e, s, lat, 0, { giro: hash(i, 501) * 6.28, ancho: w * p, alto: Math.min(h, w * 1.35) * p, tono: t * 0.6 + hash(i, 504) * 0.3 }); });
   }
 
   /** Autos estacionados en la rambla, camiones de las empresas y ómnibus en la playa. */
