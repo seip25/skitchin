@@ -35,6 +35,7 @@ import { PostProcessing } from './rendering/PostProcessing.js';
 import { HUD } from './ui/HUD.js';
 import { HOUR_LABEL, SettingsPanel, SKY_LABEL } from './ui/SettingsPanel.js';
 import { TouchControls } from './ui/TouchControls.js';
+import { botonPantalla } from './ui/Pantalla.js';
 import { Sala } from './online/Sala.js';
 
 const $ = (id) => document.getElementById(id);
@@ -161,7 +162,7 @@ class Game {
     for (const [el, real] of [['cities', false], ['uruguay', true]]) group($(el), STAGES.map((s, i) => [i, s.name, !!s.real]).filter((x) => x[2] === real), () => this.stageIndex, (i) => { if (+i !== this.stageIndex || this.state === 'menu') { if (this.state === 'paused') { $('result').hidden = true; $('play').textContent = 'CORRER'; $('hud').hidden = true; this.state = 'menu'; } this.load(+i); } });
     const names = (l) => [['auto', 'AUTO'], ...Object.entries(l).map(([k, t]) => [k, t.toUpperCase()])], s = this.settings;
     group($('hours'), names(HOUR_LABEL), () => s.get('hour'), (k) => s.set('hour', k)); group($('skies'), names(SKY_LABEL), () => s.get('sky'), (k) => { if (k === 'auto') this.skyRoll = rollSky(); s.set('sky', k); this._look(); });
-    $('play').onclick = () => this.start(); $('gear').onclick = () => this.panel.toggle();
+    $('play').onclick = () => this.start(); $('gear').onclick = () => this.panel.toggle(); botonPantalla();
   }
   _syncMenu() {
     for (const id of ['rides', 'cities', 'uruguay', 'hours', 'skies']) $(id).sync?.(); if (!$('hours').sync) return;
