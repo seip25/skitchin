@@ -74,14 +74,22 @@ float wayArrow(vec2 p, float fw){
   float shaft = max(abs(q.x) - 0.09, abs(q.y + 0.7) - 1.5), head = max(abs(q.x) - (2.4 - q.y) * 0.31, 0.8 - q.y);
   return 1.0 - smoothstep(-fw, fw, min(shaft, head));
 }
+// Bicicleta pintada en el piso, vista por quien viene pedaleando; adelante lleva una punta de flecha.
+float tramo(vec2 p, vec2 a, vec2 b){ vec2 d = b - a; return length(p - a - d * clamp(dot(p - a, d) / dot(d, d), 0.0, 1.0)); }
+float biciSuelo(vec2 q){
+  vec2 p = vec2(q.x, (q.y + 0.5) * 0.52); float r = 0.032;
+  float d = min(abs(length(p - vec2(-0.25, 0.0)) - 0.16), abs(length(p - vec2(0.25, 0.0)) - 0.16));
+  d = min(d, min(tramo(p, vec2(-0.25, 0.0), vec2(-0.1, 0.27)), min(tramo(p, vec2(-0.1, 0.27), vec2(0.16, 0.27)), min(tramo(p, vec2(0.0, 0.0), vec2(0.16, 0.27)), min(tramo(p, vec2(-0.1, 0.27), vec2(0.0, 0.0)), min(tramo(p, vec2(-0.25, 0.0), vec2(0.0, 0.0)), min(tramo(p, vec2(0.25, 0.0), vec2(0.14, 0.38)), tramo(p, vec2(0.14, 0.38), vec2(0.27, 0.4)))))))));
+  float punta = abs(abs(q.x) * 0.9 + q.y - 1.7) - 0.11; return min(d - r, max(punta, abs(q.x) - 0.34));
+}
 vec3 planarTap(vec2 uv, float lod){ return textureLod(uPlanarTex, clamp(uv, 0.002, 0.998), lod).rgb; }
 `;
 
 // Reemplaza map_fragment: albedo, agua, pintura vial. Deja variables para los chunks siguientes.
 export const ROAD_ALBEDO = /* glsl */ `
-vec2 rp = vRoad; float ancho = anchoAt(rp.y);
+vec2 rp = vRoad; float ancho = anchoAt(rp.y), eje = ejeAt(rp.y), ax = abs(rp.x), axl = max(ax - eje, 0.0); // axl: metros desde el borde de la ciclovía
 float camDist = length(vViewPosition);
-vec4 macro = texture2D(uMacro, vec2(rp.x / 21.0 + 0.5, rp.y / 42.0));
+vec4 macro = texture2D(uMacro, vec2(sign(rp.x) * axl / 21.0 + 0.5, rp.y / 42.0));
 vec2 tuv = rp * uTile;
 vec4 orm = texture2D(roughnessMap, tuv);
 vec3 alb = texture2D(map, tuv).rgb;
@@ -90,8 +98,8 @@ alb *= 0.55 + big * 9.0;
 alb = mix(alb, alb * 0.5, macro.g * 0.75);              // parches nuevos, más oscuros
 alb *= 1.0 - 0.5 * macro.a;                             // aceite en el centro del carril
 // Huellas sutiles de rodadura por carril (dos bandas más oscuras/gastadas donde pasan los neumáticos)
-float laneOff = abs(mod(abs(rp.x), 3.5) - 1.75);
-float ruts = exp(-pow((laneOff - 0.82) * 3.6, 2.0)) * smoothstep(0.15, 0.45, abs(rp.x)) * (1.0 - smoothstep(ancho - 0.6, ancho - 0.1, abs(rp.x)));
+float laneOff = abs(mod(axl, 3.5) - 1.75);
+float ruts = exp(-pow((laneOff - 0.82) * 3.6, 2.0)) * smoothstep(0.15, 0.45, axl) * (1.0 - smoothstep(ancho - 0.6, ancho - 0.1, abs(rp.x)));
 alb *= 1.0 - ruts * 0.14;
 alb = mix(alb, vec3(0.006), macro.r * 0.75);            // brea en las grietas
 
@@ -101,7 +109,7 @@ float water = smoothstep(uPuddleTh, uPuddleTh + 0.15, field) * smoothstep(0.0, 0
 float film = clamp(0.25 + smoothstep(uPuddleTh - 1.1, uPuddleTh + 0.1, field) * 0.75, 0.0, 1.0) * uWet;
 
 // --- pintura vial gastada, con antialiasing analítico ---
-float fwx = max(fwidth(rp.x), 1e-4), fwy = max(fwidth(rp.y), 1e-4), ax = abs(rp.x);
+float fwx = max(fwidth(rp.x), 1e-4), fwy = max(fwidth(rp.y), 1e-4);
 float dash = clamp((2.0 + fwy * 0.5 - abs(mod(rp.y, 12.0) - 6.0)) / fwy, 0.0, 1.0);
 dash = mix(dash, 0.333, clamp(fwy / 6.0, 0.0, 1.0));
 float oneway = step(uVia.x, rp.y) * step(rp.y, uVia.y);
@@ -114,9 +122,17 @@ if ((rp.y > uSlab.x && rp.y < uSlab.y) || (rp.y > uSlab.z && rp.y < uSlab.w)) { 
   con *= (1.0 - 0.6 * joint) * (1.0 - 0.62 * macro.r);
   alb = mix(con, alb, patchy * 0.85);
 }
-float white = band(ax - ancho + 0.38, 0.07, fwx) + (band(ax - 3.5, 0.065, fwx) * step(7.2, ancho) + band(ax - 7.0, 0.065, fwx) * step(10.0, ancho)) * dash;
+float white = band(ax - ancho + 0.38, 0.07, fwx) + (band(axl - 3.5, 0.065, fwx) * step(7.2, ancho) + band(axl - 7.0, 0.065, fwx) * step(10.0, ancho - eje)) * dash;
 white += (band(rp.x, 0.065, fwx) * dash + wayArrow(rp, max(fwx, fwy * 0.5)) * step(ax, floor(ancho / 3.5) * 3.5)) * oneway;
-float yellow = (uVia.z > 0.5 ? band(rp.x, 0.08, fwx) : band(ax - 0.15, 0.06, fwx)) * (1.0 - oneway);
+float yellow = (uVia.z > 0.5 ? band(rp.x, 0.08, fwx) : band(ax - 0.15, 0.06, fwx)) * (1.0 - oneway) * step(eje, 0.02);
+float verde = 0.0;
+if (eje > 0.02) { // ciclovía de doble mano: piso verde, bordes blancos, raya cortada al medio y una bicicleta por mano cada 36 m
+  float mano = rp.x < 0.0 ? -1.0 : 1.0, f = max(fwx, fwy * 0.4); vec2 q = vec2((rp.x - mano * eje * 0.5) * mano, mod(rp.y * mano, 36.0) - 18.0);
+  verde = clamp((eje + fwx * 0.5 - ax) / fwx, 0.0, 1.0);
+  float corta = mix(clamp((0.6 + fwy * 0.5 - abs(mod(rp.y, 3.0) - 1.5)) / fwy, 0.0, 1.0), 0.4, clamp(fwy / 2.0, 0.0, 1.0));
+  white = max(white, band(ax - eje + 0.07, 0.05, fwx)); white = max(white, band(rp.x, 0.035, fwx) * corta);
+  if (abs(q.y) < 2.4 && f < 0.4) white = max(white, 1.0 - smoothstep(-f * 0.6, f * 0.6, biciSuelo(q)));
+}
 for (int i = 0; i < 5; i++) { // cebras y línea de detención de cada sentido
   float cd = rp.y - uCross[i].x; if (abs(cd) > 8.0) continue;
   float inside = clamp((1.95 + fwy * 0.5 - abs(cd)) / fwy, 0.0, 1.0), bars = clamp((0.3 + fwx * 0.5 - abs(mod(rp.x, 1.2) - 0.6)) / fwx, 0.0, 1.0);
@@ -126,9 +142,10 @@ for (int i = 0; i < 5; i++) { // cebras y línea de detención de cada sentido
 }
 float worn = smoothstep(0.12, 0.6, macro.b * 0.75 + orm.b * 0.4) * (1.0 - macro.r * 0.8) * 0.88;
 white *= worn; yellow *= worn;
+alb = mix(alb, vec3(0.028, 0.125, 0.052) * (0.8 + big * 2.2), verde * (0.62 + 0.38 * worn / 0.88) * (1.0 - macro.r * 0.8));
 alb = mix(alb, vec3(0.55, 0.56, 0.54), white);
 alb = mix(alb, vec3(0.58, 0.34, 0.035), yellow);
-float paint = max(white, yellow);
+float paint = max(max(white, yellow), verde * 0.55);
 
 alb *= mix(1.0, 0.5, film) * mix(1.0, 0.42, water);     // el agua oscurece el poro y absorbe luz
 diffuseColor.rgb = alb * mix(1.45, 1.0, uWet); // seco: gris más claro

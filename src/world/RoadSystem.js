@@ -35,7 +35,7 @@ export class RoadSystem {
       uRiders: { value: Array.from({ length: 6 }, () => new THREE.Vector3(0, -1e5, 0)) },
       uCross: { value: Array.from({ length: CROSS_SLOTS }, () => new THREE.Vector2(-1e5, 0)) }, // cruces: s de cada cebra
       uLampColor: { value: new THREE.Color() }, uUrban: { value: 0 },
-      uSlab: { value: new THREE.Vector4() }, uVia: { value: new THREE.Vector3() }, uCordon: { value: new THREE.Vector2() }, uAncho: calzada.u, uVerge: { value: new THREE.Vector2(1e6, 1e6) },
+      uSlab: { value: new THREE.Vector4() }, uVia: { value: new THREE.Vector3() }, uCordon: { value: new THREE.Vector2() }, uAncho: calzada.u, uEje: calzada.e, uVerge: { value: new THREE.Vector2(1e6, 1e6) },
     };
     this.roadMaterial = this._roadMaterial();
     this.vergeMaterial = this._vergeMaterial();
@@ -80,7 +80,7 @@ export class RoadSystem {
     const m = new THREE.MeshStandardMaterial({ map: c.map, normalMap: c.normalMap, roughness: 0.5, metalness: 0, side: THREE.DoubleSide });
     const extra = { uGrass: { value: g.map }, uGrassN: { value: g.normalMap }, uGTile: { value: g.map.repeat } };
     m.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, extra, { uLampColor: this.uniforms.uLampColor, uUrban: this.uniforms.uUrban, uWet: this.uniforms.uWet, uCordon: this.uniforms.uCordon, uAncho: calzada.u, uVerge: this.uniforms.uVerge });
+      Object.assign(sh.uniforms, extra, { uLampColor: this.uniforms.uLampColor, uUrban: this.uniforms.uUrban, uWet: this.uniforms.uWet, uCordon: this.uniforms.uCordon, uAncho: calzada.u, uEje: calzada.e, uVerge: this.uniforms.uVerge });
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vRoad;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = uv;');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <normalmap_pars_fragment>', `#include <normalmap_pars_fragment>

@@ -6,7 +6,7 @@ import { clamp, damp, smoothstep, waterAt } from '../utils/math.js';
 import { camDist, LOD_DIST, pickLod } from '../utils/lod.js';
 import { Vehicle } from './VehicleFactory.js';
 
-const laneLat = (c, k) => c.dir * (1.75 + 3.5 * k); // carril 0 junto al eje; en mano única, los negativos invaden la otra mitad
+const laneLat = (c, k) => c.dir * (calzada.eje(c.s) + 1.75 + 3.5 * k); // carril 0 junto al eje; en mano única, los negativos invaden la otra mitad
 // Surtidores de la segunda estación del Cerro: adonde doblan los autos que vienen de frente al empezar la mano única.
 const PUMPS = [[1131, -19.4], [1131, -25.8], [1141, -19.4], [1141, -25.8]];
 
@@ -130,7 +130,7 @@ export class TrafficSystem {
         const free = this.cars.every((o) => o === c || (Math.abs(o.lat - lat) > 2.4 && Math.abs(o.tLat - lat) > 2.4) || Math.abs(o.s - c.s) > (o.L + c.L) / 2 + 4 + Math.max(0, (o.s < c.s === c.dir > 0 ? o.v - c.v : c.v - o.v)) * 1.6) && (Math.abs(player.lat - lat) > 2.2 || Math.abs(player.s - c.s) > 10 || c.hitched);
         if (n !== c.lane && free && (back || gap < 40 || Math.random() < 0.4) && (back || c.v > 3)) { c.lane = n; c.tLat = lat; c.blink = 2.2; }
       }
-      c.blink -= dt;
+      c.blink -= dt; if (calzada.e.value && !c.pump) c.tLat = laneLat(c, c.lane); // el carril se corre donde empieza la ciclovía
       const old = c.lat; c.lat += clamp(c.tLat - c.lat, -1, 1) * Math.min(1, dt * (c.hitched ? 2.2 : 1.5)); if (c.pump) this._toPump(c, way);
       const vl = (c.lat - old) / Math.max(dt, 1e-4);
       c.yaw = damp(c.yaw, Math.atan2(vl, Math.max(c.v, 4)) * c.dir, 6, dt);

@@ -17,7 +17,7 @@ const bodyGeo = (foot, hi, opts = {}) => {
 };
 let rideMat, weaponGeo;
 const rideGeo = {}; // vehículos personales fundidos, por tipo y nivel
-const bakedRide = (kind, level, gltf) => (rideGeo[kind + level] ??= bakeModel(gltf.scene, { slots: { accent: 1, accent_led: 1 }, spin: true }).geometry);
+export const bakedRide = (kind, level, gltf) => (rideGeo[kind + level] ??= bakeModel(gltf.scene, { slots: { accent: 1, accent_led: 1 }, spin: true }).geometry);
 const gearCache = { helmet: null, backpack: null, skate: null, skater_body: null };
 let gearReady = false, bodyLods = null, helmLods = null; // gltf de los LOD del cuerpo y del casco
 const lodPromise = Promise.all([loadLods('skater_body'), loadLods('helmet')]).then(([b, h]) => { bodyLods = b; helmLods = h; });

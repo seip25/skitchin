@@ -269,7 +269,7 @@ export class Roadside {
     // Sólo donde no circulan autos: la doble línea amarilla o la acera derecha. Tres figuras: rampa suelta, baranda suelta
     // y línea completa (rampa -> baranda -> rampa) para encadenar trucos sin tocar el piso.
     this._field(LINE_GAP, (i, slot, s) => {
-      const h = hash(i, 51), walk = hash(i, 53) < 0.55 && calzada.borde(s) > 15 && calzada.borde(s + 80) > 15, lat = walk ? 12.35 : 0, base = walk ? CURB_H : 0, k = kinds[walk ? 1 : 0], on = s > 60, line = h > 0.55, len = line ? 50 : 0, ok = (x) => { for (let q = -10; q <= len + 24; q += 8) if (nearCrossing(x + q, 9)) return false; return true; };
+      const h = hash(i, 51), walk = (hash(i, 53) < 0.55 || calzada.eje(s + 80) > 0) && calzada.borde(s) > 15 && calzada.borde(s + 80) > 15, lat = walk ? 12.35 : 0, base = walk ? CURB_H : 0, k = kinds[walk ? 1 : 0], on = s > 60, line = h > 0.55, len = line ? 50 : 0, ok = (x) => { for (let q = -10; q <= len + 24; q += 8) if (nearCrossing(x + q, 9)) return false; return true; };
       const S = [hash(i, 52) * 28, 0, 14, 28, 40].map((d) => s + d).find(ok), free = S !== undefined; // nunca encima de una cebra
       const ramp = (r, at, show) => {
         r.mesh.visible = show; r.s = -1e6; if (!show) return;

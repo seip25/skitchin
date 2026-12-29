@@ -78,13 +78,16 @@ export class Frentes {
   _zoc(i, zoc) { if (zoc !== undefined) _c.set(zoc); else _c.multiplyScalar(0.52); this.aZoc.setXYZ(i, _c.r, _c.g, _c.b); }
 
   /** Un frente de las capturas: cambia color y reparto del edificio i. */
-  vestir(i, { tipo, tono, zoc, balcones }) { const b = this.obra[i]; b.tipo = tipo; b.balcones = balcones; this.aFac.setY(i, tipo); _c.set(tono); this.aTono.setXYZW(i, _c.r, _c.g, _c.b, hash(i, 614) < 0.3 ? MURO.gastado : MURO.revoque); this._zoc(i, zoc); }
+  vestir(i, { tipo, tono, zoc, balcones, muro }) { const b = this.obra[i]; b.tipo = tipo; b.balcones = balcones; this.aFac.setY(i, tipo); _c.set(tono); this.aTono.setXYZW(i, _c.r, _c.g, _c.b, muro ?? (hash(i, 614) < 0.3 ? MURO.gastado : MURO.revoque)); this._zoc(i, zoc); }
 
+  /** La planta baja del edificio i está modelada aparte: no se le cuelga nada por debajo de y. */
+  desde(i, y) { if (this.obra[i]) this.obra[i].bajo = y; }
   /** El edificio i lleva un frente modelado aparte: no se le cuelga nada. */
   despejar(i) { if (this.obra[i]) this.obra[i].k = 0; }
 
   /** Punto del frente que da a la avenida: r metros hacia la derecha de quien lo mira. */
   _cuelga(que, b, r, y, sale, sx, sy, sz, color = 0xffffff, giro = 0) {
+    if (y < b.bajo) return;
     const lx = -b.k * (b.w / 2 + sale), lz = b.k * r, c = Math.cos(b.yaw), s = Math.sin(b.yaw), x = b.x + lx * c + lz * s, z = b.z - lx * s + lz * c, Y = b.y + y + Math.min(1, y / b.h) * (relieve.at(b.x, b.z) - relieve.at(x, z));
     _m.compose(_p.set(x, Y, z), _q.setFromEuler(_e.set(0, b.yaw - (b.k * Math.PI) / 2 + giro, 0)), _s.set(sx, sy, sz)); this.lista[que].push({ x, z, m: _m.toArray(), c: new THREE.Color(color) });
   }

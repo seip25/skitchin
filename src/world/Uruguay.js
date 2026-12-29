@@ -9,6 +9,7 @@ import { calzada } from './Calzada.js';
 import { CerroRambla, ramblaCerro } from './CerroRambla.js';
 import { avenidaTeja, LaTeja } from './LaTeja.js';
 import { avenidaMolino, PasoMolino } from './PasoMolino.js';
+import { avenida18, DieciochoDeJulio } from './DieciochoDeJulio.js';
 import { callesBajas, huecoMolino, Viaducto } from './Viaducto.js';
 import { arboleda } from './arboles/Arboleda.js';
 import { canvasTexture, makeCanvas } from './ProceduralTextures.js';
@@ -41,6 +42,7 @@ export function realStage(id) {
   if (id === 'cerro') { bridgeCerro(R); avenidaCerro(R); ramblaCerro(R); } // puente sobre los Accesos, avenida, Grecia y la rambla
   if (id === 'lateja') avenidaTeja(R);
   if (id === 'pasomolino') avenidaMolino(R);
+  if (id === 'centro') avenida18(R);
   return (cache[id] = R);
 }
 
@@ -76,7 +78,7 @@ export class RealCity {
     this.plain = new THREE.Mesh(new THREE.CircleGeometry(4200, 48).rotateX(-Math.PI / 2), this._plainMat()); this.plain.position.y = -0.05; this.plain.layers.set(LAYER_NO_REFLECT); this.group.add(this.plain);
     this.time = { value: 0 }; this.wet = { value: 0 }; this.night = { value: 0 };
     this.horizonCol = { value: new THREE.Color(0x9ab0c4) };
-    this.water = this._water(); this.pbr = vertexPBR(); this.puente = new CerroPuente(this); this.avenida = new CerroAvenida(this); this.rambla = new CerroRambla(this); this.teja = new LaTeja(this); this.viaducto = new Viaducto(this); this.molino = new PasoMolino(this);
+    this.water = this._water(); this.pbr = vertexPBR(); this.puente = new CerroPuente(this); this.avenida = new CerroAvenida(this); this.rambla = new CerroRambla(this); this.teja = new LaTeja(this); this.viaducto = new Viaducto(this); this.molino = new PasoMolino(this); this.julio = new DieciochoDeJulio(this);
     this.farU = { uSun: env.mtnUniforms.uSun, uSunCol: env.mtnUniforms.uSunCol, uHaze: env.mtnUniforms.uHaze, uHazeAmt: env.hazeAmt, uFlash: env.mtnUniforms.uFlash, uNight: this.night };
     this.far = new THREE.ShaderMaterial({ // hitos lejanos: calima propia para que El Cerro y el Palacio Legislativo se vean desde la largada
       side: THREE.DoubleSide, uniforms: this.farU,
@@ -199,8 +201,8 @@ export class RealCity {
     this.people = R.avenida ? GENTE : null; this.avenida.on = !!R.avenida; this.avenida.shown = undefined;
     if (this.puente.on) this.puente.build(R); if (this.viaducto.on) this.viaducto.build(R);
     if (R.avenida) { this.avenida.build(R); if (this.look) this.avenida.setLook(this.look); }
-    this.rambla.on = stage.id === 'cerro'; this.teja.on = stage.id === 'lateja'; this.molino.on = stage.id === 'pasomolino';
-    for (const z of [this.rambla, this.teja, this.molino]) if (z.on) { z.build(R); this.people = [...(this.people ?? []), ...z.people]; if (this.look) z.setLook(this.look); }
+    this.rambla.on = stage.id === 'cerro'; this.teja.on = stage.id === 'lateja'; this.molino.on = stage.id === 'pasomolino'; this.julio.on = stage.id === 'centro';
+    for (const z of [this.rambla, this.teja, this.molino, this.julio]) if (z.on) { z.build(R); this.people = [...(this.people ?? []), ...z.people]; if (this.look) z.setLook(this.look); }
     this.frentes.cerrar(n); // después de que cada barrio vistió sus frentes
   }
 
@@ -888,7 +890,7 @@ export class RealCity {
   /** Nombre de la próxima esquina. */
   corner(id, s) { const n = realStage(id).names; let r = ''; for (const [at, name] of n) if (at > s - 8) { if (at - s < 260) r = name; break; } return r; }
   setLook(look) {
-    this.look = look; this.avenida.setLook(look); this.rambla.setLook(look); this.teja.setLook(look); this.molino.setLook(look);
+    this.look = look; this.avenida.setLook(look); this.rambla.setLook(look); this.teja.setLook(look); this.molino.setLook(look); this.julio.setLook(look);
     this.wet.value = look.wet;
     this.night.value = look.lamps;
     this.horizonCol.value.copy(look.horizon);
@@ -898,7 +900,7 @@ export class RealCity {
   update(cam, time) {
     if (!this.group.visible) return;
     this.frentes.update(cam); if (this.puente.on) this.puente.update(Math.min(0.05, Math.max(0, time - (this.last ?? time))), cam); if (this.viaducto.on) this.viaducto.update(Math.min(0.05, Math.max(0, time - (this.last ?? time))), cam); this.last = time;
-    if (this.avenida.on) this.avenida.update(cam); if (this.rambla.on) this.rambla.update(cam, time); if (this.teja.on) this.teja.update(cam, time); if (this.molino.on) this.molino.update(cam, time);
+    if (this.avenida.on) this.avenida.update(cam); if (this.rambla.on) this.rambla.update(cam, time); if (this.teja.on) this.teja.update(cam, time); if (this.molino.on) this.molino.update(cam, time); if (this.julio.on) this.julio.update(cam, time);
     this.time.value = time % 900;
     this.plain.position.x = cam.x; this.plain.position.z = cam.z;
     if (this.lighthouseBeam) this.lighthouseBeam.rotation.y = time * 0.65;

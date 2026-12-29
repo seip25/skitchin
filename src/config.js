@@ -52,6 +52,6 @@ export const STAGES = [
       oneWay: [700, 1154], slab: [-60, 140, 226, 1030], cordon: [575, 3330], singleLine: true }, // mano única entre la rotonda y la segunda estación; tramos de hormigón
     { id: 'lateja', name: 'LA TEJA', length: 2750, fogScale: 0.62, urban: 0.9, grass: 0.2, shops: 0.22, ground: 0x4a4c43, verge: [92, 1936], cordon: [180, 2750], slab: [-200, 1060, 1e6, 1e6], singleLine: true }, // sale del puente de los Accesos y llega a donde empieza Paso Molino
     { id: 'pasomolino', name: 'PASO MOLINO', length: 4800, fogScale: 0.75, urban: 1, shops: 0.5, ground: 0x4b4c48, singleLine: true, angosto: VIADUCTO },
-    { id: 'centro', name: '18 DE JULIO', length: 3400, fogScale: 0.85, urban: 1, shops: 0.85, ground: 0x4d4d4b },
+    { id: 'centro', name: '18 DE JULIO', length: 3400, fogScale: 0.85, urban: 1, shops: 0.85, ground: 0x4d4d4b, singleLine: true, ciclovia: [1062, 1092, 1.35] }, // la ciclovía va por el medio desde Carlos Quijano hasta el Obelisco
   ].map((s) => ({ lanes: 2, ...s, real: true, unit: 'KM', mountains: null, tree: s.tree ?? 'leafy', towers: 0, density: 0, hills: 0, rail: false, exits: ['Centro'] })),
 ];
