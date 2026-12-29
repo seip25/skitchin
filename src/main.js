@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { relieve } from './world/Relieve.js'; // primero: prepara los shaders de Three antes de crear materiales
 import { STAGES } from './config.js';
 import { clamp, damp } from './utils/math.js';
-import { Settings } from './core/Settings.js';
+import { LINEAS, LINEAS_MIN, Settings } from './core/Settings.js';
+import { LOD } from './utils/lod.js';
 import { Graficos } from './core/Equipo.js';
 import { Input } from './core/Input.js';
 import { GameAudio } from './core/Audio.js';
@@ -69,6 +70,7 @@ class Game {
     this.reflection = new PlanarReflection(renderer, scene, this.road.uniforms); this.street = new StreetProbe(renderer, scene, this.road.uniforms); this.street.hidden = [this.traffic.group];
     this.post = new PostProcessing(renderer, scene, this.camera, this.settings);
     this.hud = new HUD(renderer, scene, this.rig.mirror, this.road.uniforms); this.panel = new SettingsPanel(this.settings, this.graficos);
+    if (this.graficos.movil) this.graficos.observa((g) => { const b = g.nivel === 'baja'; LOD.cerca = b ? 0.5 : 0.65; this.reflection.cada = b ? 3 : 2; this.hud.cada = b ? 4 : 3; }); // pantalla chica: se ahorra donde no se ve
     this.touch = new TouchControls(this.input); addEventListener('touchstart', () => { this.coarse = true; }, { once: true, passive: true, capture: true }); // portátiles con pantalla táctil
 
     // Los SpotLight/PointLight deben iluminar todas las capas.
@@ -84,7 +86,7 @@ class Game {
     });
     s.watch('rain', () => this._water()); s.watch('puddles', () => this._water()); s.watch('hour', () => this._look()); s.watch('sky', () => this._look());
     s.watch('reflections', (v) => { this.reflection.setScale(v); this.street.setSize(v >= 0.6 ? 192 : 96); this.street.every = v >= 0.6 ? 3 : 5; });
-    s.watch('scale', () => { this.dyn = 1; this.ceil = 1; this.resize(); }); s.watch('adaptive', (v) => { if (!v) { this.dyn = 1; this.resize(); } });
+    s.watch('scale', () => { this.dyn = 1; this.ceil = 1; if (!this.graficos.aplicando) this.inutil = false; this.previo = 0; this.resize(); }); s.watch('adaptive', (v) => { if (!v) { this.dyn = 1; this.resize(); } });
     addEventListener('resize', () => this.resize());
     this.env.onThunder = (d) => this.audio.thunder(d); this.traffic.onHonk = () => this.audio.honk(); this.crossings.onScare = (f) => { this.audio.scare(); this.globos.dice('susto', f.rig.root); }; this.bicis.onRoce = () => this.audio.scare(); this.rivals.onPelea = (r, o, ko, d) => { if (d < 22) { this.audio.punch(true); if (ko) this.weather.burst(o.rider.root.position, 30, 1); } if (ko) r.festeja = 1.6; if (ko && d < 60) this.globos.dice('rival', r.rider.root); if (ko && d < 90) this.hud.toast(`${r.name} TIRÓ A ${o.name}`, 0, 1); }; this.rivals.onColgado = (r) => { this.player.stamina = Math.min(100, this.player.stamina + 25); this.audio.hitch(); this.hud.toast(`¡${r.name} SE COLGÓ!${this.coarse ? '' : ' · F: GOLPE'}`, 0, 1); };
     this.oficios.onSusto = (f) => { this.audio.scare(); this.globos.dice('susto', f.rig.root); }; this.oficios.onDice = (t, de) => { this.globos.dice(t, de); if (t === 'poli') this.audio.silbato(); };
@@ -100,7 +102,7 @@ class Game {
     this.ley.onFin = (como, q, m) => { const p = this.player; if (q !== p) { if (como === 'multa') this.hud.toast(`MULTARON A ${q.name}`, 0, 1); return; } if (como === 'multa') { this.audio.silbato(); this.hud.toast('¡MULTA! −500', 0, 1); } else if (como === 'zafo') { this.audio.perfect(); p.addScore(400, 'LOS PERDISTE'); } else if (como === 'disimulo') p.addScore(150, 'TE HICISTE EL DISTRAÍDO'); };
     this.life.onSusto = (f) => this.globos.dice('susto', f.rig.root); this.life.onSteal = (v) => { this.audio.scare(); if (v) this.globos.dice('robo', v.rig.root); this.hud.toast('¡LE ARREBATARON EL CELULAR!', 0, 1); }; this.life.onRescue = () => this.audio.punch(true); this.audio.onSong = (s) => this.hud.toast(`♪ ${s.name}`, 0, 1);
 
-    this.time = 0; this.state = 'menu'; this.level = 0; this.stageIndex = +(query.get('stage') ?? STAGES.findIndex((s) => s.id === 'lateja')) % STAGES.length; this.fps = 60; this.acc = { t: 0, n: 0 };
+    this.time = 0; this.state = 'menu'; this.level = 0; this.stageIndex = +(query.get('stage') ?? STAGES.findIndex((s) => s.id === 'lateja')) % STAGES.length; this.fps = 60; this.muestras = []; this.acc = { t: 0, n: 0 };
     await say('CLIMA…'); this._menu(); this.load(this.stageIndex); this.resize();
     this.step(0.016); this.render(0.016);
     $('play').disabled = false; $('play').textContent = 'CORRER'; $('play').focus();
@@ -123,7 +125,7 @@ class Game {
       const skyKey = (this.stage.hours?.[hour] ? this.stage.id : '') + hour + sky, bake = skyKey !== this.skyBakeKey; this.skyBakeKey = skyKey;
       this.env.setLook(look, bake);
       for (const x of [this.roadside, this.traffic, this.crossings, this.oficios, this.weather, this.uruguay]) x.setLook(look);
-      this.road.uniforms.uWet.value = look.wet; s.factor = { rain: look.rain, puddles: look.puddles }; this._water(); this.street.reset();
+      this.road.uniforms.uWet.value = look.wet; this.reflection.setSeco(look.wet === 0); s.factor = { rain: look.rain, puddles: look.puddles }; this._water(); this.street.reset();
     }
     this._syncMenu();
   }
@@ -253,13 +255,26 @@ class Game {
 
   /** Resolución dinámica: baja rápido si no llega a 60, sube despacio y recuerda el techo que falló. */
   _adapt(raw) {
-    if (raw > 0.25) return; const a = this.acc; a.t += raw; a.n++; if (a.t < 1) return; const ms = (a.t / a.n) * 1000; this.fps = Math.round(1000 / ms); a.t = a.n = 0; this.panel.stats(this.fps, this.pr / Math.min(devicePixelRatio, 2), this.renderer.info.render);
+    if (raw > 0.25) return; const a = this.acc; a.t += raw; a.n++; if (this.graficos.movil) this.muestras.push(raw); if (a.t < 1) return; const ms = (a.t / a.n) * 1000; this.fps = Math.round(1000 / ms); a.t = a.n = 0; this.panel.stats(this.fps, this.renderer.domElement, this.renderer.info.render);
+    if (this.graficos.movil) return this._adaptMovil();
     if (this.state === 'race' && this.time > 6) { const n = this.graficos.medir(ms, this.dyn); if (n) this.hud.toast(`GRÁFICOS: ${n.toUpperCase()}`, 0, 1); }
     if (!this.settings.get('adaptive') || this.state === 'paused') return;
     if (ms > 18.6 && this.dyn > 0.42) { this.ceil = this.dyn * 0.97; this.dyn = Math.max(0.42, this.dyn * clamp(17 / ms, 0.72, 0.94)); this.good = 0; this.resize(); } else if (ms < 17.4) { this.good = (this.good ?? 0) + 1; if (this.good > 7 && this.dyn < this.ceil * 0.96) { this.dyn = Math.min(this.ceil, this.dyn * 1.07); this.good = 0; this.resize(); } if (this.good > 45) { this.ceil = 1; this.good = 0; } }
   }
+  /**
+   * En el celular se busca que la imagen quede nítida: se mide sólo corriendo, con el cuadro típico (los tirones de carga no cuentan), y si al bajar
+   * un paso no se gana velocidad es que el límite no son los puntos: se vuelve atrás y no se insiste.
+   */
+  _adaptMovil() {
+    const m = this.muestras.sort((a, b) => a - b), ms = m[m.length >> 1] * 1000; this.muestras = []; if (this.state !== 'race' || this.time < 6) return;
+    const n = this.graficos.medir(ms, this.dyn, this.pr <= this.piso * 1.02 || this.inutil); if (n) { this.previo = 0; this.hud.toast(`GRÁFICOS: ${n.toUpperCase()}`, 0, 1); return; }
+    if (!this.settings.get('adaptive')) return;
+    if (this.previo) { if (++this.espera < 3) return; if (ms > this.previo * 0.93) { this.dyn = this.dynAntes; this.inutil = true; this.resize(); } this.previo = 0; return; }
+    if (ms > 24 && !this.inutil && this.pr > this.piso * 1.02) { this.lentos = (this.lentos ?? 0) + 1; if (this.lentos < 3) return; this.lentos = 0; this.previo = ms; this.espera = 0; this.dynAntes = this.dyn; this.dyn *= 0.86; this.resize(); } else this.lentos = 0;
+  }
   resize() {
-    if (!this.post || !this.stage) return; const w = innerWidth, h = innerHeight; this.pr = Math.min(devicePixelRatio, 2, Math.max(0.35, this.settings.get('scale') * (this.dyn ?? 1)));
+    if (!this.post || !this.stage) return; const w = innerWidth, h = innerHeight, corta = Math.min(w, h), movil = this.graficos.movil; this.piso = movil ? Math.min(devicePixelRatio, LINEAS_MIN / corta) : 0.35;
+    this.pr = Math.min(devicePixelRatio, movil ? 3 : 2, Math.max(this.piso, this.settings.get('scale') * (movil ? LINEAS / corta : 1) * (this.dyn ?? 1)));
     this.renderer.setPixelRatio(this.pr); this.renderer.setSize(w, h, false); this.post.setSize(w, h); this.reflection.setSize(w * this.pr, h * this.pr);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.hud.layout(w, h);
   }

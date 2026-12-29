@@ -12,7 +12,7 @@ const ICON = {
 /** Telemetría en DOM + retrovisor en vivo dibujado en un recorte del canvas. */
 export class HUD {
   constructor(renderer, scene, mirrorCam, roadUniforms) {
-    this.renderer = renderer; this.scene = scene; this.cam = mirrorCam; this.u = roadUniforms; this.frame = 0; this.cache = {};
+    this.renderer = renderer; this.scene = scene; this.cam = mirrorCam; this.u = roadUniforms; this.frame = 0; this.cada = 2; this.cache = {};
     this.cam.layers.set(LAYER_WORLD); this.cam.layers.enable(LAYER_NO_REFLECT); // sin la capa del jugador
     this.target = new THREE.WebGLRenderTarget(512, 150, { type: THREE.HalfFloatType, samples: 2 });
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
@@ -32,10 +32,10 @@ export class HUD {
     this.mirrorEl = $('mirror'); this.toasts = $('toasts');
   }
 
-  /** Render de la cámara trasera (un frame sí, uno no) y composición sobre la imagen final. */
+  /** Render de la cámara trasera (uno de cada `cada` cuadros) y composición sobre la imagen final. */
   renderMirror() {
     const r = this.renderer, on = this.u.uPlanarOn.value, su = r.shadowMap.needsUpdate;
-    if (this.frame++ % 2 === 0) { this.u.uPlanarOn.value = 0; r.shadowMap.needsUpdate = false; r.setRenderTarget(this.target); r.clear(); r.render(this.scene, this.cam); r.setRenderTarget(null); this.u.uPlanarOn.value = on; r.shadowMap.needsUpdate = su; }
+    if (this.frame++ % this.cada === 0) { this.u.uPlanarOn.value = 0; r.shadowMap.needsUpdate = false; r.setRenderTarget(this.target); r.clear(); r.render(this.scene, this.cam); r.setRenderTarget(null); this.u.uPlanarOn.value = on; r.shadowMap.needsUpdate = su; }
     const b = this.rect; if (!b) return; const H = this.H;
     r.setRenderTarget(null); const ac = r.autoClear; r.autoClear = false; r.setViewport(b.x, H - b.y - b.h, b.w, b.h); r.render(this.qScene, this.qCam); r.setViewport(0, 0, this.W, H); r.autoClear = ac;
   }

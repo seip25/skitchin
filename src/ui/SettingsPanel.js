@@ -33,5 +33,5 @@ export class SettingsPanel {
     this.fps = el.querySelector('#fps');
   }
   toggle() { this.el.hidden = !this.el.hidden; }
-  stats(fps, scale, info) { if (!this.el.hidden) this.fps.textContent = `${fps} FPS · ${Math.round(scale * 100)}% · ${info.calls} draws · ${(info.triangles / 1000).toFixed(0)}k tris`; }
+  stats(fps, lienzo, info) { if (!this.el.hidden) this.fps.textContent = `${fps} FPS · ${lienzo.width}×${lienzo.height} · ${info.calls} draws · ${(info.triangles / 1000).toFixed(0)}k tris`; }
 }

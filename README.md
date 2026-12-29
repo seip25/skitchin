@@ -150,6 +150,8 @@ export const ASSETS = {
 
 Al arrancar, el juego mira la placa de video, si es celular o PC y cuántos núcleos y memoria hay, y elige el nivel de gráficos (`src/core/Equipo.js`). Si en carrera no alcanza ni bajando la resolución, baja un nivel solo y lo recuerda una semana. Con `auto`, `baja`, `media`, `alta` o `ultra` en el panel se cambia a mano y queda guardado. No se envía ningún dato: se decide en el navegador.
 
+En celulares la resolución se cuenta en puntos reales de la pantalla y nunca baja de 540 en el lado corto: ahí frena el procesador, no los puntos, así que se ahorra en reflejos, espejo y detalle lejano. Si achicar la imagen no acelera, vuelve atrás. El panel de ajustes muestra los FPS y la resolución en uso.
+
 `H` abre el panel: hora, clima, sombras, oclusión ambiental, reflejos, lluvia, charcos, bloom, gotas en el lente, resolución, SMAA, volumen, música y canción, todo en tiempo real. Con *Resolución dinámica* activa, el juego baja la resolución interna si no llega a 60 FPS y la recupera cuando sobra margen.
 
 Parámetros de URL: `?q=baja|media|alta|ultra` (calidad fija, sin detección), `?stage=0…7` (mapa; sin él arranca en La Teja), `?hora=amanecer|dia|atardecer|noche`, `?clima=despejado|nublado|lluvia|tormenta`, `?manual` (sin bucle, para depurar con `__game.step(dt)` y `__game.render(dt)`).

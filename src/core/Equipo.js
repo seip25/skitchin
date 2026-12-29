@@ -15,7 +15,10 @@ export function limpia(crudo) {
 export function nivel(gpu, { movil = false, nucleos = 8, memoria = 8 } = {}) {
   const g = gpu.toLowerCase(); let n;
   if (/swiftshader|llvmpipe|softpipe|basic render|software/.test(g)) return 'baja'; // sin placa: dibuja el procesador
-  if (movil) return num(g, /adreno (\d{3})/) >= 730 || num(g, /mali-g(\d{3})/) >= 710 || /immortalis|xclipse 9/.test(g) ? 'media' : 'baja';
+  if (movil) { // la serie 8 de Adreno arranca de nuevo por abajo: un 810 rinde menos que un 740
+    const a = num(g, /adreno (\d{3})/), m = num(g, /mali-g(\d{2,3})/); if (/powervr/.test(g)) return 'baja'; if (/immortalis|xclipse 9|apple/.test(g) || a >= 825 || (a >= 740 && a < 800) || m >= 710) return 'alta';
+    return a >= 800 || a >= 710 || (a >= 640 && a < 700) || m >= 610 || (m >= 76 && m < 100) || !(a || m) ? 'media' : 'baja';
+  }
   if ((n = num(g, /rtx (?:a|pro )?(\d{4})/))) n = n >= 3000 && n % 100 >= 70 ? 'ultra' : 'alta';
   else if ((n = num(g, /gtx (\d{3,4})/))) n = n >= 1060 || n === 970 || n === 980 ? 'alta' : n >= 950 ? 'media' : 'baja';
   else if (/geforce (gt|mx|\d)|quadro|nvs/.test(g)) n = 'baja';
@@ -44,11 +47,11 @@ export class Graficos {
     this.oyentes = []; this._reinicia(); let g = {}; try { g = JSON.parse(localStorage.getItem(CLAVE)) ?? {}; } catch { /* sin almacenamiento: arranca de cero */ }
     if (PRESET_NAMES.includes(forzado)) this._pone(forzado, forzado);
     else if (PRESET_NAMES.includes(g.modo)) this._pone(g.modo, g.modo);
-    else this._pone('auto', g.gpu === this.gpu && Date.now() - g.t < SEMANA && PRESET_NAMES.includes(g.nivel) ? g.nivel : this.detectado); // lo que aprendió en esta misma placa
+    else this._pone('auto', g.gpu === this.gpu && (!this.movil || g.v === 2) && Date.now() - g.t < SEMANA && PRESET_NAMES.includes(g.nivel) ? g.nivel : this.detectado); // lo que aprendió en esta misma placa
     settings.watch('*', (k) => { if (!this.aplicando && this.claves.has(k)) { this.modo = 'mano'; this._avisa(); } }); // tocó un ajuste suelto: manda el jugador
   }
   _reinicia() { this.mal = 0; this.antes = 0; this.probado = false; }
-  _pone(modo, cual) { this.modo = modo; this.nivel = cual; this.aplicando = true; this.claves = new Set(this.settings.preset(cual)); this.aplicando = false; this._avisa(); }
+  _pone(modo, cual) { this.modo = modo; this.nivel = cual; this.aplicando = true; this.claves = new Set(this.settings.preset(cual, this.movil)); this.aplicando = false; this._avisa(); }
   _avisa() { for (const f of this.oyentes) f(this); }
   _guarda(o) { try { localStorage.setItem(CLAVE, JSON.stringify(o)); } catch { /* modo privado */ } }
   observa(f) { this.oyentes.push(f); f(this); }
@@ -57,11 +60,11 @@ export class Graficos {
   elegir(modo) { this._reinicia(); this._guarda({ modo }); this._pone(modo, modo === 'auto' ? this.detectado : modo); }
 
   /** Una vez por segundo en carrera. Si la resolución dinámica ya no alcanza, baja un nivel; si eso no ayudó, el límite no es la placa y vuelve. */
-  medir(ms, dyn) {
+  medir(ms, dyn, piso = false) {
     if (this.modo !== 'auto' || this.probado) return null;
-    this.mal = ms > 21 && dyn < 0.6 ? this.mal + 1 : 0; if (this.mal < 4) return null; this.mal = 0; const i = PRESET_NAMES.indexOf(this.nivel);
-    if (this.antes && ms > this.antes * 0.92) { this.probado = true; this._pone('auto', PRESET_NAMES[i + 1]); this._guarda({ modo: 'auto', gpu: this.gpu, nivel: this.nivel, t: Date.now() }); return null; }
+    this.mal = (this.movil ? ms > 27 && piso : ms > 21 && dyn < 0.6) ? this.mal + 1 : 0; if (this.mal < 4) return null; this.mal = 0; const i = PRESET_NAMES.indexOf(this.nivel);
+    if (this.antes && ms > this.antes * 0.92) { this.probado = true; this._pone('auto', PRESET_NAMES[i + 1]); this._guarda({ modo: 'auto', gpu: this.gpu, nivel: this.nivel, v: 2, t: Date.now() }); return null; }
     if (i <= 0) { this.probado = true; return null; }
-    this.antes = ms; this._pone('auto', PRESET_NAMES[i - 1]); this._guarda({ modo: 'auto', gpu: this.gpu, nivel: this.nivel, t: Date.now() }); return this.nivel;
+    this.antes = ms; this._pone('auto', PRESET_NAMES[i - 1]); this._guarda({ modo: 'auto', gpu: this.gpu, nivel: this.nivel, v: 2, t: Date.now() }); return this.nivel;
   }
 }

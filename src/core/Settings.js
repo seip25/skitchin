@@ -5,6 +5,17 @@ const PRESETS = {
   alta: { shadows: 2048, rain: 1, ao: 2, reflections: 0.65, bloom: 1, scale: 1, smaa: true },
   ultra: { shadows: 4096, rain: 1, ao: 3, reflections: 1, bloom: 1, scale: 1.5, smaa: true },
 };
+/*
+ * En el celular manda el procesador: dibujar menos puntos casi no acelera, así que la imagen queda nítida y se ahorra en lo demás.
+ * Ahí `scale` 1 son LINEAS puntos en el lado corto de la pantalla, sea cual sea su densidad.
+ */
+export const LINEAS = 720, LINEAS_MIN = 540;
+const PRESETS_MOVIL = {
+  baja: { shadows: 1024, rain: 0.5, ao: 0, reflections: 0.35, bloom: 0.9, scale: 0.9, smaa: true },
+  media: { shadows: 1024, rain: 0.75, ao: 0, reflections: 0.4, bloom: 1, scale: 1.05, smaa: true },
+  alta: { shadows: 2048, rain: 1, ao: 1, reflections: 0.5, bloom: 1, scale: 1.25, smaa: true },
+  ultra: { shadows: 2048, rain: 1, ao: 2, reflections: 0.65, bloom: 1, scale: 1.5, smaa: true },
+};
 
 export class Settings {
   constructor() {
@@ -45,6 +56,6 @@ export class Settings {
     if (k !== '*') f(this.values[k]);
   }
   /** Aplica un nivel y devuelve las claves que toca. */
-  preset(name) { for (const [k, v] of Object.entries(PRESETS[name])) this.set(k, v); return Object.keys(PRESETS[name]); }
+  preset(name, movil = false) { const P = (movil ? PRESETS_MOVIL : PRESETS)[name]; for (const [k, v] of Object.entries(P)) this.set(k, v); return Object.keys(P); }
 }
 export const PRESET_NAMES = Object.keys(PRESETS);

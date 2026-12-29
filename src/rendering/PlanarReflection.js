@@ -10,14 +10,16 @@ export class PlanarReflection {
     this.renderer = renderer; this.scene = scene; this.u = uniforms;
     this.camera = new THREE.PerspectiveCamera(); this.camera.layers.set(LAYER_WORLD); this.camera.layers.enable(LAYER_PLAYER);
     this.target = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, stencilBuffer: false });
-    uniforms.uPlanarTex.value = this.target.texture; this.scale = 0.5;
+    uniforms.uPlanarTex.value = this.target.texture; this.scale = 0.5; this.seco = false; this.cada = 1; this.n = 0;
     this._p = new THREE.Vector3(); this._t = new THREE.Vector3(); this._r = new THREE.Matrix4(); this._pl = new THREE.Plane(); this._c = new THREE.Vector4(); this._q = new THREE.Vector4(); this._n = new THREE.Vector3(0, 1, 0);
   }
   setSize(w, h) { this.w = w; this.h = h; const s = Math.max(this.scale, 0.1); this.target.setSize(Math.max(8, Math.round(w * s)), Math.max(8, Math.round(h * s))); }
-  setScale(s) { this.scale = s; this.u.uPlanarOn.value = s > 0 ? 1 : 0; if (this.w) this.setSize(this.w, this.h); }
+  /** Con el piso seco el asfalto no refleja nada: no se dibuja. */
+  setSeco(v) { this.seco = v; this.setScale(this.scale); }
+  setScale(s) { this.scale = s; this.n = 0; this.u.uPlanarOn.value = s > 0 && !this.seco ? 1 : 0; if (this.w) this.setSize(this.w, this.h); }
 
   render(cam) {
-    if (this.scale <= 0) return;
+    if (this.scale <= 0 || this.seco || this.n++ % this.cada) return; // cada > 1: se reusa el reflejo anterior con su propia matriz, así no patina
     const v = this.camera, p = this._p.setFromMatrixPosition(cam.matrixWorld); if (p.y < 0.05) return;
     this._r.extractRotation(cam.matrixWorld);
     // Cámara virtual: posición, objetivo y "arriba" espejados respecto del suelo.
