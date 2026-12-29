@@ -3,6 +3,7 @@ import { relieve } from './world/Relieve.js'; // primero: prepara los shaders de
 import { STAGES } from './config.js';
 import { clamp, damp } from './utils/math.js';
 import { Settings } from './core/Settings.js';
+import { Graficos } from './core/Equipo.js';
 import { Input } from './core/Input.js';
 import { GameAudio } from './core/Audio.js';
 import { CameraRig } from './core/CameraRig.js';
@@ -53,8 +54,7 @@ class Game {
     setAnisotropy(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
 
     this.settings = new Settings(); this.input = new Input(); this.audio = new GameAudio(this.settings);
-    this.coarse = matchMedia('(pointer: coarse)').matches; if (this.coarse) this.settings.preset('baja');
-    if (query.has('q')) this.settings.preset(query.get('q'));
+    this.coarse = matchMedia('(pointer: coarse)').matches; this.graficos = new Graficos(this.settings, renderer.getContext(), query.get('q')); // según la placa y si es celular
     if (HOUR_NAMES.includes(query.get('hora'))) this.settings.set('hour', query.get('hora')); if (SKY_NAMES.includes(query.get('clima'))) this.settings.set('sky', query.get('clima'));
     this.skyRoll = rollSky();
 
@@ -68,7 +68,7 @@ class Game {
 
     this.reflection = new PlanarReflection(renderer, scene, this.road.uniforms); this.street = new StreetProbe(renderer, scene, this.road.uniforms); this.street.hidden = [this.traffic.group];
     this.post = new PostProcessing(renderer, scene, this.camera, this.settings);
-    this.hud = new HUD(renderer, scene, this.rig.mirror, this.road.uniforms); this.panel = new SettingsPanel(this.settings);
+    this.hud = new HUD(renderer, scene, this.rig.mirror, this.road.uniforms); this.panel = new SettingsPanel(this.settings, this.graficos);
     this.touch = new TouchControls(this.input); addEventListener('touchstart', () => { this.coarse = true; }, { once: true, passive: true, capture: true }); // portátiles con pantalla táctil
 
     // Los SpotLight/PointLight deben iluminar todas las capas.
@@ -100,7 +100,7 @@ class Game {
     this.ley.onFin = (como, q, m) => { const p = this.player; if (q !== p) { if (como === 'multa') this.hud.toast(`MULTARON A ${q.name}`, 0, 1); return; } if (como === 'multa') { this.audio.silbato(); this.hud.toast('¡MULTA! −500', 0, 1); } else if (como === 'zafo') { this.audio.perfect(); p.addScore(400, 'LOS PERDISTE'); } else if (como === 'disimulo') p.addScore(150, 'TE HICISTE EL DISTRAÍDO'); };
     this.life.onSusto = (f) => this.globos.dice('susto', f.rig.root); this.life.onSteal = (v) => { this.audio.scare(); if (v) this.globos.dice('robo', v.rig.root); this.hud.toast('¡LE ARREBATARON EL CELULAR!', 0, 1); }; this.life.onRescue = () => this.audio.punch(true); this.audio.onSong = (s) => this.hud.toast(`♪ ${s.name}`, 0, 1);
 
-    this.time = 0; this.state = 'menu'; this.level = 0; this.stageIndex = +(query.get('stage') ?? 0) % STAGES.length; this.fps = 60; this.acc = { t: 0, n: 0 };
+    this.time = 0; this.state = 'menu'; this.level = 0; this.stageIndex = +(query.get('stage') ?? STAGES.findIndex((s) => s.id === 'lateja')) % STAGES.length; this.fps = 60; this.acc = { t: 0, n: 0 };
     await say('CLIMA…'); this._menu(); this.load(this.stageIndex); this.resize();
     this.step(0.016); this.render(0.016);
     $('play').disabled = false; $('play').textContent = 'CORRER'; $('play').focus();
@@ -254,6 +254,7 @@ class Game {
   /** Resolución dinámica: baja rápido si no llega a 60, sube despacio y recuerda el techo que falló. */
   _adapt(raw) {
     if (raw > 0.25) return; const a = this.acc; a.t += raw; a.n++; if (a.t < 1) return; const ms = (a.t / a.n) * 1000; this.fps = Math.round(1000 / ms); a.t = a.n = 0; this.panel.stats(this.fps, this.pr / Math.min(devicePixelRatio, 2), this.renderer.info.render);
+    if (this.state === 'race' && this.time > 6) { const n = this.graficos.medir(ms, this.dyn); if (n) this.hud.toast(`GRÁFICOS: ${n.toUpperCase()}`, 0, 1); }
     if (!this.settings.get('adaptive') || this.state === 'paused') return;
     if (ms > 18.6 && this.dyn > 0.42) { this.ceil = this.dyn * 0.97; this.dyn = Math.max(0.42, this.dyn * clamp(17 / ms, 0.72, 0.94)); this.good = 0; this.resize(); } else if (ms < 17.4) { this.good = (this.good ?? 0) + 1; if (this.good > 7 && this.dyn < this.ceil * 0.96) { this.dyn = Math.min(this.ceil, this.dyn * 1.07); this.good = 0; this.resize(); } if (this.good > 45) { this.ceil = 1; this.good = 0; } }
   }

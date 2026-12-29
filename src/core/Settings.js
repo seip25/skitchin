@@ -44,6 +44,7 @@ export class Settings {
     this.listeners.get(k).push(f);
     if (k !== '*') f(this.values[k]);
   }
-  preset(name) { for (const [k, v] of Object.entries(PRESETS[name])) this.set(k, v); }
+  /** Aplica un nivel y devuelve las claves que toca. */
+  preset(name) { for (const [k, v] of Object.entries(PRESETS[name])) this.set(k, v); return Object.keys(PRESETS[name]); }
 }
 export const PRESET_NAMES = Object.keys(PRESETS);

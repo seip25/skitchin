@@ -16,9 +16,11 @@ const ROWS = [
 
 /** Barra de configuración en vivo (tecla H). */
 export class SettingsPanel {
-  constructor(settings) {
+  constructor(settings, graficos) {
     const el = this.el = document.getElementById('settings'); el.innerHTML = '<header><h2>Ajustes</h2><output id="fps"></output></header>'; const sync = [];
-    const pre = document.createElement('div'); pre.className = 'seg'; for (const n of PRESET_NAMES) { const b = document.createElement('button'); b.type = 'button'; b.textContent = n; b.onclick = () => settings.preset(n); pre.append(b); } el.append(pre);
+    const pre = document.createElement('div'); pre.className = 'seg'; pre.role = 'group'; pre.ariaLabel = 'Gráficos'; for (const n of ['auto', ...PRESET_NAMES]) { const b = document.createElement('button'); b.type = 'button'; b.textContent = n; b.onclick = () => graficos.elegir(n); pre.append(b); }
+    const pie = document.createElement('p'); pie.className = 'equipo'; el.append(pre, pie);
+    graficos.observa((g) => { [...pre.children].forEach((b) => b.setAttribute('aria-pressed', b.textContent === g.modo)); pie.textContent = `${g.movil ? 'Celular' : 'PC'} · ${g.gpu} · ${g.modo === 'auto' ? `automático: ${g.nivel}` : g.modo === 'mano' ? 'a tu gusto' : `fijo: ${g.nivel}`}`; });
     for (const [key, label, def] of ROWS) {
       const row = document.createElement(Array.isArray(def[0]) ? 'div' : 'label'); row.className = 'row'; const name = document.createElement('span'); name.textContent = label; row.append(name);
       if (def === 'bool') { const i = document.createElement('input'); i.type = 'checkbox'; i.onchange = () => settings.set(key, i.checked); sync.push([key, (v) => (i.checked = v)]); row.append(i); }
