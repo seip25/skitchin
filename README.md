@@ -33,10 +33,11 @@ También funciona con gamepad.
 
 El impulso es automático; se juega con dos pulgares, en vertical o apaisado.
 
-- **Izquierda, palanca:** arrastra para girar. Hacia abajo frena; hacia abajo y al costado, derrapa.
-- **Derecha, botón grande:** cambia solo entre `SALTAR`, `ENGANCHAR` (mantén apretado), `SOLTAR` y `TRUCO`.
-- **En el aire:** desliza la palanca para elegir la pirueta, o toca `TRUCO`. `AGARRE` se mantiene apretado.
-- `GOLPE` y `TURBO` aparecen únicamente cuando sirven.
+- **Flechas a los costados**, a media altura: un toque corrige apenas y mantenerlas dobla a fondo.
+- **`FRENAR` y `TURBO`** abajo a la izquierda. Frenar mientras doblas a buena velocidad, derrapa. `TURBO` aparece cuando tienes uno.
+- **`SALTAR` y `GOLPE`** abajo a la derecha.
+- **`AGARRAR`** aparece encima del auto que tienes a mano: con un toque alcanza. Enganchado, `SALTAR` pasa a ser `SOLTAR`.
+- **En el aire:** las flechas giran, `FRENAR` pasa a `MORTAL`, `GOLPE` a `AGARRE` y `SALTAR` a `TRUCO`, que hace uno distinto cada vez.
 
 ## Tránsito
 
@@ -150,7 +151,7 @@ export const ASSETS = {
 
 Al arrancar, el juego mira la placa de video, si es celular o PC y cuántos núcleos y memoria hay, y elige el nivel de gráficos (`src/core/Equipo.js`). Si en carrera no alcanza ni bajando la resolución, baja un nivel solo y lo recuerda una semana. Con `auto`, `baja`, `media`, `alta` o `ultra` en el panel se cambia a mano y queda guardado. No se envía ningún dato: se decide en el navegador.
 
-En celulares la resolución se cuenta en puntos reales de la pantalla y nunca baja de 540 en el lado corto: ahí frena el procesador, no los puntos, así que se ahorra en reflejos, espejo y detalle lejano. Si achicar la imagen no acelera, vuelve atrás. El panel de ajustes muestra los FPS y la resolución en uso.
+En celulares y tablets el juego usa un modo liviano (`src/rendering/Liviano.js`): pinta la escena una sola vez, directo a la pantalla y con el suavizado de bordes de la placa, con materiales más cortos, modelos simples a lo lejos y sin dibujar lo que no entra en la vista. La resolución se cuenta en puntos reales de la pantalla y nunca baja de 560 en el lado corto; con la resolución automática baja si va lento y sube si sobra fuerza. `?liviano=1` lo fuerza en una PC y `?liviano=0` lo apaga en un celular. El panel de ajustes muestra los FPS y la resolución en uso.
 
 `H` abre el panel: hora, clima, sombras, oclusión ambiental, reflejos, lluvia, charcos, bloom, gotas en el lente, resolución, SMAA, volumen, música y canción, todo en tiempo real. Con *Resolución dinámica* activa, el juego baja la resolución interna si no llega a 60 FPS y la recupera cuando sobra margen.
 

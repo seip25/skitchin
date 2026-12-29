@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../../utils/math.js';
 import { STREET, STREET_GLSL } from '../../rendering/StreetProbe.js';
+import { LIVIANO } from '../../rendering/Liviano.js';
 import { CABIN_GLSL } from './cabin.glsl.js';
 import { LIBREA_GLSL } from '../../entities/Libreas.js';
 
@@ -67,6 +68,7 @@ const RIM_GLSL = /* glsl */ `
  *   coat: barniz que refleja la calle de verdad (StreetProbe); cabin: vidrios con el interior del vehículo a la vista.
  */
 export function patchSurface(m, { slots = 0, spin = false, rim = false, coat = false, cabin = null, livery = null } = {}) {
+  const barniz = coat && LIVIANO; if (LIVIANO) coat = false; // liviano: el barniz es un reflejo del cielo sumado al final
   const u = m.userData.u = { uGlowGain: m.userData.glow ?? { value: 1 } };
   if (slots) { u.uSlot = { value: Array.from({ length: slots }, () => new THREE.Color(1, 1, 1)) }; u.uBeam = { value: new THREE.Vector2(1, 1) }; }
   if (spin) u.uRoll = { value: 0 };
@@ -77,7 +79,7 @@ export function patchSurface(m, { slots = 0, spin = false, rim = false, coat = f
       .replace('#include <common>', `#include <common>
         attribute vec3 aMat, aSurf; varying vec3 vMat, vLoc, vLocN; varying vec2 vSurf;
         ${slots ? `uniform vec3 uSlot[${slots}]; uniform vec2 uBeam;` : ''}
-        ${spin ? 'attribute vec3 aSpin; uniform float uRoll; varying vec2 vLens;' : ''} ${coat ? 'varying vec3 vFlat;' : ''} ${cabin ? 'varying vec3 vRay;' : ''}`)
+        ${spin ? 'attribute vec3 aSpin; uniform float uRoll; varying vec2 vLens;' : ''} ${coat ? 'varying vec3 vFlat;' : ''} ${cabin && !LIVIANO ? 'varying vec3 vRay;' : ''}`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         ${spin ? 'float skC = cos(uRoll * aSpin.z), skS = sin(uRoll * aSpin.z); mat2 skR = mat2(skC, skS, -skS, skC); objectNormal.yz = skR * objectNormal.yz;' : ''}`)
       .replace('#include <color_vertex>', `#include <color_vertex>
@@ -92,17 +94,22 @@ export function patchSurface(m, { slots = 0, spin = false, rim = false, coat = f
           skP = instanceMatrix * skP;
         #endif
         vFlat = (modelMatrix * skP).xyz;` : ''}
-        ${cabin ? `vRay = mvPosition.xyz * mat3(modelViewMatrix);
+        ${cabin && !LIVIANO ? `vRay = mvPosition.xyz * mat3(modelViewMatrix);
         #ifdef USE_INSTANCING
           vRay = vRay * mat3(instanceMatrix);
         #endif` : ''}`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vMat, vLoc, vLocN; varying vec2 vSurf; uniform float uGlowGain, uSkin; uniform vec3 uRim;\n${spin ? 'varying vec2 vLens;' : ''}\n${GRAIN_GLSL}\n${coat ? STREET_GLSL : ''}\n${cabin ? CABIN_GLSL : ''}\n${livery ? 'uniform sampler2D uLib; uniform vec3 uLibR;' : ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vMat, vLoc, vLocN; varying vec2 vSurf; uniform float uGlowGain, uSkin; uniform vec3 uRim;\n${spin ? 'varying vec2 vLens;' : ''}\n${GRAIN_GLSL}\n${coat ? STREET_GLSL : ''}\n${cabin ? (LIVIANO ? 'uniform float uLed[64], uLedN, uLedDark;' : CABIN_GLSL) : ''}\n${livery ? 'uniform sampler2D uLib; uniform vec3 uLibR;' : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         float skT = floor(vSurf.x + 0.5), skRough = vMat.x, skMetal = vMat.y, skH = 0.0, skCoat = vSurf.y, skGlow = 1.0; vec3 skIn = vec3(0.0), skTilt = vec3(0.0);
         if (skT < 0.5) skT = skMetal > 0.5 ? 4.0 : skRough > 0.62 ? 5.0 : 0.0;${livery ? LIBREA_GLSL : ''}
+        #ifdef LIVIANO
+        bool skCloth = skT == 1.0; vec3 skN = abs(vLocN); vec2 skU = skN.x > max(skN.y, skN.z) ? vLoc.zy : skN.y > skN.z ? vLoc.xz : vLoc.xy; float skD = log2(max(length(vViewPosition), 0.5));
+        vec4 skA = textureLod(uGrain, skU * (skCloth ? 6.5 : 3.6), skD + (skCloth ? 1.4 : 0.6)), skB = textureLod(uGrain, skU * (skCloth ? 1.7 : 0.62) + 0.37, max(skD - (skCloth ? 0.5 : 1.9), 0.0));
+        #else
         vec3 skW = pow(abs(normalize(vLocN)), vec3(5.0)); skW /= skW.x + skW.y + skW.z;
         bool skCloth = skT == 1.0; vec4 skA = skTri(vLoc * (skCloth ? 6.5 : 3.6), skW), skB = skTri(vLoc * (skCloth ? 1.7 : 0.62) + 0.37, skW);
+        #endif
         if (skCloth) { // trama de hilo + pliegues anchos; la tela nunca brilla parejo
           float fold = abs(skB.b * 2.0 - 1.0); skH = skA.r * 0.0012 + fold * 0.0046 + skA.b * 0.0008;
           skRough = clamp(max(skRough, 0.74) + (skB.g - 0.5) * 0.25 + (skA.r - 0.5) * 0.2, 0.5, 1.0);
@@ -127,7 +134,7 @@ export function patchSurface(m, { slots = 0, spin = false, rim = false, coat = f
             if (k.x >= 0.0 && k.x < uLedN && k.y >= 0.0 && k.y < 7.0) on = mod(floor(uLed[int(k.x)] / exp2(k.y)), 2.0); on *= mix(1.0 - smoothstep(0.32, 0.5, length(fr)), 0.72, smoothstep(0.35, 0.9, px));
             skGlow = uLedDark > 0.5 ? 0.03 + on * 1.6 : 0.42 * (1.0 - on * 0.96); diffuseColor.rgb *= uLedDark > 0.5 ? 0.2 : 1.0 - on * 0.95; }` : ''}` : ''}
         } else { skRough = clamp(skRough + (skB.b - 0.5) * 0.12, 0.03, 1.0); }
-        ${cabin ? `if (skT == 6.0) { // vidrio: se ve la cabina y, del otro lado, la calle
+        ${cabin && LIVIANO ? 'if (skT == 6.0) { diffuseColor.rgb = vec3(0.012, 0.014, 0.015); skMetal = 0.0; skRough = 0.05; skCoat = 0.7; }' : ''}${cabin && !LIVIANO ? `if (skT == 6.0) { // vidrio: se ve la cabina y, del otro lado, la calle
           float far = length(vViewPosition); vec3 rd = normalize(vRay), wd = inverseTransformDirection(normalize(-vViewPosition), viewMatrix), amb = textureLod(uStreet, vec3(0.0, 1.0, 0.0), uStreetA.w).rgb * 0.6 + textureLod(uStreet, vec3(uStreetA.x, 0.25, uStreetA.y), uStreetA.w).rgb * 0.4;
           vec4 cb = cabin(vLoc, rd, amb, uCabLamp, step(far, 60.0)); skIn = (cb.rgb + (cb.a > 0.0 ? streetTap(wd, 1.0) * cb.a * 0.5 : vec3(0.0))) * vec3(0.52, 0.56, 0.55); diffuseColor.rgb = vec3(0.004); skMetal = 0.0; skRough = 0.04; skCoat = 1.0; }` : ''}
         ${coat ? `if (skT == 3.0) { float px = length(fwidth(vLoc)); if (px < 0.012) { vec3 fc = floor(vLoc * 260.0); vec3 fk = fract(sin(vec3(dot(fc, vec3(127.1, 311.7, 74.7)), dot(fc, vec3(269.5, 183.3, 246.1)), dot(fc, vec3(113.5, 271.9, 124.6)))) * 43758.5453) - 0.5; skTilt = fk * 0.34 * (1.0 - smoothstep(0.002, 0.012, px)); } } // escamas de la pintura metalizada` : ''}
@@ -135,18 +142,20 @@ export function patchSurface(m, { slots = 0, spin = false, rim = false, coat = f
           float wetK = uSkin * (0.55 + 0.45 * skB.b); diffuseColor.rgb *= 1.0 - wetK * (skT == 3.0 || skT == 0.0 ? 0.08 : 0.34); skRough = mix(skRough, skRough * 0.5, wetK * (skT == 8.0 || skT == 10.0 ? 0.6 : 0.85)); }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * skRough;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness * skMetal;')
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = skBump(normal, -vViewPosition, skH, faceDirection); normal = normalize(normal + skTilt);')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vColor.rgb * vMat.z * uGlowGain * skGlow + skIn;');
+      .replace('#include <normal_fragment_maps>', LIVIANO ? '#include <normal_fragment_maps>' : '#include <normal_fragment_maps>\nnormal = skBump(normal, -vViewPosition, skH, faceDirection); normal = normalize(normal + skTilt);')
+      .replace('#include <emissivemap_fragment>', LIVIANO ? 'totalEmissiveRadiance += vColor.rgb * min(vMat.z * uGlowGain * skGlow, mix(1.6, 0.8, 1.0 - min(vColor.r, min(vColor.g, vColor.b)) / max(max(vColor.r, max(vColor.g, vColor.b)), 1e-3)));' : 'totalEmissiveRadiance += vColor.rgb * vMat.z * uGlowGain * skGlow + skIn;');
     if (coat) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat *= clamp(skCoat, 0.0, 1.0); material.clearcoatRoughness = clamp(material.clearcoatRoughness + (skB.b - 0.4) * 0.12, 0.03, 1.0); material.clearcoatF0 = vec3(0.065);')
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
         if (uStreetP.w > 0.5) {
           radiance = streetTap(inverseTransformDirection(reflect(-geometryViewDir, geometryNormal), viewMatrix), streetLod(material.roughness));
           clearcoatRadiance = streetTap(inverseTransformDirection(reflect(-geometryViewDir, geometryClearcoatNormal), viewMatrix), streetLod(material.clearcoatRoughness) - 1.0);
         }`);
+    if (barniz) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        { float bf = 1.0 - dotNVms; bf *= bf; bf *= bf; reflectedLight.indirectSpecular += getIBLRadiance(geometryViewDir, normal, 0.07 + 0.25 * skRough) * (0.05 + 0.55 * bf) * clamp(skCoat, 0.0, 1.0); }`);
     if (cabin) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )', '#if 0')); // la luz de freno va dentro de la carrocería: no tiene que encender sus espejos ni su caja
     if (rim) sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', RIM_GLSL);
   };
-  m.customProgramCacheKey = () => `surface-${slots}-${+spin}-${+rim}-${+coat}-${+!!cabin}-${+!!livery}`;
+  m.customProgramCacheKey = () => `surface-${slots}-${+spin}-${+rim}-${+(coat || barniz)}-${+!!cabin}-${+!!livery}`;
   return m;
 }
 
@@ -219,7 +228,7 @@ export function buildingMaterial() {
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = bR;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = bMt;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        normal = skBump(normal, -vViewPosition, bHt, faceDirection); normal = normalize(normal + bTilt.x * cross(normal, viewMatrix[1].xyz) + bTilt.y * viewMatrix[1].xyz);`)
+        ${LIVIANO ? '' : 'normal = skBump(normal, -vViewPosition, bHt, faceDirection);'} normal = normalize(normal + bTilt.x * cross(normal, viewMatrix[1].xyz) + bTilt.y * viewMatrix[1].xyz);`)
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += bGlow;');
   };
   m.customProgramCacheKey = () => 'building';

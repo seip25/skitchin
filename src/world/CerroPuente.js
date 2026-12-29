@@ -193,7 +193,7 @@ export class CerroPuente {
       const tint = [0xf2f2f0, 0x9aa1a8, 0x2b3036, 0x9c2f2b, 0xd9d5cc, 0x35557d];
       all.forEach((l, k) => {
         if (!l) return; const n = k ? 5 : 9, geo = this.geo ??= []; geo[k] ??= whitePaint(bakeModel(l[1].scene, PARKED).geometry);
-        const mesh = this._inst(geo[k], parkedMaterial(KINDS[k]), n), list = [];
+        const mesh = this._inst(geo[k], parkedMaterial(KINDS[k]), n), list = []; mesh.userData.vivo = true;
         for (let i = 0; i < n; i++) { const R = ROADS[(i + k) % 2]; list.push({ R, q: i % 4 < 2 ? 2.6 : -1.4, lat: (hash(i, 61 + k) - 0.5) * 2 * 330, v: 19 + hash(i, 71 + k) * 8 }); mesh.setColorAt(i, new THREE.Color(tint[Math.floor(hash(i, 81 + k) * tint.length)])); }
         this.fleet.push({ mesh, list });
       });

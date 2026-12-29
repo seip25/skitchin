@@ -7,6 +7,7 @@ import { box, cyl, merge, part, rbox, rod, tube, vertexPBR } from '../utils/geom
 import { loadLods, loadModel } from '../assets/AssetLoader.js';
 import { bakeModel } from '../assets/bakeModel.js';
 import { camDist, LOD_DIST, pickLod } from '../utils/lod.js';
+import { LIVIANO } from '../rendering/Liviano.js';
 import { billboardTextures, canvasTexture, highwaySign, makeCanvas, tuftTexture } from './ProceduralTextures.js';
 import { arboleda, especieDe, PORTE } from './arboles/Arboleda.js';
 import { arbustoTexture } from './arboles/texturas.js';
@@ -68,10 +69,10 @@ export class Roadside {
   _lamps() {
     const metal = { color: 0x59636b, rough: 0.34, metal: 0.9 }, X = 3.35;
     const pole = merge([
-      cyl(0.075, 0.13, LAMP_H - 0.9, 12, { ...metal, pos: [X, (LAMP_H - 0.9) / 2, 0] }),
-      cyl(0.2, 0.24, 0.5, 12, { ...metal, pos: [X, 0.25, 0] }),
-      tube([[X, LAMP_H - 1, 0], [X - 0.12, LAMP_H - 0.35, 0], [X - 0.8, LAMP_H + 0.08, 0], [0.4, LAMP_H + 0.2, 0]], 0.055, metal, 20, 8),
-      rbox(1.05, 0.13, 0.36, 0.06, { ...metal, rough: 0.45, pos: [0.05, LAMP_H + 0.2, 0] }),
+      cyl(0.075, 0.13, LAMP_H - 0.9, LIVIANO ? 6 : 12, { ...metal, pos: [X, (LAMP_H - 0.9) / 2, 0] }),
+      cyl(0.2, 0.24, 0.5, LIVIANO ? 6 : 12, { ...metal, pos: [X, 0.25, 0] }),
+      tube([[X, LAMP_H - 1, 0], [X - 0.12, LAMP_H - 0.35, 0], [X - 0.8, LAMP_H + 0.08, 0], [0.4, LAMP_H + 0.2, 0]], 0.055, metal, LIVIANO ? 6 : 20, LIVIANO ? 4 : 8),
+      LIVIANO ? box(1.05, 0.13, 0.36, { ...metal, rough: 0.45, pos: [0.05, LAMP_H + 0.2, 0] }) : rbox(1.05, 0.13, 0.36, 0.06, { ...metal, rough: 0.45, pos: [0.05, LAMP_H + 0.2, 0] }),
       box(0.36, 0.5, 0.05, { color: 0xd8dde0, rough: 0.5, pos: [X - 0.05, 3.1, 0.12] }),
     ]);
     const lens = new THREE.BoxGeometry(0.86, 0.05, 0.28).translate(0.02, LAMP_H + 0.115, 0);
@@ -122,7 +123,7 @@ export class Roadside {
       const dist = Math.abs(s - ps);
       if (l.intensity > 30 && dist < bd) { bd = dist; best = l; }
     }
-    if (best && this.shadowSpots && this.lampLevel > 0.3) {
+    if (best && this.shadowSpots && !LIVIANO && this.lampLevel > 0.3) {
       best.castShadow = true;
     }
   }
@@ -407,7 +408,8 @@ export class Roadside {
 
   /** Alumbrado y carteles según la hora. Apagadas, las luminarias quedan como vidrio gris. */
   setLook(look) {
-    arboleda.setLook(look); const L = this.lampLevel = look.lamps; this.roadUniforms.uLampColor.value.copy(this.lampColor).multiplyScalar(6.2 * L);
+    arboleda.setLook(look); const L = this.lampLevel = look.lamps; if (LIVIANO) this.spots.forEach((l, i) => { l.visible = L > 0.02; }); // de día, cada farola apagada igual se calcularía en cada punto
+    this.roadUniforms.uLampColor.value.copy(this.lampColor).multiplyScalar(6.2 * L);
     this.lensMat.color.copy(this.lampColor).multiplyScalar(20 * L).addScalar(0.35 * (1 - L)); this.halos.material.uniforms.uGain.value = 0.95 * L; this.coneGain.value = 0.16 * L * (0.3 + 0.7 * look.cover);
     LOOK.uNightLit.value = 0.05 + 1.15 * L; LOOK.uWinLit.value = look.lit;
     for (const [mats, on, off] of this.signs) for (const m of mats) m.emissiveIntensity = off + (on - off) * L;

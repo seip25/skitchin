@@ -47,7 +47,7 @@ export class Graficos {
     this.oyentes = []; this._reinicia(); let g = {}; try { g = JSON.parse(localStorage.getItem(CLAVE)) ?? {}; } catch { /* sin almacenamiento: arranca de cero */ }
     if (PRESET_NAMES.includes(forzado)) this._pone(forzado, forzado);
     else if (PRESET_NAMES.includes(g.modo)) this._pone(g.modo, g.modo);
-    else this._pone('auto', g.gpu === this.gpu && (!this.movil || g.v === 2) && Date.now() - g.t < SEMANA && PRESET_NAMES.includes(g.nivel) ? g.nivel : this.detectado); // lo que aprendió en esta misma placa
+    else this._pone('auto', g.gpu === this.gpu && (!this.movil || g.v === 3) && Date.now() - g.t < SEMANA && PRESET_NAMES.includes(g.nivel) ? g.nivel : this.detectado); // lo que aprendió en esta misma placa
     settings.watch('*', (k) => { if (!this.aplicando && this.claves.has(k)) { this.modo = 'mano'; this._avisa(); } }); // tocó un ajuste suelto: manda el jugador
   }
   _reinicia() { this.mal = 0; this.antes = 0; this.probado = false; }
@@ -63,8 +63,8 @@ export class Graficos {
   medir(ms, dyn, piso = false) {
     if (this.modo !== 'auto' || this.probado) return null;
     this.mal = (this.movil ? ms > 27 && piso : ms > 21 && dyn < 0.6) ? this.mal + 1 : 0; if (this.mal < 4) return null; this.mal = 0; const i = PRESET_NAMES.indexOf(this.nivel);
-    if (this.antes && ms > this.antes * 0.92) { this.probado = true; this._pone('auto', PRESET_NAMES[i + 1]); this._guarda({ modo: 'auto', gpu: this.gpu, nivel: this.nivel, v: 2, t: Date.now() }); return null; }
+    if (this.antes && ms > this.antes * 0.92) { this.probado = true; this._pone('auto', PRESET_NAMES[i + 1]); this._guarda({ modo: 'auto', gpu: this.gpu, nivel: this.nivel, v: 3, t: Date.now() }); return null; }
     if (i <= 0) { this.probado = true; return null; }
-    this.antes = ms; this._pone('auto', PRESET_NAMES[i - 1]); this._guarda({ modo: 'auto', gpu: this.gpu, nivel: this.nivel, v: 2, t: Date.now() }); return this.nivel;
+    this.antes = ms; this._pone('auto', PRESET_NAMES[i - 1]); this._guarda({ modo: 'auto', gpu: this.gpu, nivel: this.nivel, v: 3, t: Date.now() }); return this.nivel;
   }
 }

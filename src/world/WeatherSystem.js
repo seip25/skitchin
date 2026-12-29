@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { HILL_GLSL } from './Relieve.js';
 import { LAYER_NO_REFLECT, LAYER_RAIN } from '../config.js';
+import { LIVIANO } from '../rendering/Liviano.js';
 
-const DROPS = 16000, SPLASHES = 2600, SPRAY = 9000;
+const DROPS = LIVIANO ? 4200 : 16000, SPLASHES = LIVIANO ? 700 : 2600, SPRAY = LIVIANO ? 2200 : 9000;
 
 /** Lluvia, salpicaduras y spray. Todo se simula en el vertex shader; la CPU sólo emite partículas de spray. */
 export class WeatherSystem {
@@ -35,7 +36,7 @@ export class WeatherSystem {
         uniform float uTime, uRain; uniform vec3 uCam, uCamVel, uWind, uLampPos[4], uLampColor, uAmbient;
         void main(){
           float far = step(0.45, aSeed.w);                        // 55 % de las gotas llena el fondo
-          vec3 box = mix(vec3(17.0, 12.0, 17.0), vec3(64.0, 26.0, 64.0), far);
+          vec3 box = mix(vec3(17.0, 12.0, 17.0), vec3(64.0, 26.0, 64.0), far)${LIVIANO ? ' * vec3(0.66, 0.8, 0.66)' : ''};
           float speed = 11.0 + aSeed.w * 5.0;
           vec3 vel = vec3(uWind.x, -speed, uWind.z) * (0.85 + 0.3 * aSeed.x);
           vec3 p = aSeed.xyz * box + vel * uTime;
@@ -46,12 +47,12 @@ export class WeatherSystem {
           float len = clamp(length(rel) * 0.018, 0.2, 0.85) * mix(1.0, 1.7, far);
           vec3 toCam = cameraPosition - p; float D = length(toCam);
           vec3 side = normalize(cross(dir, toCam));
-          float w = mix(0.0042, 0.011, far) + D * 0.0004;
+          float w = (mix(0.0042, 0.011, far) + D * 0.0004)${LIVIANO ? ' * 1.25' : ''};
           vec3 wp = p + side * position.x * w - dir * position.y * len;
           vec3 L = uAmbient * 3.4 + 0.05;                          // la gota refracta el cielo: más clara que el fondo
           for (int i = 0; i < 4; i++) { vec3 d = p - uLampPos[i]; float cone = smoothstep(0.35, 0.85, -normalize(d).y); L += uLampColor * cone * 26.0 / (dot(d, d) + 7.0); }
           vL = L; vX = position.x; vY = position.y;
-          vA = step(aSeed.y * 0.98 + 0.02 * aSeed.x, uRain) * smoothstep(0.4, 1.6, D) * mix(0.24, 0.22, far) * step(0.0, p.y);
+          vA = step(aSeed.y * 0.98 + 0.02 * aSeed.x, uRain) * smoothstep(0.4, 1.6, D) * mix(0.24, 0.22, far) * step(0.0, p.y)${LIVIANO ? ' * 1.3' : ''};
           gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
           if (vA <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         }`,
@@ -59,7 +60,7 @@ export class WeatherSystem {
         varying float vA, vX, vY; varying vec3 vL; uniform float uFlash;
         void main(){ float a = (1.0 - vX * vX) * smoothstep(0.0, 0.25, vY) * (1.0 - smoothstep(0.45, 1.0, vY)); gl_FragColor = vec4(vL * (1.0 + uFlash * 0.8), a * vA); }`,
     });
-    this._mesh(g, this.rainMat, 20, LAYER_RAIN);
+    this.caidas = [this._mesh(g, this.rainMat, 20, LAYER_RAIN)];
   }
 
   _splashes() {
@@ -93,7 +94,7 @@ export class WeatherSystem {
           crown += exp(-pow(y * 12.0, 2.0)) * (1.0 - smoothstep(0.5, 1.0, x)) * 0.5;
           gl_FragColor = vec4(vL, crown * vA * (1.0 - vT)); }`,
     });
-    this._mesh(g, m, 18, LAYER_RAIN);
+    this.caidas.push(this._mesh(g, m, 18, LAYER_RAIN));
   }
 
   _spray() {
@@ -158,7 +159,7 @@ export class WeatherSystem {
   burst(pos, n, power = 1) { n *= 0.25 + 0.75 * this.wet; for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, r = (1 + Math.random() * 3) * power; this.emit(pos.x, pos.y + 0.06, pos.z, Math.cos(a) * r, (1 + Math.random() * 2.6) * power, Math.sin(a) * r, 0.4 + Math.random() * 0.5, 0.1 + Math.random() * 0.14, 0.42); } }
 
   setLook(look) { this.wet = look.wet; this.wind.set(look.wind, 0, look.wind * 0.46); this.shared.uLampColor.value.setRGB(1, 0.74, 0.44).multiplyScalar(look.lamps); }
-  setRain(level) { this.shared.uRain.value = level; }
+  setRain(level) { this.shared.uRain.value = level; for (const m of this.caidas) m.visible = level > 0; }
 
   update(dt, time, camera, lamps, flash, stage) {
     this.time = time; const u = this.shared; u.uTime.value = time; u.uFlash.value = flash;

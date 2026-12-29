@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { clamp, lerp, mulberry32, smoothstep } from '../utils/math.js';
 import { box, cyl, merge, part, rbox, rod, tube, vertexPBR } from '../utils/geometry.js';
+import { LIVIANO, simplifica } from '../rendering/Liviano.js';
 import { canvasTexture, dropletNormals, makeCanvas } from '../world/ProceduralTextures.js';
 import { ASSETS, fitToLength, loadLods, loadModel } from '../assets/AssetLoader.js';
 import { BEAM, bakeModel } from '../assets/bakeModel.js';
@@ -426,7 +427,7 @@ export class Vehicle {
   }
   /** Versiones livianas del modelo ya montado: misma escala y apoyo que el completo. */
   attachLods(gltfs) { gltfs.forEach((g, i) => this.lods.push(bakedCar(this.kind, this.base.L, i + 1, g, this.esp?.quita).geometry)); }
-  setLod(l) { if (this.lods?.[l] && l !== this.lod) { this.lod = l; this.model.geometry = this.lods[l]; } }
+  setLod(l) { if (LIVIANO && this.lods?.length > 2) { this.lods[3] ??= simplifica(this.lods[2], this.length * 0.055); l++; } if (this.lods?.[l] && l !== this.lod) { this.lod = l; this.model.geometry = this.lods[l]; } }
   repaint(rng) {
     if (this.esp) { this.material.color.set(this.esp.paint); return; }
     if (this.modelLoaded && this.kind === 'taxi' && this.region === 'uy') { this.material.color.set(0xeeeeea); return; }

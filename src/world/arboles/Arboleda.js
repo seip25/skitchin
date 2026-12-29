@@ -3,12 +3,13 @@ import { hash } from '../../utils/math.js';
 import { LOD_DIST, pickLod } from '../../utils/lod.js';
 import { CORTE, CORTEZAS, HOJAS } from './texturas.js';
 import { ESPECIES } from './modelos.js';
+import { LIVIANO } from '../../rendering/Liviano.js';
 
 /*
  * Todos los árboles de la ciudad. Cada barrio anota los suyos con `plantar`; al avanzar se reparten por especie, ejemplar y distancia,
  * y cada grupo es una sola malla instanciada (tronco y hojas juntos), así plantar más árboles no agrega llamadas de dibujo.
  */
-const AIRE = { uTime: { value: 0 }, uViento: { value: 1 }, uMoja: { value: 0 } }, VISTA = 640, ATRAS = 130, PASO = 3;
+const AIRE = { uTime: { value: 0 }, uViento: { value: 1 }, uMoja: { value: 0 } }, VISTA = 640, ATRAS = 130, PASO = 3, ALCANCE = LIVIANO ? 330 : VISTA;
 
 /** Viento: el tronco se inclina a favor, cada rama se mece con su fase y las hojas tiemblan. */
 const VAIVEN = /* glsl */ `
@@ -19,7 +20,7 @@ const VAIVEN = /* glsl */ `
 const vertice = (sh, extra = '', mas = '') => { Object.assign(sh.uniforms, AIRE); sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nattribute vec4 aExt; uniform float uTime, uViento; ${extra}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${mas}${VAIVEN}`); };
 
 function material(map, bark) {
-  const m = new THREE.MeshStandardMaterial({ map, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.74, metalness: 0 }), uBark = { value: bark }; m.defines.HILL_RIGID = '';
+  const m = new THREE.MeshStandardMaterial({ map, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.74, metalness: 0, alphaToCoverage: LIVIANO }), uBark = { value: bark }; m.defines.HILL_RIGID = '';
   m.onBeforeCompile = (sh) => {
     vertice(sh, 'attribute float aAo; varying float vAo; varying vec2 vBk;', 'vAo = aAo; vBk = aExt.xy;'); sh.uniforms.uBark = uBark;
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
@@ -27,14 +28,15 @@ function material(map, bark) {
         vec3 relieveCorteza(vec3 N, vec3 P, float h){ // la altura se compara a un texel y medio: de cerca no se ven escalones
           vec2 e = vec2(1.5 / 256.0, 0.0), du = dFdx(vBk), dv = dFdy(vBk); vec2 dh = vec2(texture2D(uBark, vBk + e.xy).a - h, texture2D(uBark, vBk + e.yx).a - h) / e.x * 0.011;
           vec3 sx = dFdx(P), sy = dFdy(P), r1 = cross(sy, N), r2 = cross(N, sx); float det = dot(sx, r1); vec3 g = sign(det) * (dot(dh, du) * r1 + dot(dh, dv) * r2); return normalize(max(abs(det), 1e-9) * N - g); }`)
-      .replace('#include <alphatest_fragment>', `bool palo = vMapUv.x < ${CORTE}; vec4 bk = texture2D(uBark, vBk);
+      .replace('#include <alphatest_fragment>', LIVIANO ? `bool palo = vMapUv.x < ${CORTE}; if (palo) diffuseColor = vec4(texture2D(uBark, vBk).rgb * mix(1.0, 0.58, uMoja), 1.0); else diffuseColor.a *= 1.0 + 0.012 * min(length(vViewPosition), 60.0);
+        diffuseColor.rgb *= vAo;\n#include <alphatest_fragment>` : `bool palo = vMapUv.x < ${CORTE}; vec4 bk = texture2D(uBark, vBk);
         vec2 tx = vMapUv * vec2(textureSize(map, 0)); vec2 tdx = dFdx(tx), tdy = dFdy(tx);
         if (palo) diffuseColor = vec4(bk.rgb * mix(1.0, 0.58, uMoja), 1.0); else { vec3 gN = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); diffuseColor.a *= smoothstep(0.08, 0.36, abs(dot(gN, normalize(vViewPosition)))); // de canto la tarjeta se borra en vez de estirarse
           diffuseColor.a *= 1.0 + 0.1 * max(0.0, 0.5 * log2(max(max(dot(tdx, tdx), dot(tdy, tdy)), 1e-6))); }
         diffuseColor.rgb *= vAo;\n#include <alphatest_fragment>`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = palo ? mix(0.92, 0.55, uMoja) : mix(roughness, 0.5, uMoja);')
       .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''))
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nvec3 nBk = relieveCorteza(normal, -vViewPosition, bk.a); if (palo) normal = nBk;')
+      .replace('#include <normal_fragment_maps>', LIVIANO ? '' : '#include <normal_fragment_maps>\nvec3 nBk = relieveCorteza(normal, -vViewPosition, bk.a); if (palo) normal = nBk;')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         if (!palo) { reflectedLight.directSpecular *= 0.3; reflectedLight.indirectSpecular *= 0.35 * vAo; reflectedLight.directDiffuse *= vec3(0.7, 0.72, 0.56);
         #if NUM_DIR_LIGHTS > 0 // hoja a contraluz: la luz la atraviesa, más en el borde de la copa que adentro
@@ -43,6 +45,30 @@ function material(map, bark) {
         #endif
         }`);
   };
+  if (LIVIANO) { const f = m.onBeforeCompile; m.onBeforeCompile = (sh, r) => { f(sh, r); // la copa es lo que más se pisa a sí misma: luz pareja, sin brillos ni reflejos
+    sh.fragmentShader = sh.fragmentShader.replace('#include <lights_physical_fragment>', 'vec3 geometryViewDir = normalize(vViewPosition), luz = getAmbientLightIrradiance(ambientLightColor);')
+      .replace('#include <lights_fragment_begin>', `
+        #if NUM_HEMI_LIGHTS > 0
+          luz += getHemisphereLightIrradiance(hemisphereLights[0], normal);
+        #endif
+        luz += getIBLIrradiance(normal);
+        #if NUM_DIR_LIGHTS > 0
+          { vec3 L = directionalLights[0].direction; float nl = dot(normal, L), s = 1.0;
+          #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+            if (receiveShadow) s = getShadow(directionalShadowMap[0], directionalLightShadows[0].shadowMapSize, directionalLightShadows[0].shadowIntensity, directionalLightShadows[0].shadowBias, directionalLightShadows[0].shadowRadius, vDirectionalShadowCoord[0]);
+          #endif
+            vec3 sol = saturate(nl) * (palo ? vec3(1.0) : vec3(0.72, 0.74, 0.58)); if (!palo) { float c = saturate(dot(-geometryViewDir, L)); sol += (c * c * c * 0.42 + 0.13 * saturate(0.45 - nl)) * PI * vec3(0.44, 0.54, 0.1) * vAo; }
+            luz += directionalLights[0].color * sol * s; }
+        #endif
+        #if NUM_SPOT_LIGHTS > 0
+          { SpotLight sp; IncidentLight il;
+          #pragma unroll_loop_start
+          for (int i = 0; i < NUM_SPOT_LIGHTS; i ++) { sp = spotLights[i]; getSpotLightInfo(sp, -vViewPosition, il); luz += il.color * (0.25 + 0.75 * saturate(dot(normal, il.direction))); }
+          #pragma unroll_loop_end
+          }
+        #endif
+        reflectedLight.directDiffuse = luz * RECIPROCAL_PI * diffuseColor.rgb;`)
+      .replace('#include <lights_fragment_maps>', '').replace(/#include <lights_fragment_end>[\s\S]*?#endif\s*}/, '').replace('#include <aomap_fragment>', ''); }; }
   m.customProgramCacheKey = () => 'arbol'; return m;
 }
 function sombra(map) { const m = new THREE.MeshDepthMaterial({ map, alphaTest: 0.42, side: THREE.DoubleSide }); m.defines = { HILL_RIGID: '' }; m.onBeforeCompile = (sh) => vertice(sh); m.customProgramCacheKey = () => 'arbol-sombra'; return m; }
@@ -72,7 +98,7 @@ class Arboleda {
   /** p: jugador; ax, az: rumbo de la calle. Reparte de nuevo sólo cada unos metros. */
   update(p, ax, az, time) {
     AIRE.uTime.value = time; if (!this.sucia && this.pos.distanceToSquared(p) < PASO * PASO) return; this.sucia = false; this.pos.copy(p);
-    const ver = []; for (const t of this.lista) { const dx = t.x - p.x, dz = t.z - p.z, d = (t.d = Math.hypot(dx, dz)); if (d > VISTA || dx * ax + dz * az < -ATRAS) continue; t.lod = pickLod(d, t.lod, LOD_DIST.tree); ver.push(t); }
+    const ver = []; for (const t of this.lista) { const dx = t.x - p.x, dz = t.z - p.z, d = (t.d = Math.hypot(dx, dz)); if (d > ALCANCE || dx * ax + dz * az < -(LIVIANO ? 55 : ATRAS)) continue; t.lod = pickLod(d, t.lod, LOD_DIST.tree); ver.push(t); }
     ver.sort((a, b) => a.d - b.d); // de cerca a lejos: lo tapado no se pinta
     for (const T of Object.values(this.tipos)) for (const m of Object.values(T.mallas)) m.count = 0;
     for (const t of ver) { const m = this._malla(t.T, t.v, t.lod); m.setMatrixAt(m.count, t.m); m.setColorAt(m.count++, t.c); }

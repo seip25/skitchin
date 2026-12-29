@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { clamp } from '../utils/math.js';
+import { NIEBLA, terminaEnPantalla } from '../rendering/Liviano.js'; // en el celular recorta los trozos de Three: tiene que correr antes que lo de acá abajo
 
 /*
  * Subidas y bajadas. Toda la lógica del juego (física, tráfico, reflejos) sigue en un mundo plano; la altura se suma al dibujar,
@@ -38,11 +39,11 @@ float hillD = hillDy(hillP);
 mvPosition = modelViewMatrix * mvPosition; mvPosition.xyz += viewMatrix[1].xyz * hillD;`);
 C.worldpos_vertex = C.worldpos_vertex.replace('worldPosition = modelMatrix * worldPosition;', 'worldPosition = modelMatrix * worldPosition; worldPosition.y += hillD;');
 
-const link = (m, sh) => Object.assign(sh.uniforms, m?.isMeshDepthMaterial || m?.isMeshDistanceMaterial ? SHADOW : U);
-const plain = function (sh) { link(this, sh); };
+const link = (m, sh) => Object.assign(sh.uniforms, m?.isMeshDepthMaterial || m?.isMeshDistanceMaterial ? SHADOW : U, NIEBLA);
+const plain = function (sh) { link(this, sh); terminaEnPantalla(this, sh); };
 Object.defineProperty(THREE.Material.prototype, 'onBeforeCompile', {
   configurable: true, get() { return this._compile ?? plain; },
-  set(f) { const g = function (sh, r) { link(this, sh); f.call(this, sh, r); }; g.toString = () => f.toString(); this._compile = g; },
+  set(f) { const g = function (sh, r) { link(this, sh); f.call(this, sh, r); terminaEnPantalla(this, sh); }; g.toString = () => f.toString(); this._compile = g; },
 });
 
 /** Curva suave que pasa por los puntos [s, altura] sin rebotes entre ellos. */

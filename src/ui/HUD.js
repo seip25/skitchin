@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LAYER_NO_REFLECT, LAYER_WORLD } from '../config.js';
 import { shortStreet } from '../world/Crossings.js';
+import { LIVIANO } from '../rendering/Liviano.js';
 
 const $ = (id) => document.getElementById(id);
 const ICON = {
@@ -14,7 +15,7 @@ export class HUD {
   constructor(renderer, scene, mirrorCam, roadUniforms) {
     this.renderer = renderer; this.scene = scene; this.cam = mirrorCam; this.u = roadUniforms; this.frame = 0; this.cada = 2; this.cache = {};
     this.cam.layers.set(LAYER_WORLD); this.cam.layers.enable(LAYER_NO_REFLECT); // sin la capa del jugador
-    this.target = new THREE.WebGLRenderTarget(512, 150, { type: THREE.HalfFloatType, samples: 2 });
+    this.target = new THREE.WebGLRenderTarget(LIVIANO ? 384 : 512, LIVIANO ? 112 : 150, { type: THREE.HalfFloatType, samples: LIVIANO ? 0 : 2 });
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
       depthTest: false, depthWrite: false, transparent: true, uniforms: { t: { value: this.target.texture }, uAspect: { value: 3.4 } },
       vertexShader: 'varying vec2 u; void main(){ u = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
@@ -33,10 +34,13 @@ export class HUD {
   }
 
   /** Render de la cámara trasera (uno de cada `cada` cuadros) y composición sobre la imagen final. */
-  renderMirror() {
+  renderMirror() { this.pintaEspejo(); this.ponEspejo(); }
+  pintaEspejo() {
     const r = this.renderer, on = this.u.uPlanarOn.value, su = r.shadowMap.needsUpdate;
     if (this.frame++ % this.cada === 0) { this.u.uPlanarOn.value = 0; r.shadowMap.needsUpdate = false; r.setRenderTarget(this.target); r.clear(); r.render(this.scene, this.cam); r.setRenderTarget(null); this.u.uPlanarOn.value = on; r.shadowMap.needsUpdate = su; }
-    const b = this.rect; if (!b) return; const H = this.H;
+  }
+  ponEspejo() {
+    const r = this.renderer, b = this.rect; if (!b) return; const H = this.H;
     r.setRenderTarget(null); const ac = r.autoClear; r.autoClear = false; r.setViewport(b.x, H - b.y - b.h, b.w, b.h); r.render(this.qScene, this.qCam); r.setViewport(0, 0, this.W, H); r.autoClear = ac;
   }
   layout(W, H) {
@@ -54,8 +58,8 @@ export class HUD {
     ['bate', 'cadena', 'turbo'].forEach((k, i) => { const n = p.items[k]; this._set(`slot${i}`, n ? `${ICON[k]}<b>${n}</b>` : '', 'html'); const a = p.weapon === k ? '1' : '0'; if (this.cache['a' + i] !== a) { this.cache['a' + i] = a; $(`slot${i}`).classList.toggle('on', a === '1'); } });
     const T = p.tricks, live = p.mode === 'air' || p.mode === 'grind' || p.mode === 'roof'; this._set('trick', live && T.chain.length ? T.text : ''); this._set('tmult', live && T.chain.length ? `${Math.round(T.pts * T.mult)}${T.chain.length > 1 ? ` ×${T.mult.toFixed(1)}` : ''}` : '');
     this._set('fl', `${Math.round(p.flow * 100)}%`, '--v'); this._set('flwrap', p.fury > 0 ? '1' : '0', '--hot');
-    const hint = p.mode === 'air' && p.jumps <= 4 && !T.chain.length && p.airT < 0.5 ? (this.touch ? 'DESLIZA LA PALANCA O TOCA TRUCO' : 'FLECHAS O ESPACIO: PIRUETAS') : '';
-    const prompt = hint ? hint : p.mode === 'skitch' ? (p.car?.stopping ? '¡VA A FRENAR! SUELTA Y SIGUE' : 'SUELTA PARA SALIR IMPULSADO') : p.target ? (this.touch ? 'MANTÉN APRETADO: ENGANCHAR' : 'MANTÉN ESPACIO: ENGANCHAR') : ''; this._set('prompt', prompt); this._set('prompt', prompt ? 1 : 0, 'opacity'); this._set('bank', p.mode === 'skitch' ? `${Math.round((p.boostBank ?? 0) * 100)}%` : '0%', '--v'); this._set('bank', p.mode === 'skitch' ? 1 : 0, 'opacity');
+    const hint = p.mode === 'air' && p.jumps <= 4 && !T.chain.length && p.airT < 0.5 ? (this.touch ? 'FLECHAS, MORTAL O TRUCO: PIRUETAS' : 'FLECHAS O ESPACIO: PIRUETAS') : '';
+    const prompt = hint ? hint : p.mode === 'skitch' ? (p.car?.stopping ? '¡VA A FRENAR! SUELTA Y SIGUE' : this.touch ? 'TOCA SOLTAR: SALES IMPULSADO' : 'SUELTA PARA SALIR IMPULSADO') : p.target ? (this.touch ? 'TOCA AGARRAR' : 'MANTÉN ESPACIO: ENGANCHAR') : ''; this._set('prompt', prompt); this._set('prompt', prompt ? 1 : 0, 'opacity'); this._set('bank', p.mode === 'skitch' ? `${Math.round((p.boostBank ?? 0) * 100)}%` : '0%', '--v'); this._set('bank', p.mode === 'skitch' ? 1 : 0, 'opacity');
     const B = ley?.barra; this._set('ley', B ? 1 : 0, 'opacity'); if (B) { this._set('leyd', `${ley.c.esp.tipo === 'caminera' ? 'CAMINERA' : 'PATRULLERO'} · ${Math.round(B.d)} m`); this._set('ley', `${Math.round(B.k * 100)}%`, '--v'); }
     this._set('prog', `${Math.max(0, Math.min(100, (p.s / stage.length) * 100)).toFixed(1)}%`, '--v');
   }

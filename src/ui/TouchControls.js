@@ -1,50 +1,55 @@
-const $ = (id) => document.getElementById(id);
-const R = 58; // recorrido de la palanca en píxeles
+import * as THREE from 'three';
+import { relieve } from '../world/Relieve.js';
+
+const $ = (id) => document.getElementById(id), _v = new THREE.Vector3();
+const VISTA = 14, ESPERA = 2.4; // desde qué distancia se ofrece agarrar un auto (m) y cuánto dura el pedido si todavía no se llega (s)
 
 /**
- * Dos pulgares y nada más. Izquierda: palanca flotante (aparece donde apoyas; hacia abajo frena, abajo y al costado derrapa).
- * Derecha: un botón grande que hace lo que toca en cada momento; GOLPE y TURBO sólo aparecen cuando sirven.
- * En el aire, deslizar la palanca elige la pirueta y el botón grande hace una distinta cada vez.
- * El impulso es automático (Input.autoPush).
+ * Los pulgares a los costados y el patinador libre en el medio. Izquierda y derecha son dos flechas a media altura; el impulso es automático (Input.autoPush).
+ * Abajo: FRENAR (doblando a buena velocidad, derrapa) y TURBO de un lado, SALTAR y GOLPE del otro. AGARRAR aparece encima del auto que se puede agarrar:
+ * con un toque alcanza, no hay que mantenerlo; enganchado, SALTAR pasa a ser SOLTAR.
+ * En el aire las flechas giran, FRENAR es mortal, GOLPE es agarre y SALTAR hace una pirueta distinta cada vez.
  */
 export class TouchControls {
   constructor(input) {
-    this.input = input; this.el = $('touch'); this.stick = $('stick'); this.knob = $('knob'); this.main = $('tmain'); this.label = ''; this.mode = 'ride';
-    const zone = $('steer');
-    zone.onpointerdown = (e) => { if (this.id !== undefined) return; e.preventDefault(); this.id = e.pointerId; zone.setPointerCapture(e.pointerId); this.x = e.clientX; this.y = e.clientY; this.el.classList.add('used'); this.stick.style.transform = ''; const b = this.stick.getBoundingClientRect(); this.stick.style.transform = `translate(${e.clientX - b.left - b.width / 2}px, ${e.clientY - b.top - b.height / 2}px)`; this._move(0, 0); };
-    zone.onpointermove = (e) => { if (e.pointerId === this.id) this._move(e.clientX - this.x, e.clientY - this.y); };
-    zone.onpointerup = zone.onpointercancel = zone.onlostpointercapture = (e) => { if (e.pointerId === this.id) this._end(); };
-
-    this._button(this.main, () => (this.mode === 'air' ? ['star'] : ['hitch', 'jump']));
-    this._button($('tpunch'), () => ['punch']); this._button($('tturbo'), () => ['turbo']);
+    this.input = input; this.el = $('touch'); this.main = $('tmain'); this.agarra = $('tgrab'); this.textos = new Map(); this.mode = 'ride'; this.dir = 0; this.t = 0; this.freno = false; this.pide = 0;
+    for (const [id, d] of [['tizq', -1], ['tder', 1]]) this._toque($(id), () => { this.dir = d; this.t = 0; this._gira(0); }, () => { if (this.dir === d) { this.dir = $(d < 0 ? 'tder' : 'tizq').classList.contains('on') ? -d : 0; this.t = 0; this._gira(0); } });
+    this._toque($('tbrake'), () => { if (this.mode === 'air') this.input.touchY = -1; else this.freno = true; this._frena(); }, () => { this.input.touchY = 0; this.freno = false; this._frena(); });
+    this._boton(this.main, () => { if (this.mode === 'skitch') { this._suelta(); return []; } return [this.mode === 'air' ? 'star' : 'jump']; });
+    this._boton($('tpunch'), () => ['punch']); this._boton($('tturbo'), () => ['turbo']);
+    this._toque(this.agarra, () => { this.pide = ESPERA; this.input.press('hitch', 'agarre'); }, () => {});
     $('tpause').onclick = () => { input.press('pause', 'touch'); input.release('pause', 'touch'); };
     this.el.oncontextmenu = (e) => e.preventDefault();
   }
-  _button(el, keys) {
-    let held = [];
-    const off = () => { held.forEach((k) => this.input.release(k, 'touch')); held = []; };
-    el.onpointerdown = (e) => { e.preventDefault(); off(); el.setPointerCapture(e.pointerId); held = keys(); held.forEach((k) => this.input.press(k, 'touch')); };
-    el.onpointerup = el.onpointercancel = el.onlostpointercapture = off;
+  _toque(el, baja, sube) {
+    let id; const fin = (e) => { if (e && e.pointerId !== id) return; if (id === undefined) return; id = undefined; el.classList.remove('on'); sube(); }; (this.fines ??= []).push(() => fin());
+    el.onpointerdown = (e) => { e.preventDefault(); if (id !== undefined) fin(); id = e.pointerId; el.setPointerCapture(e.pointerId); el.classList.add('on'); baja(); };
+    el.onpointerup = el.onpointercancel = el.onlostpointercapture = fin;
   }
-  _hold(k, on) { if (on === this.input.holdBy(k, 'stick')) return; if (on) this.input.press(k, 'stick'); else this.input.release(k, 'stick'); }
-  _move(dx, dy) {
-    const x = Math.max(-1, Math.min(1, dx / R)), a = Math.abs(x), up = Math.max(-1, Math.min(1, dy / R)), y = Math.max(0, up);
-    this.input.touchY = Math.abs(up) < 0.2 ? 0 : -up; // en el aire la palanca elige la pirueta
-    this.input.touchAxis = a < 0.1 ? 0 : Math.sign(x) * Math.pow((a - 0.1) / 0.9, 1.25); // zona muerta y curva suave en el centro
-    const down = y > (this.down ? 0.5 : 0.75), side = a > 0.45; this.down = down;
-    this._hold('drift', down && side); this._hold('brake', down && !side);
-    this.knob.style.transform = `translate(${x * R * 0.7}px, ${up * R * 0.7}px)`;
-  }
-  _end() { this.id = undefined; this._move(0, 0); this.stick.style.transform = ''; }
+  _boton(el, teclas) { let van = []; this._toque(el, () => { van = teclas(); van.forEach((k) => this.input.press(k, 'touch')); }, () => { van.forEach((k) => this.input.release(k, 'touch')); van = []; }); }
+  _tiene(k, on) { if (on === this.input.holdBy(k, 'freno')) return; if (on) this.input.press(k, 'freno'); else this.input.release(k, 'freno'); }
+  /** Un toque corto corrige apenas; mantener la flecha dobla a fondo. */
+  _gira(dt) { this.t += dt; this.input.touchAxis = this.dir * Math.min(1, 0.5 + this.t * 2.2); }
+  _frena() { const cruza = this.freno && this.dir !== 0 && this.mode !== 'air' && this.v > 8; this._tiene('drift', cruza); this._tiene('brake', this.freno && !cruza); }
+  _suelta() { this.pide = 0; this.input.release('hitch', 'agarre'); }
 
-  show(on) { this.el.hidden = !on; if (!on) this._end(); else this.el.classList.remove('used'); }
+  show(on) { this.el.hidden = !on; this.fines.forEach((f) => f()); this._suelta(); this.dir = 0; this._gira(0); }
+  _texto(el, t) { if (this.textos.get(el) !== t) { this.textos.set(el, t); el.textContent = t; } }
+
   /** Lo llama Game en cada paso: adapta los botones a la situación. */
-  update(p, foe) {
-    this.mode = p.mode; const l = p.mode === 'skitch' ? 'SOLTAR' : p.mode === 'air' ? 'TRUCO' : p.target ? 'ENGANCHAR' : 'SALTAR';
-    if (l !== this.label) { this.label = l; this.main.textContent = l; this.main.classList.toggle('hot', l === 'ENGANCHAR' || l === 'SOLTAR'); }
-    const near = !!foe && Math.abs(foe.s - p.s) < 5 && Math.abs(foe.lat - p.lat) < 4 || p.mode === 'air', n = p.items.turbo;
-    if (near !== this.near) { this.near = near; $('tpunch').classList.toggle('off', !near); }
-    const pl = p.mode === 'air' ? 'AGARRE' : 'GOLPE'; if (pl !== this.pl) { this.pl = pl; $('tpunch').textContent = pl; }
-    if (n !== this.n) { this.n = n; $('tturbo').classList.toggle('off', !n); $('tturbo').textContent = n > 1 ? `TURBO\n×${n}` : 'TURBO'; }
+  update(p, g, dt = 1 / 60) {
+    const antes = this.mode; this.mode = p.mode; this.v = p.v; if (this.dir) this._gira(dt); if (this.freno) this._frena();
+    if (this.pide && p.mode !== 'skitch') { this.pide -= dt; if (antes === 'skitch' || p.mode === 'crash' || this.pide <= 0) this._suelta(); }
+    const aire = p.mode === 'air', col = p.mode === 'skitch', n = p.items.turbo; this._texto(this.main, col ? 'SOLTAR' : aire ? 'TRUCO' : 'SALTAR'); this.main.classList.toggle('hot', col);
+    this._texto($('tpunch'), aire ? 'AGARRE' : 'GOLPE'); this._texto($('tbrake'), aire ? 'MORTAL' : 'FRENAR'); $('tturbo').classList.toggle('off', !n); this._texto($('tturbo'), n > 1 ? `TURBO\n×${n}` : 'TURBO');
+    this._ofrece(p, g);
+  }
+  /** AGARRAR va sobre el auto más cercano de los que se pueden agarrar, sin meterse abajo de los otros botones. */
+  _ofrece(p, g) {
+    let c = p.mode === 'ride' || p.mode === 'drift' || p.mode === 'air' ? p.target : null;
+    if (!c && (p.mode === 'ride' || p.mode === 'drift')) { let m = VISTA; for (const o of g.traffic.cars) { if (o.dir < 0 || o.v < 5 || o.stopping) continue; const d = o.s - o.L / 2 - p.s; if (d > -1 && d < m && Math.abs(o.lat - p.lat) < o.W / 2 + 2.4) { m = d; c = o; } } }
+    this.agarra.classList.toggle('off', !c); if (!c) return; this.agarra.classList.toggle('hot', c === p.target || this.pide > 0);
+    g.path.toWorld(c.s - c.L * 0.3, c.lat, Math.min(c.veh?.height ?? 1.5, 2.2), _v); _v.y += relieve.dy(_v.x, _v.z); _v.project(g.camera); if (_v.z > 1) return;
+    const w = innerWidth, h = innerHeight, x = Math.max(w * 0.24, Math.min(w * 0.76, (_v.x * 0.5 + 0.5) * w)), y = Math.max(h * 0.3, Math.min(h * 0.62, (0.5 - _v.y * 0.5) * h - 26)); this.agarra.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
   }
 }

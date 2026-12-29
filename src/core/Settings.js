@@ -6,15 +6,16 @@ const PRESETS = {
   ultra: { shadows: 4096, rain: 1, ao: 3, reflections: 1, bloom: 1, scale: 1.5, smaa: true },
 };
 /*
- * En el celular manda el procesador: dibujar menos puntos casi no acelera, así que la imagen queda nítida y se ahorra en lo demás.
- * Ahí `scale` 1 son LINEAS puntos en el lado corto de la pantalla, sea cual sea su densidad.
+ * En el celular la escena se pinta una sola vez (rendering/Liviano.js), así que cada nivel es sobre todo cuántos puntos se dibujan y qué detalle tiene la sombra.
+ * Ahí `scale` 1 son LINEAS puntos en el lado corto de la pantalla, sea cual sea su densidad; con la resolución automática sube si sobra fuerza y baja si falta.
+ * ao, bloom y smaa no se usan en ese camino: quedan por si se fuerza el modo completo con ?liviano=0.
  */
-export const LINEAS = 720, LINEAS_MIN = 540;
+export const LINEAS = 720, LINEAS_MIN = 560;
 const PRESETS_MOVIL = {
-  baja: { shadows: 1024, rain: 0.5, ao: 0, reflections: 0.35, bloom: 0.9, scale: 0.9, smaa: true },
-  media: { shadows: 1024, rain: 0.75, ao: 0, reflections: 0.4, bloom: 1, scale: 1.05, smaa: true },
-  alta: { shadows: 2048, rain: 1, ao: 1, reflections: 0.5, bloom: 1, scale: 1.25, smaa: true },
-  ultra: { shadows: 2048, rain: 1, ao: 2, reflections: 0.65, bloom: 1, scale: 1.5, smaa: true },
+  baja: { shadows: 1024, rain: 0.5, ao: 0, reflections: 0, bloom: 0.9, scale: 0.85, smaa: true },
+  media: { shadows: 1024, rain: 0.75, ao: 0, reflections: 0.35, bloom: 1, scale: 1.05, smaa: true },
+  alta: { shadows: 2048, rain: 1, ao: 1, reflections: 0.45, bloom: 1, scale: 1.35, smaa: true },
+  ultra: { shadows: 2048, rain: 1, ao: 2, reflections: 0.6, bloom: 1, scale: 1.75, smaa: true },
 };
 
 export class Settings {

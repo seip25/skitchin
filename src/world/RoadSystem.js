@@ -5,6 +5,7 @@ import { asphaltTextures, concreteTextures, grassTextures, roadMacroTexture } fr
 import * as G from './shaders/road.glsl.js';
 import { CROSS_SLOTS } from './Crossings.js';
 import { ANCHO_GLSL, calzada } from './Calzada.js';
+import { LIVIANO } from '../rendering/Liviano.js';
 
 const SEG = 48, ROWS = 24;
 const COUNT = Math.ceil((VIEW_AHEAD + VIEW_BEHIND) / SEG) + 1;
@@ -48,7 +49,7 @@ export class RoadSystem {
   // ---------------------------------------------------------------- materiales
   _roadMaterial() {
     const t = asphaltTextures();
-    this.uniforms.uTile.value.copy(t.map.repeat);
+    this.uniforms.uTile.value.copy(t.map.repeat); if (LIVIANO) return this._liviana(t);
     const m = new THREE.MeshPhysicalMaterial({
       map: t.map, normalMap: t.normalMap, roughnessMap: t.ormMap, aoMap: t.ormMap,
       roughness: 1, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.05,
@@ -75,15 +76,29 @@ export class RoadSystem {
     return m;
   }
 
+  /** El mismo asfalto para el celular: las sombras y luces de los autos van aparte, en Manchas. */
+  _liviana(t) {
+    const m = new THREE.MeshStandardMaterial({ map: t.map, roughnessMap: t.ormMap, roughness: 1, metalness: 0 });
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, this.uniforms);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\n${G.ROAD_VERT_PARS}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${G.ROAD_VERT_MAIN}`);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <clearcoat_pars_fragment>', G.ROAD_FRAG_PARS).replace('#include <map_fragment>', G.ROAD_ALBEDO).replace('#include <roughnessmap_fragment>', G.ROAD_ROUGHNESS)
+        .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )', '#if 0'))
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${G.ROAD_LIGHTS_END_LIVIANO}`);
+    };
+    return m;
+  }
+
   _vergeMaterial() {
     const c = concreteTextures(), g = grassTextures();
-    const m = new THREE.MeshStandardMaterial({ map: c.map, normalMap: c.normalMap, roughness: 0.5, metalness: 0, side: THREE.DoubleSide });
+    const m = new THREE.MeshStandardMaterial({ map: c.map, normalMap: LIVIANO ? null : c.normalMap, roughness: 0.5, metalness: 0, side: THREE.DoubleSide });
     const extra = { uGrass: { value: g.map }, uGrassN: { value: g.normalMap }, uGTile: { value: g.map.repeat } };
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, extra, { uLampColor: this.uniforms.uLampColor, uUrban: this.uniforms.uUrban, uWet: this.uniforms.uWet, uCordon: this.uniforms.uCordon, uAncho: calzada.u, uEje: calzada.e, uCentro: calzada.c, uDoble: this.uniforms.uDoble, uVerge: this.uniforms.uVerge, uTierra: this.uniforms.uTierra });
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vRoad;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = uv;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <normalmap_pars_fragment>', `#include <normalmap_pars_fragment>
+        .replace(LIVIANO ? '#include <clearcoat_pars_fragment>' : '#include <normalmap_pars_fragment>', `${LIVIANO ? '' : '#include <normalmap_pars_fragment>'}
           varying vec2 vRoad; uniform sampler2D uGrass, uGrassN; uniform vec2 uGTile; uniform float uUrban, uWet; uniform vec3 uTierra; uniform vec2 uCordon, uVerge; uniform float uDoble;
           ${ANCHO_GLSL}
           ${G.LAMPS_GLSL}`)
@@ -112,7 +127,7 @@ export class RoadSystem {
           float dt = smoothstep(uTierra.x - 5.0, uTierra.x + 5.0, vRoad.y) * step(vRoad.y, uTierra.y); // junto a la calle de tierra no hay vereda: tierra pisada y yuyos hacia afuera
           diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.225, 0.165, 0.103) * (0.62 + 1.7 * texture2D(map, vRoad * 0.31).g + 1.5 * texture2D(map, vRoad * 0.047).g) * mix(1.25, 0.7, uWet), gr * mix(1.7, 1.0, uWet), yuyo * 0.75 * smoothstep(9.0, 14.0, ax)), dt); grass = max(grass, dt);`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(0.8, 0.24, uWet) + 0.5 * texture2D(map, vMapUv * 0.31).g * uWet, mix(0.95, 0.72, uWet), grass);')
-        .replace('#include <normal_fragment_maps>', `
+        .replace('#include <normal_fragment_maps>', LIVIANO ? '' : `
           vec3 mapN = mix(texture2D(normalMap, vNormalMapUv).xyz, texture2D(uGrassN, vRoad * uGTile).xyz, grass) * 2.0 - 1.0;
           normal = normalize(tbn * mapN);`)
         .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse += BRDF_Lambert(material.diffuseColor) * lampPools(vRoad);')

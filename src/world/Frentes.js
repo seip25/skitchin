@@ -5,6 +5,7 @@ import { hash } from '../utils/math.js';
 import { FRENTE, frenteGeometry, frenteMaterial, MURO } from './shaders/frentes.glsl.js';
 import { SURF } from './shaders/surface.glsl.js';
 import { relieve } from './Relieve.js';
+import { LIVIANO } from '../rendering/Liviano.js';
 
 /*
  * Edificios de los barrios uruguayos: un cubo por edificio con su color, terminación y medianeras, más lo que cuelga de los frentes
@@ -60,8 +61,8 @@ export class Frentes {
   constructor(group, max, { env, shop }) {
     const g = frenteGeometry(); this.shop = shop; this.max = max;
     for (const [n, k] of [['aFac', 4], ['aTono', 4], ['aZoc', 3]]) g.setAttribute(n, (this[n] = new THREE.InstancedBufferAttribute(new Float32Array(max * k), k)));
-    this.mesh = new THREE.InstancedMesh(g, frenteMaterial({ uniforms: { ...env.facadeUniforms, uComercio: shop } }), max); this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; group.add(this.mesh);
-    const liso = vertexPBR(), I = (k, geo, mat) => { const m = new THREE.InstancedMesh(geo, mat, TOPE[k]); m.count = 0; m.frustumCulled = false; m.receiveShadow = true; m.layers.set(LAYER_NO_REFLECT); m.setColorAt(0, _c.set(0xffffff)); group.add(m); return m; }; liso.defines = { ...liso.defines, HILL_RIGID: '' };
+    this.mesh = new THREE.InstancedMesh(g, frenteMaterial({ uniforms: { ...env.facadeUniforms, uComercio: shop } }), max); this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.mesh.userData.tope = 480; group.add(this.mesh);
+    const liso = vertexPBR(), I = (k, geo, mat) => { const m = new THREE.InstancedMesh(geo, mat, TOPE[k]); m.count = 0; m.userData.vivo = true; m.frustumCulled = false; m.receiveShadow = true; m.layers.set(LAYER_NO_REFLECT); m.setColorAt(0, _c.set(0xffffff)); group.add(m); return m; }; liso.defines = { ...liso.defines, HILL_RIGID: '' };
     this.piezas = { balcon: I('balcon', balcon(), balconMat()), toldo: I('toldo', toldo(), liso), aire: I('aire', aire(), liso), antena: I('antena', antena(), liso) };
     this.vaciar();
   }
@@ -117,7 +118,7 @@ export class Frentes {
   /** Junta en cada malla lo que está a la vista; solo cuando la cámara avanzó. */
   update(cam) {
     if (Math.abs(cam.x - this.cx) + Math.abs(cam.z - this.cz) < SALTO) return; this.cx = cam.x; this.cz = cam.z;
-    for (const [k, L] of Object.entries(this.lista)) { const M = this.piezas[k], a = M.instanceMatrix, c = M.instanceColor, R2 = VISTA[k] ** 2; let n = 0;
+    for (const [k, L] of Object.entries(this.lista)) { const M = this.piezas[k], a = M.instanceMatrix, c = M.instanceColor, R2 = (VISTA[k] * (LIVIANO ? 0.5 : 1)) ** 2; let n = 0;
       for (const o of L) { const dx = o.x - cam.x, dz = o.z - cam.z; if (dx * dx + dz * dz > R2 || n >= TOPE[k]) continue; a.array.set(o.m, n * 16); o.c.toArray(c.array, n * 3); n++; }
       M.count = n; M.visible = n > 0; for (const [t, w] of [[a, 16], [c, 3]]) { t.clearUpdateRanges(); if (n) t.addUpdateRange(0, n * w); t.needsUpdate = true; } }
   }

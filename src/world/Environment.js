@@ -3,6 +3,7 @@ import { LAYER_NO_REFLECT } from '../config.js';
 import { fbm, hash, lerp, mulberry32, smoothstep, snoise } from '../utils/math.js';
 import { loadHDR } from '../assets/AssetLoader.js';
 import { relieve } from './Relieve.js';
+import { LIVIANO, NIEBLA, nieblaLiviana } from '../rendering/Liviano.js';
 import { NOISE_GLSL } from './shaders/noise.glsl.js';
 import { facadeMaterial } from './shaders/facade.glsl.js';
 import { LOOK } from './shaders/surface.glsl.js';
@@ -15,8 +16,9 @@ THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('gl_Frag
 		fogTint = fogTint * ( 0.9 + 0.1 * fogSun ) + directionalLights[ 0 ].color * ( pow( fogSun, 5.0 ) * 0.05 + pow( fogSun, 28.0 ) * 0.07 );
 	#endif
 	gl_FragColor.rgb = mix( gl_FragColor.rgb, fogTint, fogFactor );`);
+nieblaLiviana();
 
-const SHADOW_R = 38; // media ventana de sombras, en metros
+const SHADOW_R = LIVIANO ? 27 : 38; // media ventana de sombras, en metros
 const dirFrom = (az, el) => new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
 
 /** Cielo (de despejado a tormenta), IBL (PMREM), montañas, skyline, niebla y luz principal con sombras. */
@@ -94,7 +96,8 @@ export class Environment {
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }` }));
-    this.sky.renderOrder = -10; this.sky.frustumCulled = false;
+    this.sky.renderOrder = LIVIANO ? 10 : -10; // en el celular va al final: sólo se pinta el cielo que queda a la vista
+     this.sky.frustumCulled = false;
 
     this.backdrop = new THREE.Group(); // sigue a la cámara: montañas y skyline sin paralaje
     this.backdrop.add(this.sky);
@@ -262,7 +265,7 @@ export class Environment {
     this.bolt.visible = t < 0.26 && !(t > 0.07 && t < 0.12);
     this.skyUniforms.uFlash.value = this.flash;
     this.sun.intensity = this.sunBase * (1 + this.flash * 2.6);
-    this.scene.fog.color.copy(this.fogBase).multiplyScalar(1 + this.flash * 0.7);
+    this.scene.fog.color.copy(this.fogBase).multiplyScalar(1 + this.flash * 0.7); if (LIVIANO) NIEBLA.uNiebla.value.copy(this.scene.fog.color);
     this.beacons.material.opacity = (0.25 + 0.75 * this.look.lamps) * (0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(time * 2.4), 3));
 
     // Ajustar el centro del frustum a la grilla de texels evita que las sombras "naden".

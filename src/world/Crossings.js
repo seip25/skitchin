@@ -7,6 +7,7 @@ import { canvasTexture, makeCanvas } from './ProceduralTextures.js';
 import { buildCharacterGeometry, buildGeometryFromGLB, CharacterRig, dress, pose } from '../entities/CharacterRig.js';
 import { loadLods, loadModel } from '../assets/AssetLoader.js';
 import { camDist, LOD_DIST, pickLod } from '../utils/lod.js';
+import { LIVIANO } from '../rendering/Liviano.js';
 
 const GAP = 190; // unas dos cuadras entre cruces
 export const CROSS_SLOTS = 5; // cruces activos a la vez; el shader del asfalto pinta sus cebras
@@ -101,10 +102,10 @@ export class Crossings {
 
   _signals() {
     const metal = { color: 0x3a4247, rough: 0.4, metal: 0.85 }, dark = { color: 0x0d0f10, rough: 0.55 }, X = POST, Z = -5.4, heads = [[6.9, 6.05], [3.3, 6.05], [X - 0.02, 3.35]];
-    const mast = (metal, dark, fondo) => [cyl(0.09, 0.14, 6.6, 14, { ...metal, pos: [X, 3.3, Z] }), cyl(0.24, 0.27, 0.4, 14, { ...metal, pos: [X, 0.3, Z] }), rod([X, 6.45, Z], [2.7, 6.75, Z], 0.065, metal, 10),
-      ...heads.flatMap(([x, y]) => [rbox(0.46, 1.4, 0.26, 0.06, { ...dark, pos: [x, y - 0.42, Z + 0.1] }), rbox(0.7, 1.68, 0.03, 0.01, { color: fondo, rough: 0.7, pos: [x, y - 0.42, Z - 0.04] }), ...[0, 1, 2].map((k) => box(0.36, 0.03, 0.2, { ...dark, pos: [x, y + 0.2 - k * 0.42, Z + 0.32] }))])];
+    const n = LIVIANO ? 6 : 14, caja = LIVIANO ? (a, b, c, r, o) => box(a, b, c, o) : rbox, mast = (metal, dark, fondo) => [cyl(0.09, 0.14, 6.6, n, { ...metal, pos: [X, 3.3, Z] }), cyl(0.24, 0.27, 0.4, n, { ...metal, pos: [X, 0.3, Z] }), rod([X, 6.45, Z], [2.7, 6.75, Z], 0.065, metal, LIVIANO ? 5 : 10),
+      ...heads.flatMap(([x, y]) => [caja(0.46, 1.4, 0.26, 0.06, { ...dark, pos: [x, y - 0.42, Z + 0.1] }), caja(0.7, 1.68, 0.03, 0.01, { color: fondo, rough: 0.7, pos: [x, y - 0.42, Z - 0.04] }), ...[0, 1, 2].map((k) => box(0.36, 0.03, 0.2, { ...dark, pos: [x, y + 0.2 - k * 0.42, Z + 0.32] }))])];
         this.mastiles = [merge(mast(metal, dark, 0x14181a)), merge(mast({ color: 0x1d3a2c, rough: 0.5, metal: 0.4 }, { color: 0xd9a514, rough: 0.5 }, 0x1b1d1e))]; this.masts = this._inst(this.mastiles[0], vertexPBR(), CROSS_SLOTS * 2, true); // acá las cabezas son amarillas y la columna, verde inglés. // uno por sentido de circulación
-    this.lens = this._inst(merge(heads.map(([x, y]) => cyl(0.165, 0.165, 0.03, 20, { rot: [Math.PI / 2, 0, 0], pos: [x, y, Z + 0.245] }))), new THREE.MeshBasicMaterial(), CROSS_SLOTS * 6);
+    this.lens = this._inst(merge(heads.map(([x, y]) => cyl(0.165, 0.165, 0.03, LIVIANO ? 10 : 20, { rot: [Math.PI / 2, 0, 0], pos: [x, y, Z + 0.245] }))), new THREE.MeshBasicMaterial(), CROSS_SLOTS * 6);
     for (let i = 0; i < CROSS_SLOTS * 6; i++) this.lens.setColorAt(i, _c.set(0));
   }
   _posts() { // cebra sin semáforo: rombo amarillo y baliza intermitente
@@ -115,7 +116,7 @@ export class Crossings {
     this.posts = this._inst(merge([cyl(0.05, 0.055, 3.3, 10, { ...metal, pos: [X, 1.75, Z] }), box(0.04, 0.3, 0.04, { ...metal, pos: [X, 3.45, Z] })]), vertexPBR(), CROSS_SLOTS * 2, true);
     const sign = new THREE.PlaneGeometry(0.86, 0.86).rotateZ(Math.PI / 4).translate(X, 2.75, Z + 0.07), tex = canvasTexture(c, { srgb: true, repeat: false });
     this.signs = this._inst(sign, new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 0.4, side: THREE.DoubleSide }), CROSS_SLOTS * 2);
-    this.beacon = this._inst(new THREE.SphereGeometry(0.15, 16, 12).translate(X, 3.7, Z), new THREE.MeshBasicMaterial(), CROSS_SLOTS * 2); for (let i = 0; i < CROSS_SLOTS * 2; i++) this.beacon.setColorAt(i, _c.set(0));
+    this.beacon = this._inst(new THREE.SphereGeometry(0.15, LIVIANO ? 8 : 16, LIVIANO ? 5 : 12).translate(X, 3.7, Z), new THREE.MeshBasicMaterial(), CROSS_SLOTS * 2); for (let i = 0; i < CROSS_SLOTS * 2; i++) this.beacon.setColorAt(i, _c.set(0));
   }
   _people() {
     const geo = buildCharacterGeometry({ cell: 0.037, footwear: 'shoe', pack: false });
@@ -198,8 +199,8 @@ export class Crossings {
         // Cuando te acercas, casi siempre está por cortar: el auto rápido frena y tú sigues.
         if (!c.seen && ahead < 150) { c.seen = true; c.phase = 'g'; c.t = Math.random() < 0.72 ? 0.3 + Math.random() * 1.4 : GREEN; }
         if (c.t <= 0) { c.phase = { g: 'a', a: 'r', r: 'g' }[c.phase]; c.t = { g: GREEN, a: AMBER, r: RED }[c.phase]; }
-        if (c.shown !== c.phase) { c.shown = c.phase; lit = true;['r', 'a', 'g'].forEach((f, j) => { const on = f === c.phase; _c.set([0xff1a08, 0xff9a00, 0x10ff70][j]).multiplyScalar(on ? 7 : 0.05); for (const d of [0, 3]) this.lens.setColorAt(k * 6 + d + j, _c); }); }
-      } else { _c.set(0xff9a00).multiplyScalar(Math.sin(time * 6 + k) > 0 ? 6 : 0.25); this.beacon.setColorAt(k * 2, _c); this.beacon.setColorAt(k * 2 + 1, _c); }
+        if (c.shown !== c.phase) { c.shown = c.phase; lit = true;['r', 'a', 'g'].forEach((f, j) => { const on = f === c.phase; _c.set([0xff1a08, 0xff9a00, 0x10ff70][j]).multiplyScalar(on ? (LIVIANO ? 0.9 : 7) : 0.05); for (const d of [0, 3]) this.lens.setColorAt(k * 6 + d + j, _c); }); }
+      } else { _c.set(0xff9a00).multiplyScalar(Math.sin(time * 6 + k) > 0 ? (LIVIANO ? 0.9 : 6) : 0.25); this.beacon.setColorAt(k * 2, _c); this.beacon.setColorAt(k * 2 + 1, _c); }
       if (ahead > -25 && ahead < 200) this._crew(c);
     }
     if (lit) this.lens.instanceColor.needsUpdate = true; this.beacon.instanceColor.needsUpdate = true;

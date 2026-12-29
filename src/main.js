@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { relieve } from './world/Relieve.js'; // primero: prepara los shaders de Three antes de crear materiales
+import { HILL_GLSL, relieve } from './world/Relieve.js'; // primero: prepara los shaders de Three antes de crear materiales
 import { STAGES } from './config.js';
 import { clamp, damp } from './utils/math.js';
 import { LINEAS, LINEAS_MIN, Settings } from './core/Settings.js';
@@ -30,6 +30,7 @@ import { Esquineros } from './entities/Esquineros.js';
 import { Globos } from './entities/Globos.js';
 import { PlanarReflection } from './rendering/PlanarReflection.js';
 import { StreetProbe } from './rendering/StreetProbe.js';
+import { Directo, LIVIANO, Manchas } from './rendering/Liviano.js';
 import { PostProcessing } from './rendering/PostProcessing.js';
 import { HUD } from './ui/HUD.js';
 import { HOUR_LABEL, SettingsPanel, SKY_LABEL } from './ui/SettingsPanel.js';
@@ -44,7 +45,7 @@ class Game {
   async init() {
     const say = async (t) => { $('play').textContent = t; await nextFrame(); };
     // ------------------------------------------------------------- renderer
-    const renderer = this.renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, stencil: false, powerPreference: 'high-performance' });
+    const renderer = this.renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: LIVIANO, stencil: false, powerPreference: 'high-performance' });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping; // lo aplica la escena si se dibuja directo; con post lo hace ToneMappingEffect
     renderer.toneMappingExposure = 1.3;
@@ -69,9 +70,9 @@ class Game {
     this.rig = new CameraRig(this.path); this.camera = this.rig.camera; this.camera.layers.enableAll(); scene.add(this.camera);
 
     this.reflection = new PlanarReflection(renderer, scene, this.road.uniforms); this.street = new StreetProbe(renderer, scene, this.road.uniforms); this.street.hidden = [this.traffic.group];
-    this.post = new PostProcessing(renderer, scene, this.camera, this.settings);
+    this.post = LIVIANO ? new Directo(renderer, scene, this.camera) : new PostProcessing(renderer, scene, this.camera, this.settings); if (LIVIANO) this.manchas = new Manchas(scene, this.path, this.road.uniforms, HILL_GLSL);
     this.hud = new HUD(renderer, scene, this.rig.mirror, this.road.uniforms); this.panel = new SettingsPanel(this.settings, this.graficos);
-    if (this.graficos.movil) this.graficos.observa((g) => { const b = g.nivel === 'baja'; LOD.cerca = b ? 0.5 : 0.65; this.reflection.cada = b ? 3 : 2; this.hud.cada = b ? 4 : 3; }); // pantalla chica: se ahorra donde no se ve
+    if (this.graficos.movil) this.graficos.observa((g) => { const b = g.nivel === 'baja'; LOD.cerca = b ? 0.5 : 0.65; this.reflection.cada = 3; this.hud.cada = b ? 8 : 5; }); // pantalla chica: se ahorra donde no se ve
     this.touch = new TouchControls(this.input); addEventListener('touchstart', () => { this.coarse = true; }, { once: true, passive: true, capture: true }); // portátiles con pantalla táctil
 
     // Los SpotLight/PointLight deben iluminar todas las capas.
@@ -87,7 +88,7 @@ class Game {
     });
     s.watch('rain', () => this._water()); s.watch('puddles', () => this._water()); s.watch('hour', () => this._look()); s.watch('sky', () => this._look());
     s.watch('reflections', (v) => { this.reflection.setScale(v); this.street.setSize(v >= 0.6 ? 192 : 96); this.street.every = v >= 0.6 ? 3 : 5; });
-    s.watch('scale', () => { this.dyn = 1; this.ceil = 1; if (!this.graficos.aplicando) this.inutil = false; this.previo = 0; this.resize(); }); s.watch('adaptive', (v) => { if (!v) { this.dyn = 1; this.resize(); } });
+    s.watch('scale', () => { this.dyn = 1; this.ceil = 1; if (!this.graficos.aplicando) this.inutil = false; this.techo = false; this.previo = 0; this.resize(); }); s.watch('adaptive', (v) => { if (!v) { this.dyn = 1; this.resize(); } });
     addEventListener('resize', () => this.resize());
     this.env.onThunder = (d) => this.audio.thunder(d); this.traffic.onHonk = () => this.audio.honk(); this.crossings.onScare = (f) => { this.audio.scare(); this.globos.dice('susto', f.rig.root); }; this.bicis.onRoce = () => this.audio.scare(); this.rivals.onPelea = (r, o, ko, d) => { if (d < 22) { this.audio.punch(true); if (ko) this.weather.burst(o.rider.root.position, 30, 1); } if (ko) r.festeja = 1.6; if (ko && d < 60) this.globos.dice('rival', r.rider.root); if (ko && d < 90) this.hud.toast(`${r.name} TIRÓ A ${o.name}`, 0, 1); }; this.rivals.onColgado = (r) => { this.player.stamina = Math.min(100, this.player.stamina + 25); this.audio.hitch(); this.hud.toast(`¡${r.name} SE COLGÓ!${this.coarse ? '' : ' · F: GOLPE'}`, 0, 1); };
     this.oficios.onSusto = (f) => { this.audio.scare(); this.globos.dice('susto', f.rig.root); }; this.oficios.onDice = (t, de) => { this.globos.dice(t, de); if (t === 'poli') this.audio.silbato(); };
@@ -227,16 +228,16 @@ class Game {
     // Sombras de contacto de los 6 corredores más cercanos
     const u = this.road.uniforms.uRiders.value; u[0].set(p.lat, p.s, Math.max(0, 1 - p.y * 0.6)); [...this.rivals.list].sort((a, b) => Math.abs(a.s - p.s) - Math.abs(b.s - p.s)).slice(0, 5).forEach((r, k) => u[k + 1].set(r.lat, r.s, 1));
     relieve.setRef(p.pos.x, p.pos.z);
-    this.road.update(p.s, this.time); this.roadside.update(p.s, this.time);
+    this.manchas?.update(); this.road.update(p.s, this.time); this.roadside.update(p.s, this.time);
     this.rig.update(dt, p, this.state === 'menu' || (this.state === 'paused' && this.raceTime === 0) ? 'menu' : this.state === 'over' && p.mode === 'ride' && p.health > 0 ? 'final' : 'chase', innerWidth / innerHeight);
     this.env.update(dt, this.time, this.focus.copy(p.pos).addScaledVector(this.camera.getWorldDirection(this.dir), 14), this.camera.position, clamp(p.s / this.stage.length));
-    this.uruguay.update(this.camera.position, this.time);
+    this.uruguay.update(this.camera.position, this.time); if (LIVIANO) this.uruguay.aligera(this.camera, p.s, this.stage.length);
     this.weather.update(dt, this.time, this.camera, this.roadside.spots, this.env.flash, this.stage);
     this.audio.update(p, this.traffic, this.settings.level('rain'), racing);
     if (this.headlight && this.look) {
       const hasLamp = p.rider.kind === 'moto' || p.rider.kind === 'scooter' || p.rider.kind === 'bmx';
       const power = hasLamp ? (this.look.lamps * 140) : 0;
-      this.headlight.intensity = power;
+      this.headlight.intensity = power; if (LIVIANO) this.headlight.visible = this.look.lamps > 0.02 && hasLamp;
       if (power > 0.5) {
         this.path.toWorld(p.s + 0.7, p.lat, p.y + 0.92, this.headlight.position);
         this.path.toWorld(p.s + 24, p.lat + p.steer * 2.5, p.y + 0.1, this.headlight.target.position); this.headlight.target.position.y += relieve.dy(this.headlight.target.position.x, this.headlight.target.position.z);
@@ -244,13 +245,17 @@ class Game {
       }
     }
     if (this.state !== 'menu') this.hud.update(p, this.rivals.nearest(p), this.state === 'over' ? this.finalRank : this.rivals.rankOf(p.s), this.raceTime, this.stage, this.stage.real ? this.uruguay.corner(this.stage.id, p.s) : '', this.ley);
-    if (this.coarse && this.state !== 'menu') this.touch.update(p, this.rivals.nearest(p));
+    if (this.coarse && this.state !== 'menu') this.touch.update(p, this, dt);
     const boost = clamp((p.v - 15) / 24); this.post.update(dt, this.time, { speed: racing ? boost : 0, hitched: p.mode === 'skitch', hurt: this.hurt, rain: this.settings.level('rain'), wetBase: this.settings.get('lens') });
     i.endFrame();
   }
 
   render(dt) {
     const r = this.renderer; r.info.reset(); r.shadowMap.needsUpdate = this.settings.get('shadows') > 0; // la consume el primer pase
+    if (LIVIANO) { // primero lo que va a texturas y recién después la pantalla: a la placa de un celular le cuesta caro ir y volver
+      this.scene.matrixWorldAutoUpdate = false; this.scene.updateMatrixWorld(); const espejo = this.state !== 'menu' && !$('hud').hidden; this.cuadro = (this.cuadro ?? 0) + 1; r.shadowMap.needsUpdate &&= this.cuadro % 2 === 1;
+      relieve.flat(() => this.reflection.render(relieve.on ? this.rig.flat : this.camera)); if (espejo) this.hud.pintaEspejo(); this.post.render(dt); if (espejo) this.hud.ponEspejo(); return;
+    }
     this.street.update(this.path, this.player.s); relieve.flat(() => this.reflection.render(relieve.on ? this.rig.flat : this.camera)); this.post.render(dt);
     if (this.state !== 'menu' && !$('hud').hidden) this.hud.renderMirror();
   }
@@ -271,15 +276,20 @@ class Game {
     if (ms > 18.6 && this.dyn > 0.42) { this.ceil = this.dyn * 0.97; this.dyn = Math.max(0.42, this.dyn * clamp(17 / ms, 0.72, 0.94)); this.good = 0; this.resize(); } else if (ms < 17.4) { this.good = (this.good ?? 0) + 1; if (this.good > 7 && this.dyn < this.ceil * 0.96) { this.dyn = Math.min(this.ceil, this.dyn * 1.07); this.good = 0; this.resize(); } if (this.good > 45) { this.ceil = 1; this.good = 0; } }
   }
   /**
-   * En el celular se busca que la imagen quede nítida: se mide sólo corriendo, con el cuadro típico (los tirones de carga no cuentan), y si al bajar
-   * un paso no se gana velocidad es que el límite no son los puntos: se vuelve atrás y no se insiste.
+   * En el celular se mide sólo corriendo y con el cuadro típico (los tirones de carga no cuentan). Si va lento baja un paso, y si eso no da velocidad es que el
+   * límite no son los puntos: vuelve atrás y no insiste. Si va a pleno, prueba un paso más nítido y se lo queda sólo si no pierde fluidez.
    */
   _adaptMovil() {
     const m = this.muestras.sort((a, b) => a - b), ms = m[m.length >> 1] * 1000; this.muestras = []; if (this.state !== 'race' || this.time < 6) return;
     const n = this.graficos.medir(ms, this.dyn, this.pr <= this.piso * 1.02 || this.inutil); if (n) { this.previo = 0; this.hud.toast(`GRÁFICOS: ${n.toUpperCase()}`, 0, 1); return; }
-    if (!this.settings.get('adaptive')) return;
-    if (this.previo) { if (++this.espera < 3) return; if (ms > this.previo * 0.93) { this.dyn = this.dynAntes; this.inutil = true; this.resize(); } this.previo = 0; return; }
-    if (ms > 24 && !this.inutil && this.pr > this.piso * 1.02) { this.lentos = (this.lentos ?? 0) + 1; if (this.lentos < 3) return; this.lentos = 0; this.previo = ms; this.espera = 0; this.dynAntes = this.dyn; this.dyn *= 0.86; this.resize(); } else this.lentos = 0;
+    if (!this.settings.get('adaptive')) return; const paso = (k) => { this.previo = ms; this.espera = 0; this.dynAntes = this.dyn; this.sube = k > 1; this.dyn *= k; this.lentos = this.good = 0; this.resize(); };
+    if (this.previo) {
+      if (++this.espera < 3) return; const mal = this.sube ? ms > Math.max(17.6, this.previo * 1.06) : ms > this.previo * 0.93; this.previo = 0;
+      if (mal) { this.dyn = this.dynAntes; if (this.sube) this.techo = true; else this.inutil = true; this.resize(); } return;
+    }
+    if (ms > 21) { this.good = 0; if (this.inutil || this.pr <= this.piso * 1.02) return; this.lentos = (this.lentos ?? 0) + 1; if (this.lentos >= 3) paso(0.86); return; }
+    this.lentos = 0; if (ms > 17.3 || this.techo || this.pr >= devicePixelRatio * 0.98 || this.dyn > 1.45) { this.good = 0; return; }
+    this.good = (this.good ?? 0) + 1; if (this.good >= 5) paso(1.13);
   }
   resize() {
     if (!this.post || !this.stage) return; const w = innerWidth, h = innerHeight, corta = Math.min(w, h), movil = this.graficos.movil; this.piso = movil ? Math.min(devicePixelRatio, LINEAS_MIN / corta) : 0.35;

@@ -6,6 +6,7 @@ import { SURF } from './shaders/surface.glsl.js';
 import { bakeModel } from '../assets/bakeModel.js';
 import { bridgeCerro, whitePaint } from './CerroPuente.js';
 import { PARKED, parkedMaterial } from '../entities/VehicleFactory.js';
+import { LIVIANO } from '../rendering/Liviano.js';
 import { Atlas, CerroAvenida, dressed } from './CerroAvenida.js';
 import { BRICK, CerroRambla, CON, DARK, GLASS, GREY, STEEL, wall, WHITE, WOOD } from './CerroRambla.js';
 import { canvasTexture } from './ProceduralTextures.js';
@@ -206,7 +207,7 @@ export class LaTeja extends CerroRambla {
   _cocheras() { return []; }
   /** De los estacionados sólo se dibujan los que están a la vista: se rearma la tanda cada 30 m. */
   update(cam) {
-    super.update(cam); if (!this.tandas?.length || (this.vistos && this.vistos.distanceToSquared(cam) < 900)) return; (this.vistos ??= new THREE.Vector3()).copy(cam);
+    super.update(cam); if (LIVIANO || !this.tandas?.length || (this.vistos && this.vistos.distanceToSquared(cam) < 900)) return; (this.vistos ??= new THREE.Vector3()).copy(cam);
     for (const { m, mat, col } of this.tandas) {
       const n = col.length / 3, a = m.instanceMatrix.array, c = m.instanceColor.array; let k = 0;
       for (let i = 0; i < n; i++) { if ((mat[i * 16 + 12] - cam.x) ** 2 + (mat[i * 16 + 14] - cam.z) ** 2 > 360 * 360) continue; for (let j = 0; j < 16; j++) a[k * 16 + j] = mat[i * 16 + j]; for (let j = 0; j < 3; j++) c[k * 3 + j] = col[i * 3 + j]; k++; }

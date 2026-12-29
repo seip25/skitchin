@@ -4,6 +4,7 @@ import { calzada } from '../world/Calzada.js';
 import { LAYER_NO_REFLECT, MAX_ROAD_CARS } from '../config.js';
 import { clamp, damp, mulberry32, smoothstep, waterAt } from '../utils/math.js';
 import { camDist, LOD_DIST, pickLod } from '../utils/lod.js';
+import { LIVIANO } from '../rendering/Liviano.js';
 import { crear, CRIOLLOS } from './Criollos.js';
 import { nearCrossing } from '../world/Crossings.js';
 import { Vehicle } from './VehicleFactory.js';
@@ -28,7 +29,7 @@ export class TrafficSystem {
     });
     this._halos();
     // Luces reales de freno: bañan de rojo al patinador cuando va detrás de un auto.
-    this.brakeLights = [0, 1].map(() => { const l = new THREE.PointLight(0xff1408, 0, 9, 1.8); scene.add(l); return l; });
+    this.brakeLights = [0, 1].map(() => { const l = new THREE.PointLight(0xff1408, 0, 9, 1.8); l.visible = !LIVIANO; scene.add(l); return l; });
     this.onHonk = null;
   }
 

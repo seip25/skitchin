@@ -6,6 +6,7 @@ import { NOISE_GLSL } from './shaders/noise.glsl.js';
 import { Frentes } from './Frentes.js';
 import { HILL_GLSL, relieve } from './Relieve.js';
 import { calzada } from './Calzada.js';
+import { LIVIANO, Poda, porTramos, recorta, sombraSinHilos } from '../rendering/Liviano.js';
 import { CerroRambla, ramblaCerro } from './CerroRambla.js';
 import { avenidaTeja, LaTeja } from './LaTeja.js';
 import { avenidaMolino, PasoMolino } from './PasoMolino.js';
@@ -77,7 +78,7 @@ export class RealCity {
     this.time = { value: 0 }; this.wet = { value: 0 }; this.night = { value: 0 }; this.hole = { value: new THREE.Vector4() }; this.holeHalf = { value: new THREE.Vector2() };
     this.asphalt = this._asphalt();
     this.floor = this._floorMat();
-    this.plain = new THREE.Mesh(new THREE.CircleGeometry(4200, 48).rotateX(-Math.PI / 2), this._plainMat()); this.plain.position.y = -0.05; this.plain.layers.set(LAYER_NO_REFLECT); this.group.add(this.plain);
+    this.plain = new THREE.Mesh(new THREE.CircleGeometry(4200, 48).rotateX(-Math.PI / 2), this._plainMat()); this.plain.position.y = -0.05; if (LIVIANO) this.plain.renderOrder = 9; this.plain.layers.set(LAYER_NO_REFLECT); this.group.add(this.plain);
     this.time = { value: 0 }; this.wet = { value: 0 }; this.night = { value: 0 };
     this.horizonCol = { value: new THREE.Color(0x9ab0c4) };
     this.water = this._water(); this.pbr = vertexPBR(); this.puente = new CerroPuente(this); this.avenida = new CerroAvenida(this); this.rambla = new CerroRambla(this); this.teja = new LaTeja(this); this.viaducto = new Viaducto(this); this.molino = new PasoMolino(this); this.julio = new DieciochoDeJulio(this); this.pascual = new PlayaPascual(this);
@@ -167,13 +168,13 @@ export class RealCity {
     return m;
   }
 
-  _add(geo, mat, { cast = false, layer } = {}) { const m = new THREE.Mesh(geo, mat); m.castShadow = cast; m.frustumCulled = false; if (layer !== undefined) m.layers.set(layer); this.group.add(m); this.temp.push(m); return m; }
+  _add(geo, mat, { cast = false, layer } = {}) { const m = new THREE.Mesh(geo, mat); m.castShadow = cast; if (cast && LIVIANO && geo.attributes.aMat && geo.attributes.color) m.customDepthMaterial = sombraSinHilos(); m.frustumCulled = false; if (layer !== undefined) m.layers.set(layer); this.group.add(m); this.temp.push(m); return m; }
   _block(i, x, y, z, yaw, w, h, d, o) { this.frentes.bloque(i, x, y, z, yaw, w, h, d, o); }
 
   setStage(stage) {
     for (const m of this.temp) { this.group.remove(m); m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); } this.temp = [];
     for (const p of this.coastProps) { this.group.remove(p); if (!p.userData.isCoast) p.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); if (o.material !== this.pbr) { o.material.map?.dispose(); o.material.dispose(); } } }); } this.coastProps = [];
-    this.lighthouseBeam = null; this.currentStage = stage;
+    this.lighthouseBeam = null; this.currentStage = stage; this.poda?.vaciar(); this.tramos = null;
     this.group.visible = !!stage.real; if (!stage.real) return;
     const R = realStage(stage.id), P = this.path, dip = R.dip ?? (() => 0); this.puente.on = !!R.dip && !R.viaducto; this.viaducto.on = !!R.viaducto; this.holeHalf.value.set(0, 0);
     this.frentes.vaciar(); this.plain.visible = !relieve.on;
@@ -851,6 +852,12 @@ export class RealCity {
     this.time.value = time % 900;
     this.plain.position.x = cam.x; this.plain.position.z = cam.z;
     if (this.lighthouseBeam) this.lighthouseBeam.rotation.y = time * 0.65;
+  }
+  /** Sólo en modo liviano: se dibuja lo que entra en la vista. */
+  aligera(camera, s, largo) {
+    if (!this.group.visible) return; this.poda ??= new Poda(); const d = camera.getWorldDirection(_p); this.poda.update(this.group, camera.position, d);
+    if (!this.tramos || this.tramos.n !== this.group.children.length) { this.tramos = this.group.children.filter((m) => m.isMesh && !m.isInstancedMesh && m.material.userData?.u && !m.geometry.groups.length && m.quaternion.w === 1); this.tramos.n = this.group.children.length; for (const m of this.tramos) porTramos(m, this.path, largo); this.sTramo = -1e9; }
+    if (Math.abs(s - this.sTramo) > 6) { this.sTramo = s; for (const m of this.tramos) recorta(m, s, 60, 330); }
   }
 }
 

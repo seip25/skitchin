@@ -105,9 +105,21 @@ alb *= 1.0 - ruts * 0.14;
 alb = mix(alb, vec3(0.006), macro.r * 0.75);            // brea en las grietas
 
 // --- agua ---
+#ifdef LIVIANO
+float water = 0.0, film = 0.0; if (uWet > 0.0) { // seco no hay nada que calcular
+#endif
 float field = puddleField(rp) + (0.5 - orm.b) * 0.1 + macro.r * 0.1;
-float water = smoothstep(uPuddleTh, uPuddleTh + 0.15, field) * smoothstep(0.0, 0.2, uWet);
-float film = clamp(0.25 + smoothstep(uPuddleTh - 1.1, uPuddleTh + 0.1, field) * 0.75, 0.0, 1.0) * uWet;
+#ifndef LIVIANO
+float
+#endif
+water = smoothstep(uPuddleTh, uPuddleTh + 0.15, field) * smoothstep(0.0, 0.2, uWet);
+#ifndef LIVIANO
+float
+#endif
+film = clamp(0.25 + smoothstep(uPuddleTh - 1.1, uPuddleTh + 0.1, field) * 0.75, 0.0, 1.0) * uWet;
+#ifdef LIVIANO
+}
+#endif
 
 // --- pintura vial gastada, con antialiasing analítico ---
 float fwx = max(fwidth(rp.x), 1e-4), fwy = max(fwidth(rp.y), 1e-4);
@@ -213,6 +225,20 @@ if (uPlanarOn > 0.5) {
   clearcoatRadiance = acc / wsum * 1.2 * fres;
   radiance = mix(radiance, planarTap(puv + off * 0.5, 5.5), 0.55 * uWet);
 }
+`;
+/** Versión del celular: sin relieve ni barniz aparte. Mojado, un reflejo del cielo (o de la calle, si hay) movido por ondas de una textura. */
+export const ROAD_LIGHTS_END_LIVIANO = /* glsl */ `
+#ifdef LIVIANO
+reflectedLight.directDiffuse += BRDF_Lambert(material.diffuseColor) * lampPools(rp);
+reflectedLight.directDiffuse *= 1.0 - 0.3 * smoothstep(ancho - 1.15, ancho, ax); reflectedLight.indirectDiffuse *= 1.0 - 0.42 * smoothstep(ancho - 1.15, ancho, ax);
+if (uWet > 0.0) {
+  vec2 on = (texture2D(roughnessMap, rp * 0.31 + vec2(uTime * 0.05, uTime * 0.11)).rb - texture2D(roughnessMap, rp * 0.37 - vec2(uTime * 0.09, uTime * 0.04)).rb) * (0.10 + 0.25 * uRain) * (1.0 - smoothstep(12.0, 60.0, camDist)); vec2 as = (alb.rg - 0.03) * 0.8;
+  vec3 nw = normalize(normal + (viewMatrix * vec4(mix(as, on, water).x, 0.0, mix(as, on, water).y, 0.0)).xyz); float cs = saturate(dot(nw, geometryViewDir)), f1 = 1.0 - cs, fr = f1 * f1; fr = 0.035 + 0.9 * fr * fr * f1; float cubre = mix(0.75 * film, 1.0, water);
+  vec3 rl = getIBLRadiance(geometryViewDir, nw, mix(0.34, 0.06, water));
+  if (uPlanarOn > 0.5) { vec2 puv = vPlanarPos.xy / vPlanarPos.w; vec2 mv = (nw - normal).xy * uFocal * 0.7; rl = mix(rl, planarTap(puv + clamp(mv, -0.2, 0.2), mix(3.5, 0.6, water)) * 1.15, 0.92); }
+  reflectedLight.directDiffuse *= 1.0 - fr * cubre; reflectedLight.indirectDiffuse *= 1.0 - fr * cubre; reflectedLight.indirectSpecular = reflectedLight.indirectSpecular * (1.0 - cubre) + rl * fr * cubre;
+}
+#endif
 `;
 export const ROAD_LIGHTS_END = /* glsl */ `
 float occ = 1.0;

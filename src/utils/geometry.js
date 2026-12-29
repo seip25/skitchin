@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { patchSurface } from '../world/shaders/surface.glsl.js';
+import { LIVIANO } from '../rendering/Liviano.js';
 
 const _c = new THREE.Color();
 
@@ -57,7 +58,7 @@ export function tube(points, r, o, seg = 24, rad = 8) {
 
 /** Material estándar que lee aMat (rugosidad, metal y emisión por vértice) y suma la micro-variación de surface.glsl.js. */
 export function vertexPBR({ physical = false, glow = 1, slots, spin, rim, coat, cabin, livery, ...params } = {}) {
-  const m = new (physical || coat ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial)({ vertexColors: true, roughness: 1, metalness: 1, ...(coat && { clearcoat: 1, clearcoatRoughness: 0.045 }), ...params });
+  const m = new (physical || (coat && !LIVIANO) ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial)({ vertexColors: true, roughness: 1, metalness: 1, ...(coat && !LIVIANO && { clearcoat: 1, clearcoatRoughness: 0.045 }), ...params });
   m.userData.glow = { value: glow };
   patchSurface(m, { slots, spin, rim, coat, cabin, livery });
   return m;
