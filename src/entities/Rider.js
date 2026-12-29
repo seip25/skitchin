@@ -19,16 +19,16 @@ let rideMat, weaponGeo;
 const rideGeo = {}; // vehículos personales fundidos, por tipo y nivel
 const bakedRide = (kind, level, gltf) => (rideGeo[kind + level] ??= bakeModel(gltf.scene, { slots: { accent: 1, accent_led: 1 }, spin: true }).geometry);
 const gearCache = { helmet: null, backpack: null, skate: null, skater_body: null };
-let gearReady = false, bodyLods = null; // gltf de los LOD del cuerpo
-const lodPromise = loadLods('skater_body').then((l) => (bodyLods = l));
+let gearReady = false, bodyLods = null, helmLods = null; // gltf de los LOD del cuerpo y del casco
+const lodPromise = Promise.all([loadLods('skater_body'), loadLods('helmet')]).then(([b, h]) => { bodyLods = b; helmLods = h; });
 const gearPromise = Promise.all(['helmet', 'backpack', 'skate', 'skater_body'].map((k) => ASSETS[k] ? loadModel(k).then((g) => (gearCache[k] = g)) : null)).then(() => (gearReady = true));
 
 const gearGeo = {}, dressedGeo = new WeakMap();
 /** Cuerpo + casco, mochila y patines cargados, en una sola malla con esqueleto. Se comparte entre corredores. */
-function withGear(geo, kind) {
+function withGear(geo, kind, level = 0) {
   const set = [['helmet', ['head']], ['backpack', ['chest']], ['skate', kind === 'inline' ? ['ftL', 'ftR'] : []]].filter(([k, b]) => gearCache[k] && b.length), key = set.map((x) => x[0]).join();
   if (!dressedGeo.has(geo)) dressedGeo.set(geo, {});
-  return (dressedGeo.get(geo)[key] ??= dress(geo, set.flatMap(([k, bones]) => { const geometry = (gearGeo[k] ??= bakeModel(gearCache[k].scene, { slots: GEAR_SLOTS }).geometry); return bones.map((bone) => ({ geometry, bone })); })));
+  return (dressedGeo.get(geo)[key] ??= dress(geo, set.flatMap(([k, bones]) => { const far = k === 'helmet' && level ? helmLods?.[level - 1] : null, geometry = (gearGeo[far ? k + level : k] ??= bakeModel((far ?? gearCache[k]).scene, { slots: GEAR_SLOTS }).geometry); return bones.map((bone) => ({ geometry, bone })); })));
 }
 
 export const RIDES = {
@@ -128,7 +128,7 @@ export class Rider {
     lodPromise.then(() => {
       if (!bodyLods || !gearCache.skater_body || this.rig !== rig) return;
       const shoes = this.spec.foot !== 'inline';
-      rig.setLods(bodyLods.map((g, i) => withGear((geos[`glb:${this.spec.foot}:${i + 1}`] ??= buildGeometryFromGLB(g, { includeShoes: shoes })), this.kind)));
+      rig.setLods(bodyLods.map((g, i) => withGear((geos[`glb:${this.spec.foot}:${i + 1}`] ??= buildGeometryFromGLB(g, { includeShoes: shoes })), this.kind, i + 1)));
     });
   }
   /** Nivel de detalle del cuerpo y del vehículo. Cada parte cambia cuando sus archivos ya cargaron. */
