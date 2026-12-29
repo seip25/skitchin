@@ -9,6 +9,7 @@ import { whitePaint } from './CerroPuente.js';
 import { PARKED, parkedMaterial } from '../entities/VehicleFactory.js';
 import { canvasTexture, makeCanvas } from './ProceduralTextures.js';
 import { arboleda, PORTE } from './arboles/Arboleda.js';
+import { FRENTE } from './shaders/frentes.glsl.js';
 
 /*
  * Carlos María Ramírez desde el puente de los Accesos hasta que la ruta dobla por Grecia: puente del Pantanoso, rotonda,
@@ -18,6 +19,7 @@ import { arboleda, PORTE } from './arboles/Arboleda.js';
 const FROM = 350, TO = 1240, MID = 800, EDGE = 14.9;
 const CON = { color: 0xb1aca0, rough: 0.88, surf: SURF.concrete }, GREY = { color: 0x7d7b74, rough: 0.9, surf: SURF.concrete }, STEEL = { color: 0x4a5157, rough: 0.45, metal: 0.75 };
 const GLASS = { color: 0x3c4a54, rough: 0.12, metal: 0.55, surf: SURF.metal }, WOOD = { color: 0x6e553c, rough: 0.9 }, RUST = { color: 0x8a5f48, rough: 0.72, metal: 0.35 };
+const TONOS = [0xd8cfb8, 0xc7bca2, 0xc4a890, 0xe0d8c4, 0xb87a58, 0xa8b0a4, 0xd6d2c6, 0x9fb0b4]; // revoques de los comercios
 const TERMINAL = 0.47; // la terminal está girada respecto de la avenida
 
 /** Palmeras altas del tramo: rotonda, plaza y esquina del banco. [s, lat, escala, alto] */
@@ -210,14 +212,17 @@ export class CerroAvenida {
 
   // ------------------------------------------------------------------ comercios sobre las casas reales
   /** Frente de la casa real más cercana a la vereda en s: { lat, h, d, s } */
-  _front(R, s, side) { let b = null; for (const q of R.buildings) if (Math.sign(q.lat) === side && Math.abs(q.s - s) < q.d / 2 + 0.5 && Math.abs(q.yaw) < 0.2) { const f = Math.abs(q.lat) - q.w / 2; if (f > 13.5 && f < 27 && (!b || f < b.lat)) b = { lat: f, h: q.h, d: q.d, s: q.s }; } return b; }
+  _front(R, s, side) { let b = null; for (const q of R.buildings) if (Math.sign(q.lat) === side && Math.abs(q.s - s) < q.d / 2 + 0.5 && Math.abs(q.yaw) < 0.2) { const f = Math.abs(q.lat) - q.w / 2; if (f > 13.5 && f < 27 && (!b || f < b.lat)) b = { lat: f, h: q.h, d: q.d, s: q.s, w: q.w, yaw: q.yaw, n: q.n }; } return b; }
+  /** Centro de la cara que da a la vereda, con el giro propio de la casa: { s, l, yaw }. */
+  _cara(f, k) { return { s: f.s + k * (f.w / 2) * Math.sin(f.yaw), l: k * (f.lat + (f.w / 2) * (1 - Math.cos(f.yaw))), yaw: -f.yaw }; }
   _shops(R) {
     const U = this.atlas, yawOf = (k) => (k > 0 ? -Math.PI / 2 : Math.PI / 2);
     const shop = (s, k, uv, { win, awn, w: ww } = {}) => {
-      const f = this._front(R, s, k); if (!f) return; const w = Math.min(ww ?? 6.5, f.d - 0.6), h = 1.05, y = Math.min(f.h - 0.75, 3.7), l = k * (f.lat - 0.1);
-      this.put([box(0.16, h + 0.12, w + 0.12, { ...STEEL, color: 0x2a2e32, pos: [0, y, 0] })], f.s, l, 0); this.sign(w, h, uv, f.s, l, y, yawOf(k), [0, 0, 0.1]);
-      this.sign(Math.min(w, 5), Math.min(2.5, y - 0.75), win ? [U.toyWin, U.win2, U.win3][Math.floor(s) % 3] : U.shut, f.s, l, Math.min(2.5, y - 0.75) / 2 + 0.2, yawOf(k), [0, 0, 0.02]);
-      if (awn) { const p = []; for (let i = 0; i < 8; i++) p.push(box(1.5, 0.05, w / 8, { color: i % 2 ? 0xe4dfd2 : awn, rough: 0.85, rot: [0, 0, k * -0.28], pos: [-k * 0.75, y - 0.85, (i - 3.5) * (w / 8)] })); this.put(p, f.s, l, 0); }
+      const f = this._front(R, s, k); if (!f) return; const w = Math.min(ww ?? 6.5, f.d - 0.6), h = 1.05, y = Math.min(f.h - 0.75, 3.7), c = this._cara(f, k), l = c.l; f.s = c.s;
+      this.city.frentes.vestir(f.n, { tipo: win ? FRENTE.local : FRENTE.cortina, tono: TONOS[Math.floor(hash(f.n, 615) * TONOS.length)] });
+      this.put([box(0.16, h + 0.12, w + 0.12, { ...STEEL, color: 0x2a2e32, pos: [0, y, 0] })], f.s, l, 0, c.yaw); this.sign(w, h, uv, f.s, l, y, yawOf(k) + c.yaw, [0, 0, 0.1]);
+      if (!win) this.sign(Math.min(w * 0.6, 5), Math.min(2.5, y - 0.75), U.shut, f.s, l, Math.min(2.5, y - 0.75) / 2 + 0.2, yawOf(k) + c.yaw, [k * f.d * -0.14, 0, 0.03]);
+      if (awn) { const p = []; for (let i = 0; i < 8; i++) p.push(box(1.5, 0.05, w / 8, { color: i % 2 ? 0xe4dfd2 : awn, rough: 0.85, rot: [0, 0, k * -0.28], pos: [-k * 0.75, y - 0.85, (i - 3.5) * (w / 8)] })); this.put(p, f.s, l, 0, c.yaw); }
     };
     const N = U.names; this.sign(14, 3.3, U.phone, 814, -15.7, 2.1, Math.PI / 2, [0, 0, 0.16]); this.put([box(0.24, 3.8, 14.4, { color: 0x15408e, rough: 0.8, pos: [0, 1.9, 0] })], 814, -15.7, 0);
     [[831, -1, 'KIOSCO', 1, 0xc3201e], [841, -1, 'ALMACÉN', 1], [878, -1, 'FARMACIA', 1, 0x1f6b43], [899, -1, 'ÓPTICA', 1], [923, -1, 'LIBRERÍA', 1], [933, -1, 'PELUQUERÍA', 0], [951, -1, 'TIENDA', 1, 0x15356f], [969, -1, 'COBRANZAS', 1], [1043, -1, 'BATERÍAS', 0], [1060, -1, 'ROTISERÍA', 1, 0x8e231f], [1076, -1, 'FRUTERÍA', 1, 0x1f6b43],

@@ -10,6 +10,7 @@ import { Atlas, CerroAvenida, mergeUV, panel } from './CerroAvenida.js';
 import { canvasTexture } from './ProceduralTextures.js';
 import { relieve } from './Relieve.js';
 import { arboleda, especieDe, PORTE } from './arboles/Arboleda.js';
+import { FRENTE } from './shaders/frentes.glsl.js';
 
 /*
  * Segunda mitad del Cerro: depósitos y fábricas a la derecha del Pantanoso, calle Grecia con las sedes de Cerro y Rampla,
@@ -143,14 +144,20 @@ export class CerroRambla {
 
   // ------------------------------------------------------------------ calle Grecia: frentes sobre las casas reales
   /** Viste la casa más cercana: color, cornisa, cartel, vidriera o cortina, puerta y toldo. */
-  _frente(R, s, k, { c = 0xd8d2c2, t = 0x9a958a, uv, win, awn, wood, bal, h: hh, porch } = {}) {
-    const U = this.atlas;
-      const f = this._front(R, s, k); if (!f) return null; const h = Math.min(f.h - 0.1, hh ?? 4.6), w = f.d - 0.1, l = k * (f.lat - 0.1), yw = yawOf(k), o = [box(0.2, h, w, { ...wall(c), pos: [0, h / 2, 0] }), box(0.36, 0.26, w + 0.16, { ...wall(t), pos: [0, h, 0] }), box(0.26, 0.7, w + 0.04, { ...wall(t), pos: [0, 0.35, 0] })], y = Math.min(h - 0.65, 3.5), dz = w * 0.34;
-      o.push(box(0.26, 2.15, 0.95, { ...(wood ? WOOD : DARK), pos: [0, 1.1, dz] })); if (!win && !uv) for (const z of [-w * 0.28, w * 0.04]) o.push(box(0.24, 1.35, 1.15, { ...GLASS, pos: [0, 1.75, z] }), box(0.34, 0.1, 1.35, { ...wall(t), pos: [0, 1.02, z] }), ...[-0.35, 0, 0.35].map((q) => box(0.3, 1.35, 0.03, { ...DARK, pos: [0, 1.75, z + q] })));
-      if (porch) o.push(box(2.2, 0.14, w * 0.7, { color: 0x8a4a38, rough: 0.85, rot: [0, 0, k * -0.14], pos: [-k * 1.05, 2.85, -w * 0.1] }), rod([-k * 2, 0, -w * 0.42], [-k * 2, 2.7, -w * 0.42], 0.06, WHITE, 6), rod([-k * 2, 0, w * 0.22], [-k * 2, 2.7, w * 0.22], 0.06, WHITE, 6));
-      if (awn) for (let i = 0; i < 6; i++) o.push(box(1.35, 0.05, (w * 0.7) / 6, { color: awn === 1 ? 0x868b8c : i % 2 ? 0xe4dfd2 : awn, rough: 0.85, rot: [0, 0, k * -0.28], pos: [-k * 0.7, y - 0.65, -w * 0.12 + (i - 2.5) * ((w * 0.7) / 6)] }));
-      if (bal && f.h > 6) for (const z of [-w * 0.25, w * 0.25]) o.push(box(1, 0.16, 2.2, { ...wall(t), pos: [-k * 0.5, 3.9, z] }), box(0.05, 0.9, 2.2, { ...DARK, pos: [-k * 0.98, 4.4, z] }));
-      this.put(o, f.s, l); if (uv) this.sign(Math.min(w * 0.86, 6.4), Math.min(w * 0.86, 6.4) * 0.177, uv, f.s, l, y, yw, [0, 0, 0.13]); if (win || uv) this.sign(w * 0.56, 1.9, win === 'shut' ? U.shut : U.win, f.s, l, 1.3, yw, [k * w * -0.14, 0, 0.13]); return { ...f, l };
+  /** Cables que bajan de cada poste a los frentes más cercanos de las dos veredas. */
+  _acometidas(P, v, postes, lat) {
+    const cab = { color: 0x16181a, rough: 0.7 }; postes.forEach((s, i) => { for (const k of [-1, 1]) for (const d of k < 0 ? [-9, 8] : [4]) { if (hash(i * 7 + d, 616 + k) > (k < 0 ? 0.62 : 0.4)) continue; const f = this._front(this.R, s + d, k); if (!f || Math.abs(f.s - s) > 22) continue;
+      const A = P.toWorld(s, lat, CURB_H + 8.3, v).toArray(), y = Math.min(f.h - 0.5, 5.4), B = P.toWorld(f.s + (s + d - f.s) * 0.8, k * f.lat, y, v).toArray(), C = (t) => [0, 1, 2].map((j) => A[j] + (B[j] - A[j]) * t - (j === 1 ? 2.2 * t * (1 - t) : 0)); let a = A; for (let j = 1; j <= 5; j++) { const b = C(j / 5); this.solid.push([s, rod(a, b, 0.024, cab, 3)]); a = b; } } });
+  }
+
+  /** Viste la casa real de esa vereda: color, puerta y ventana o vidriera, y le cuelga cartel, toldo, porche y balcones. */
+  _frente(R, s, k, { c = 0xd8d2c2, t = 0x9a958a, uv, win, awn, bal, porch } = {}) {
+    const U = this.atlas, f = this._front(R, s, k); if (!f) return null; const w = f.d - 0.1, q = CerroAvenida.prototype._cara.call(this, f, k), y = Math.min(f.h - 0.75, 3.5), yw = yawOf(k) + q.yaw, o = [];
+    this.city.frentes.vestir(f.n, { tipo: win === 'shut' ? FRENTE.cortina : win || uv ? FRENTE.local : FRENTE.vivienda, tono: c, zoc: t, balcones: !!bal });
+    if (porch) o.push(box(2.2, 0.14, w * 0.7, { color: 0x8a4a38, rough: 0.85, rot: [0, 0, k * -0.14], pos: [-k * 1.05, 2.85, -w * 0.1] }), rod([-k * 2, 0, -w * 0.42], [-k * 2, 2.7, -w * 0.42], 0.06, WHITE, 6), rod([-k * 2, 0, w * 0.22], [-k * 2, 2.7, w * 0.22], 0.06, WHITE, 6));
+    if (awn) for (let i = 0; i < 6; i++) o.push(box(1.35, 0.05, (w * 0.7) / 6, { color: awn === 1 ? 0x868b8c : i % 2 ? 0xe4dfd2 : awn, rough: 0.85, surf: awn === 1 ? SURF.metal : SURF.cloth, rot: [0, 0, k * -0.28], pos: [-k * 0.7, y - 0.65, -w * 0.12 + (i - 2.5) * ((w * 0.7) / 6)] }));
+    if (o.length) this.put(o, q.s, q.l, 0, q.yaw); const cw = Math.min(w * 0.86, 6.4); if (uv) { this.sign(cw, cw * 0.177, uv, q.s, q.l, y, yw, [0, 0, 0.1]); this.put([box(0.09, cw * 0.177 + 0.08, cw + 0.08, { ...STEEL, color: 0x2a2e32, pos: [-k * 0.045, y, 0] })], q.s, q.l, 0, q.yaw); }
+    if (win === 'shut') this.sign(w * 0.56, Math.min(2.3, y - 0.6), U.shut, q.s, q.l, Math.min(2.3, y - 0.6) / 2 + 0.05, yw, [k * w * -0.14, 0, 0.03]); return { ...f, l: q.l };
   }
 
   _grecia(R) {
@@ -170,8 +177,8 @@ export class CerroRambla {
     for (const [s, k] of [[1246, -1], [2040, 1], [2470, -1], [3040, 1], [3700, 1], [4216, 1]]) this.put([rod([0, 0, 0], [0, 2.7, 0], 0.035, STEEL, 6), box(0.5, 0.62, 0.04, { color: 0x1f5fb0, rough: 0.5, pos: [0, 2.4, 0] }), box(0.4, 0.18, 0.05, { ...WHITE, pos: [0, 2.48, 0] })], s, k * 14.5, CURB_H, 0, 0);
     // gomería: pila de cubiertas; escuela de ladrillo; ex banco; edificio de cinco pisos
     for (let i = 0; i < 9; i++) this.put([part(new THREE.TorusGeometry(0.26, 0.11, 7, 14).rotateX(I), { color: 0x191a1b, rough: 0.9, pos: [0, 0.12, 0] })], 1777 + (i % 3) * 0.75, -14.9, CURB_H + Math.floor(i / 3) * 0.22, 0, 0);
-    const esc = [box(12, 4.6, 24, { ...BRICK, pos: [6, 2.3, 0] }), box(12.4, 0.35, 24.4, { ...WHITE, pos: [6, 4.7, 0] })]; for (let i = 0; i < 5; i++) esc.push(box(0.1, 1.7, 2.6, { ...GLASS, pos: [-0.03, 2.3, -9 + i * 3.6] })); for (const f of [this._front(R, 1378, 1)]) { const lat = f && f.lat < 24 ? f.lat - 0.2 : 19; if (!f || f.lat > 18) this.put(esc, 1378, lat); this.sign(7, 1.9, U.mural1, 1378, lat, 1.9, D, [6.5, 0, 0.16]); }
-    const fb = this._front(R, 2668, -1); if (fb) { const h = Math.min(7.4, Math.max(5.6, fb.h)), w = fb.d, o = [box(0.3, h, w, { ...wall(0xdfe3e2), pos: [0, h / 2, 0] }), box(0.9, 0.4, w + 0.5, { ...wall(0x7fa8c4), pos: [0.2, h - 0.2, 0] }), box(0.7, 0.3, w + 0.3, { ...wall(0xc9d2d4), pos: [0.15, h - 1.4, 0] }), box(0.4, 2.7, 1.7, { ...WOOD, pos: [0.05, 1.35, 0] }), cyl(0.85, 0.85, 0.4, 20, { ...WOOD, rot: [0, 0, I], pos: [0.05, 2.7, 0] })]; for (const z of [-0.46, -0.2, 0.2, 0.46]) o.push(box(0.55, h - 1.5, 0.5, { ...wall(0x7fa8c4), pos: [0.12, (h - 1.5) / 2, z * w] })); for (const z of [-0.33, 0.33]) o.push(box(0.36, 2.3, 1, { ...GLASS, pos: [0.02, 2, z * w] })); this.put(o, fb.s, -(fb.lat - 0.12)); this.sign(w * 0.7, w * 0.124, U.banco, fb.s, -(fb.lat - 0.12), h - 0.8, I, [0, 0, 0.52]); }
+    const esc = [box(12, 4.6, 24, { ...BRICK, pos: [6, 2.3, 0] }), box(12.4, 0.35, 24.4, { ...WHITE, pos: [6, 4.7, 0] })]; for (let i = 0; i < 5; i++) esc.push(box(0.1, 1.7, 2.6, { ...GLASS, pos: [-0.03, 2.3, -9 + i * 3.6] })); for (const f of [this._front(R, 1378, 1)]) { const lat = f && f.lat < 24 ? f.lat - 0.2 : 19; if (f) this.city.frentes.despejar(f.n); if (!f || f.lat > 18) this.put(esc, 1378, lat); this.sign(7, 1.9, U.mural1, 1378, lat, 1.9, D, [6.5, 0, 0.16]); }
+    const fb = this._front(R, 2668, -1); if (fb) { this.city.frentes.despejar(fb.n); const h = Math.min(7.4, Math.max(5.6, fb.h)), w = fb.d, o = [box(0.3, h, w, { ...wall(0xdfe3e2), pos: [0, h / 2, 0] }), box(0.9, 0.4, w + 0.5, { ...wall(0x7fa8c4), pos: [0.2, h - 0.2, 0] }), box(0.7, 0.3, w + 0.3, { ...wall(0xc9d2d4), pos: [0.15, h - 1.4, 0] }), box(0.4, 2.7, 1.7, { ...WOOD, pos: [0.05, 1.35, 0] }), cyl(0.85, 0.85, 0.4, 20, { ...WOOD, rot: [0, 0, I], pos: [0.05, 2.7, 0] })]; for (const z of [-0.46, -0.2, 0.2, 0.46]) o.push(box(0.55, h - 1.5, 0.5, { ...wall(0x7fa8c4), pos: [0.12, (h - 1.5) / 2, z * w] })); for (const z of [-0.33, 0.33]) o.push(box(0.36, 2.3, 1, { ...GLASS, pos: [0.02, 2, z * w] })); this.put(o, fb.s, -(fb.lat - 0.12)); this.sign(w * 0.7, w * 0.124, U.banco, fb.s, -(fb.lat - 0.12), h - 0.95, I, [0, 0, 0.7]); }
     const mod = [box(11, 15.5, 14, { ...wall(0xc9c7c0), pos: [0, 7.75, 0] }), box(11.3, 0.4, 14.3, { ...GREY, pos: [0, 15.5, 0] })]; for (let f = 1; f < 5; f++) mod.push(box(1.5, 0.18, 12.6, { ...CON, pos: [-6.1, f * 3, 0] }), box(0.06, 0.95, 12.6, { color: 0x86a4ad, rough: 0.1, metal: 0.4, surf: SURF.metal, pos: [-6.8, f * 3 + 0.55, 0] }), box(0.1, 2.2, 11.6, { ...GLASS, pos: [-5.54, f * 3 + 1.25, 0] })); const m = this._front(R, 2690, 1); if (m) this.put(mod, 2690, 22.4);
     for (const [s, k] of [[2848, 1], [2852, 1], [3150, -1], [2215, 1]]) this.put([box(1.3, 1.05, 1.9, { color: 0x4d5a52, rough: 0.7, pos: [0, 0.72, 0] }), box(1.36, 0.12, 1.96, { color: 0x2f3a34, rough: 0.6, rot: [0, 0, 0.06], pos: [0, 1.32, 0] }), ...[-0.5, 0.5].flatMap((x) => [-0.7, 0.7].map((z) => cyl(0.1, 0.1, 0.08, 8, { ...DARK, rot: [0, 0, I], pos: [x, 0.1, z] })))], s, k * 14.1, CURB_H, 0, 0);
     // sillas de plástico rojo en la parrilla

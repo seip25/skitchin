@@ -3,7 +3,7 @@ import { CURB_H, LAYER_NO_REFLECT, WALK_END } from '../config.js';
 import { box, cyl, merge, part, rbox, rod, tube, vertexPBR } from '../utils/geometry.js';
 import { clamp, hash } from '../utils/math.js';
 import { NOISE_GLSL } from './shaders/noise.glsl.js';
-import { facadeMaterial } from './shaders/facade.glsl.js';
+import { Frentes } from './Frentes.js';
 import { HILL_GLSL, relieve } from './Relieve.js';
 import { calzada } from './Calzada.js';
 import { CerroRambla, ramblaCerro } from './CerroRambla.js';
@@ -50,13 +50,7 @@ const ROOF_STAGES = new Set(['playapascual', 'cerro', 'lateja', 'ciudadplata', '
 export class RealCity {
   constructor(scene, path, env) {
     this.path = path; this.env = env; this.group = new THREE.Group(); this.group.visible = false; scene.add(this.group); this.temp = []; this.shop = { value: 0.3 };
-    this.blocks = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), facadeMaterial({ real: true, uniforms: { ...env.facadeUniforms, uLitGain: { value: 1.1 }, uShopP: this.shop } }), MAXB);
-    this.blocks.receiveShadow = true; (this.blocks.material.defines ??= {}).HILL_LEVEL = '';
-    loadModel('bldg_uy').then((g) => {
-      if (!g) return;
-      let geo = null; g.scene.traverse((o) => { if (o.isMesh && !geo) geo = o.geometry; });
-      if (geo) this.blocks.geometry = geo;
-    });
+    this.frentes = new Frentes(this.group, MAXB, { env, shop: this.shop }); this.blocks = this.frentes.mesh;
     this.tanksOnRoof = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.62, 0.68, 1.35, 12).translate(0, 0.95, 0), new THREE.MeshStandardMaterial({ roughness: 0.6 }), MAXT);
     this.roofs = new THREE.InstancedMesh(new THREE.ConeGeometry(0.75, 1, 4).rotateY(Math.PI / 4).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ roughness: 0.78, metalness: 0.08 }), MAXR);
     this.roofs.castShadow = this.roofs.receiveShadow = true; (this.roofs.material.defines ??= {}).HILL_RIGID = ''; this.roofs.customDepthMaterial = new THREE.MeshDepthMaterial(); this.roofs.customDepthMaterial.defines = { HILL_RIGID: '' };
@@ -72,7 +66,7 @@ export class RealCity {
       this.coastGLB[k] = g;
       if (this.currentStage && (this.currentStage.id === 'playapascual' || this.currentStage.id === 'cerro')) this._placeCoast(this.currentStage);
     });
-    for (const m of [this.blocks, this.tanksOnRoof, this.roofs]) { m.frustumCulled = false; this.group.add(m); }
+    for (const m of [this.tanksOnRoof, this.roofs]) { m.frustumCulled = false; this.group.add(m); }
     this.time = { value: 0 }; this.wet = { value: 0 }; this.night = { value: 0 }; this.hole = { value: new THREE.Vector4() }; this.holeHalf = { value: new THREE.Vector2() };
     this.asphalt = this._asphalt();
     this.floor = this._floorMat();
@@ -167,7 +161,7 @@ export class RealCity {
   }
 
   _add(geo, mat, { cast = false, layer } = {}) { const m = new THREE.Mesh(geo, mat); m.castShadow = cast; m.frustumCulled = false; if (layer !== undefined) m.layers.set(layer); this.group.add(m); this.temp.push(m); return m; }
-  _block(i, x, y, z, yaw, w, h, d) { this.blocks.setMatrixAt(i, _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(0, yaw, 0)), _s.set(w, h, d))); }
+  _block(i, x, y, z, yaw, w, h, d, o) { this.frentes.bloque(i, x, y, z, yaw, w, h, d, o); }
 
   setStage(stage) {
     for (const m of this.temp) { this.group.remove(m); m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); } this.temp = [];
@@ -175,13 +169,17 @@ export class RealCity {
     this.lighthouseBeam = null; this.currentStage = stage;
     this.group.visible = !!stage.real; if (!stage.real) return;
     const R = realStage(stage.id), P = this.path, dip = R.dip ?? (() => 0); this.puente.on = !!R.dip; this.holeHalf.value.set(0, 0);
-    this.plain.visible = !relieve.on;
+    this.frentes.vaciar(); this.plain.visible = !relieve.on;
     if (relieve.on) for (const g of relieve.terrain()) { const m = this._add(g, this.plain.material, { layer: LAYER_NO_REFLECT }); m.frustumCulled = m.receiveShadow = true; }
     if (R.dip) { const h = holeFor(P, R.turn); this.hole.value.copy(h.center); this.holeHalf.value.copy(h.half); }
     this.shop.value = stage.shops; this.plain.material.color.set(stage.ground ?? 0x4b4f45);
     let n = 0, t = 0, rc = 0; const wantRoofs = ROOF_STAGES.has(stage.id);
-    for (const [i, b] of R.buildings.entries()) {
-      if (n > MAXB - 60) break; P.toWorld(b.s, b.lat, 0, _p); const yaw = -P.heading(b.s) - b.yaw, x = _p.x, z = _p.z, y0 = -dip(b.s, b.lat), hb = relieve.at(x, z); this._block(n++, x, y0, z, yaw, b.w, b.h, b.d);
+    // primero la fila que da a la calle, de cerca a lejos: tapa a las de atrás y no se pinta dos veces
+    const orden = [...R.buildings.entries()].sort(([, a], [, b]) => (Math.abs(a.lat) > 42) - (Math.abs(b.lat) > 42) || a.s - b.s);
+    for (const [i, b] of orden) {
+      if (n > MAXB - 60) break; P.toWorld(b.s, b.lat, 0, _p); const yaw = -P.heading(b.s) - b.yaw, x = _p.x, z = _p.z, y0 = -dip(b.s, b.lat), hb = relieve.at(x, z); b.n = n;
+      const recto = Math.abs(b.yaw) < 0.3, esquina = R.crossings.some((c) => Math.abs(c[0] - b.s) < b.d / 2 + 13); // medianeras: caras ciegas hacia el vecino, salvo en las esquinas
+      this._block(n++, x, y0, z, yaw, b.w, b.h, b.d, { ciega: recto && !esquina && hash(i, 47) < (b.h > 8.4 ? 0.42 : 0.72), vereda: recto && Math.abs(b.lat) - b.w / 2 < 34 ? Math.sign(b.lat) : 0 });
       if (wantRoofs && rc < MAXR && b.h < 6.8 && b.w >= 4 && b.w <= 18 && b.d >= 4 && b.d <= 18 && hash(i, 44) < 0.68) {
         const rh = 1.45 + hash(i, 45) * 1.35;
         this.roofs.setMatrixAt(rc, _m.compose(_p.set(x, y0 + b.h - 0.05, z), _q.setFromEuler(_e.set(0, yaw + (b.w > b.d ? Math.PI / 2 : 0), 0)), _s.set(b.w > b.d ? b.d : b.w, rh, b.w > b.d ? b.w : b.d)));
@@ -190,7 +188,7 @@ export class RealCity {
         const k = 0.8 + hash(i, 92) * 0.35, u = (hash(i, 93) - 0.5) * (b.w - 3), v = (hash(i, 94) - 0.5) * (b.d - 3), c = Math.cos(yaw), q = Math.sin(yaw); this.tanksOnRoof.setMatrixAt(t, _m.compose(_p.set(x + u * c + v * q, y0 + b.h + hb - relieve.at(x + u * c + v * q, z - u * q + v * c), z - u * q + v * c), _q.identity(), _s.setScalar(k))); this.tanksOnRoof.setColorAt(t++, _c.set(hash(i, 95) < 0.55 ? 0x9a968c : hash(i, 95) < 0.8 ? 0x3d6ea3 : 0x2a2c2e));
       }
     }
-    n = this._landmarks(R, n, stage); this.blocks.count = n; this.blocks.instanceMatrix.needsUpdate = true;
+    n = this._landmarks(R, n, stage);
     this.tanksOnRoof.count = t; this.tanksOnRoof.instanceMatrix.needsUpdate = true; if (this.tanksOnRoof.instanceColor) this.tanksOnRoof.instanceColor.needsUpdate = true;
     this.roofs.count = rc; this.roofs.instanceMatrix.needsUpdate = true; if (this.roofs.instanceColor) this.roofs.instanceColor.needsUpdate = true;
     this._streets(R, stage); this._floors(R); this._industry(R); this._palms(R, stage); this._furniture(R, stage); this._rambla(stage);
@@ -200,6 +198,7 @@ export class RealCity {
     if (R.avenida) { this.avenida.build(R); if (this.look) this.avenida.setLook(this.look); }
     this.rambla.on = stage.id === 'cerro'; this.teja.on = stage.id === 'lateja';
     for (const z of [this.rambla, this.teja]) if (z.on) { z.build(R); this.people = [...(this.people ?? []), ...z.people]; if (this.look) z.setLook(this.look); }
+    this.frentes.cerrar(n); // después de que cada barrio vistió sus frentes
   }
 
   /** Bocacalles: cintas de asfalto que siguen la calle real, y su paso a través de la acera. */
@@ -894,7 +893,7 @@ export class RealCity {
   }
   update(cam, time) {
     if (!this.group.visible) return;
-    if (this.puente.on) this.puente.update(Math.min(0.05, Math.max(0, time - (this.last ?? time))), cam); this.last = time;
+    this.frentes.update(cam); if (this.puente.on) this.puente.update(Math.min(0.05, Math.max(0, time - (this.last ?? time))), cam); this.last = time;
     if (this.avenida.on) this.avenida.update(cam); if (this.rambla.on) this.rambla.update(cam, time); if (this.teja.on) this.teja.update(cam, time);
     this.time.value = time % 900;
     this.plain.position.x = cam.x; this.plain.position.z = cam.z;

@@ -6,7 +6,7 @@ import { SURF } from './shaders/surface.glsl.js';
 import { bakeModel } from '../assets/bakeModel.js';
 import { bridgeCerro, whitePaint } from './CerroPuente.js';
 import { PARKED, parkedMaterial } from '../entities/VehicleFactory.js';
-import { Atlas, dressed } from './CerroAvenida.js';
+import { Atlas, CerroAvenida, dressed } from './CerroAvenida.js';
 import { BRICK, CerroRambla, CON, DARK, GLASS, GREY, STEEL, wall, WHITE, WOOD } from './CerroRambla.js';
 import { canvasTexture } from './ProceduralTextures.js';
 import { arboleda, PORTE } from './arboles/Arboleda.js';
@@ -188,13 +188,14 @@ export class LaTeja extends CerroRambla {
   // ------------------------------------------------------------------ Luis Batlle Berres y Julián Laguna
   _batlle(R) {
     const U = this.atlas; for (let i = 0; i < 12; i++) this.put([part(new THREE.TorusGeometry(0.28, 0.12, 7, 14).rotateX(I), { color: 0x191a1b, rough: 0.9, pos: [0, 0.12, 0] })], 2012 + (i % 3) * 0.8, 14.7, CURB_H + Math.floor(i / 3) * 0.24, 0, 0); this._parada(2072, -14.8); this._parada(2330, -14.8); this._parada(1106, 14.8);
-    const f = this._front(R, 2494, -1); if (f) { const h = Math.min(f.h, 10), o = []; for (const z of [-0.4, -0.13, 0.13, 0.4]) o.push(box(0.4, 2.4, 1.2, { ...GLASS, pos: [0.06, 6.6, z * f.d] }), box(0.55, 0.16, 1.7, { ...WHITE, pos: [0.12, 5.3, z * f.d] }), box(0.55, 0.22, 1.7, { ...WHITE, pos: [0.12, 7.95, z * f.d] })); o.push(box(0.9, 0.45, f.d + 0.6, { ...WHITE, pos: [0.25, h - 0.1, 0] }), box(0.5, 0.3, f.d + 0.3, { ...WHITE, pos: [0.16, 4.7, 0] })); this.put(o, f.s, -(f.lat - 0.12), 0); }
+    const f = this._front(R, 2494, -1); if (f) { const h = Math.min(f.h, 10), o = [box(0.9, 0.45, f.d + 0.6, { ...WHITE, pos: [0.25, h - 0.1, 0] }), box(0.5, 0.3, f.d + 0.3, { ...WHITE, pos: [0.16, 4.7, 0] })]; const q = CerroAvenida.prototype._cara.call(this, f, -1); this.put(o, q.s, q.l, 0, q.yaw); }
     for (const [s, l, c] of [[1962, -14.4, 0xc22a24], [2503, 14.4, 0x1f5fb0], [451, -14.6, 0x2b3036]]) this.put([...[-0.52, 0.52].map((z) => part(new THREE.TorusGeometry(0.33, 0.025, 6, 18).rotateY(I), { ...DARK, pos: [0, 0.34, z] })), rod([0, 0.34, 0.52], [0, 0.8, 0.12], 0.02, { color: c, rough: 0.4 }, 5), rod([0, 0.34, -0.52], [0, 0.95, -0.4], 0.02, { color: c, rough: 0.4 }, 5), rod([0, 0.78, 0.12], [0, 0.82, -0.42], 0.02, { color: c, rough: 0.4 }, 5), box(0.12, 0.06, 0.24, { ...DARK, pos: [0, 0.88, 0.16] }), rod([-0.24, 0.98, -0.4], [0.24, 0.98, -0.4], 0.015, DARK, 5)], s, l, CURB_H, 0.2, 0);
   }
 
   // ------------------------------------------------------------------ postes de madera con cables, a la izquierda
   _cables(P, v) {
     const cab = { color: 0x16181a, rough: 0.7 }, S = []; for (let s = 186; s < 2760; s += 36) S.push(s); S.forEach((s, i) => { this.put([cyl(0.12, 0.17, 9.2, 7, { ...WOOD, color: 0x7a6a56, pos: [0, 4.6, 0] }), box(1.9, 0.1, 0.1, { ...WOOD, pos: [0, 8.6, 0] }), ...(i % 3 === 0 ? [cyl(0.18, 0.185, 0.6, 8, { color: 0xc3282a, rough: 0.9, pos: [0, 0.6, 0] }), cyl(0.18, 0.185, 0.6, 8, { color: 0xe8e6de, rough: 0.9, pos: [0, 1.2, 0] }), cyl(0.18, 0.185, 0.6, 8, { color: 0x2c62b4, rough: 0.9, pos: [0, 1.8, 0] })] : [])], s, -11.9, CURB_H); if (!i) return; for (const x of [-0.8, 0, 0.8]) { let a = null; for (let j = 0; j <= 4; j++) { const t = j / 4; P.toWorld(S[i - 1] + 36 * t, -11.9 + x, CURB_H + 8.65 - 3.2 * t * (1 - t), v); const b = v.toArray(); if (a) this.solid.push([s, rod(a, b, 0.018, cab, 3)]); a = b; } } });
+    this._acometidas(P, v, S, -11.9);
   }
 
   _trees(P, v) {
