@@ -9,8 +9,8 @@
   <link rel="apple-touch-icon" href="./icon-512.png" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <title>Skitch Storm</title>
-  <script type="module" crossorigin src="./assets/index-BbUHIPg0.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-BMPsWs0L.css">
+  <script type="module" crossorigin src="./assets/index-DjVka0Ls.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-BHx8VHVa.css">
 </head>
 <body>
   <canvas id="view" role="img" aria-label="Vista 3D de la carrera de Skitch Storm"></canvas>
@@ -55,7 +55,7 @@
       <span>Clima</span><div class="pick" id="skies" role="radiogroup" aria-label="Clima"></div>
     </div>
     <p id="ridedesc"></p>
-    <button id="play" disabled>CARGANDO…</button>
+    <div class="botones"><button id="play" disabled>CARGANDO…</button><button id="jugaronline" class="otro" disabled>JUGAR EN LÍNEA</button></div>
     <dl class="keys">
       <dt>W A S D / flechas</dt><dd>impulso, dirección, freno</dd>
       <dt>Espacio</dt><dd>engancharse (mantener) o saltar</dd>
@@ -65,10 +65,28 @@
       <dt>En los barrios</dt><dd>golpeá al rival contra un contenedor · esquivá pozos y obras · en moto o monopatín, ojo con la Caminera</dd>
       <dt>En el aire</dt><dd>flechas: mortal, 360, tonel · Espacio: truco al azar · F: agarre</dd>
       <dt>H · V · P</dt><dd>ajustes, cámara, pausa</dd>
-      <dt>M · N</dt><dd>silencio, otra canción</dd>
+      <dt>M · N · T</dt><dd>silencio, otra canción, hablar en la sala</dd>
     </dl>
     <p class="credits">Barrios de Uruguay: © colaboradores de <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>, vía <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps</a>, con contornos de Microsoft y Google (ODbL). Alturas: <a href="https://sites.research.google/gr/open-buildings/temporal/" target="_blank" rel="noopener">Google Open Buildings 2.5D</a> (CC BY 4.0).</p>
   </main>
+  <section id="online" hidden aria-labelledby="ontitulo">
+    <h2 id="ontitulo"></h2>
+    <p id="onmsj" role="status"></p>
+    <label class="campo" data-ve="entrada">Tu nombre<input id="onnombre" maxlength="14" autocomplete="nickname" enterkeyhint="done" /></label>
+    <div class="cajas" data-ve="entrada">
+      <form id="onentrar"><h3>Entrar a una sala</h3><label class="campo">Código<input id="oncodigo" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" /></label><label class="campo">Contraseña<input id="onclave2" maxlength="16" autocomplete="off" autocapitalize="none" spellcheck="false" /></label><button class="fuerte">ENTRAR</button></form>
+      <form id="oncrear"><h3>Crear una sala</h3><label class="campo">Contraseña<input id="onclave" maxlength="16" autocomplete="off" autocapitalize="none" spellcheck="false" /></label><button class="otro">CREAR SALA</button></form>
+    </div>
+    <div class="invita" data-ve="sala"><p>Código <b id="oncod"></b></p><p>Contraseña <b id="onpass"></b></p><a id="onwhats" class="whats" target="_blank" rel="noopener">INVITAR POR WHATSAPP</a><button id="oncopiar" type="button" class="otro">COPIAR LINK</button></div>
+    <table id="ontabla" data-ve="sala llegada"></table>
+    <ul id="ongente" data-ve="sala llegada pausa"></ul>
+    <div class="elige" data-ve="sala"><label>Tu vehículo<select id="onride"></select></label><label>Lugar<select id="onetapa"></select></label><label>Hora<select id="onhora"></select></label><label>Clima<select id="onclima"></select></label><label>Rivales<select id="onrivales"></select></label></div>
+    <div class="charla" data-ve="sala llegada pausa"><span id="onvozt">Micrófono</span><div class="seg" id="onvozmodo" role="group" aria-labelledby="onvozt"><button type="button" data-k="no">Apagado</button><button type="button" data-k="pulsar">Apretar para hablar</button><button type="button" data-k="auto">Automático</button></div><label>Voces<input id="onvozvol" type="range" min="0" max="2" step="0.05" value="1" /></label></div>
+    <div class="botones"><button id="onlargar" type="button" class="fuerte" data-ve="sala"></button><button id="onseguir" type="button" class="fuerte" data-ve="pausa">SEGUIR</button><button id="onsalir" type="button" class="otro" data-ve="sala llegada pausa">SALIR DE LA SALA</button><button id="onvolver" type="button" class="otro" data-ve="entrada">VOLVER</button></div>
+  </section>
+  <p id="onaviso" role="status" hidden></p>
+  <div id="hablan" aria-live="off"></div>
+  <button id="hablar" type="button" hidden>HABLAR</button>
   <aside id="settings" hidden></aside>
   <button id="gear" aria-label="Ajustes">⚙</button>
 </body>
